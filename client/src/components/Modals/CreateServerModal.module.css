@@ -1,0 +1,19 @@
+.overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(12,8,18,.74); backdrop-filter: blur(5px); animation: fade-in .18s ease-out; }
+.modal { width: min(420px, calc(100vw - 28px)); padding: 24px; border: 1px solid var(--border-strong); border-radius: 9px; background: linear-gradient(145deg,#302640,#211a2d); box-shadow: 0 18px 54px rgba(0,0,0,.42),0 0 34px rgba(154,118,246,.09); animation: dialog-in .24s cubic-bezier(.2,.8,.2,1); }
+.modal h2 { margin: 0 0 8px; }
+.modal p { margin: 0 0 20px; color: var(--text-secondary); }
+.modal input { width: 100%; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 6px; outline: 0; background: var(--field-bg); color: var(--text-primary); }
+.modal input:focus { border-color: var(--accent); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.actions button { padding: 10px 16px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--panel-raised); color: var(--text-primary); cursor: pointer; }
+.actions .primary { border-color: transparent; background: linear-gradient(135deg,#a184ff,#754de0); box-shadow: 0 4px 14px rgba(125,85,232,.22); }
+.actions button:disabled { opacity: .5; cursor: not-allowed; }
+.choiceList { display: grid; gap: 8px; }
+.choiceList button { position: relative; display: flex; width: 100%; flex-direction: column; gap: 5px; padding: 14px 36px 14px 14px; border: 1px solid var(--border-subtle); border-radius: 7px; background: var(--panel-raised); color: var(--text-primary); cursor: pointer; text-align: left; }
+.choiceList button:hover { border-color: var(--accent); background: var(--panel-hover); }
+.choiceList button strong { font-size: 14px; }
+.choiceList button span { color: var(--text-secondary); font-size: 12px; }
+.choiceList button b { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); color: var(--text-muted); font-size: 22px; }
+.error { margin-top: 10px; padding: 9px 10px; border-radius: 5px; background: #7d282d33; color: #ff8585; font-size: 12px; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }

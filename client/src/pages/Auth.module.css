@@ -1,0 +1,20 @@
+.page { position: relative; display: grid; min-height: 100%; place-items: center; overflow: auto; padding: 28px 16px; background: var(--shell-gradient); color: var(--text-primary); }
+.orbit { position: fixed; top: -220px; right: -180px; width: 520px; height: 520px; border: 1px solid rgba(201,173,255,.12); border-radius: 50%; box-shadow: 0 0 0 42px rgba(167,124,255,.025),0 0 0 94px rgba(167,124,255,.02); pointer-events: none; animation: orbit-in 1s cubic-bezier(.2,.8,.2,1) both; }
+.card { position: relative; z-index: 1; width: min(420px,100%); padding: 30px; border: 1px solid rgba(201,173,255,.19); border-radius: 10px; background: linear-gradient(145deg,rgba(56,40,78,.96),rgba(29,20,42,.97)); box-shadow: 0 22px 70px rgba(0,0,0,.38),0 0 36px rgba(167,124,255,.1); animation: card-in .36s cubic-bezier(.2,.8,.2,1) both; }
+.brandMark { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 14px; background: linear-gradient(145deg,var(--accent-bright),var(--accent-strong)); box-shadow: 0 6px 20px var(--accent-glow); color: #fff; font-size: 22px; font-weight: 800; }
+.eyebrow { margin: 22px 0 6px; color: var(--accent-bright); font-size: 10px; font-weight: 800; letter-spacing: 1.4px; }
+.card h1 { margin: 0; font-size: 27px; }
+.subtitle { margin: 8px 0 22px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.card label { display: block; margin: 14px 0 6px; color: #ded5ed; font-size: 12px; font-weight: 650; }
+.card input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--field-bg); color: var(--text-primary); outline: none; }
+.card input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.submit { width: 100%; min-height: 42px; margin-top: 20px; border: 0; border-radius: 6px; background: linear-gradient(135deg,var(--accent-bright),var(--accent-strong)); box-shadow: 0 6px 20px var(--accent-glow); color: #fff; font-weight: 700; }
+.submit:hover { box-shadow: 0 9px 26px var(--accent-glow); transform: translateY(-2px); }
+.submit:disabled { opacity: .65; cursor: wait; }
+.switch { margin: 18px 0 0; color: var(--text-muted); font-size: 12px; text-align: center; }
+.switch a { color: var(--accent-bright); font-weight: 650; text-decoration: none; }
+.switch a:hover { text-decoration: underline; }
+.back { display: block; margin: 14px auto 0; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; }
+.error { margin-top: 14px; padding: 10px 12px; border: 1px solid rgba(237,66,69,.35); border-radius: 6px; background: rgba(237,66,69,.1); color: #ff9ca5; font-size: 12px; }
+@keyframes card-in { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes orbit-in { from { opacity: 0; transform: scale(.92) rotate(-12deg); } to { opacity: 1; transform: scale(1) rotate(0); } }

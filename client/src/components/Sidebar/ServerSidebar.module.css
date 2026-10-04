@@ -1,0 +1,88 @@
+.sidebar {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: linear-gradient(180deg, #241d31, #1d1828);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.header {
+  position: relative;
+  padding: 0 16px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 15px;
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.header:hover { background: var(--panel-hover); }
+.serverMenuButton { display: flex; flex: 1; min-width: 0; height: 100%; align-items: center; justify-content: space-between; gap: 8px; overflow: hidden; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.serverMenuButton span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.serverMenu { position: absolute; z-index: 60; top: 43px; left: 8px; right: 8px; padding: 6px; border: 1px solid var(--border-subtle); border-radius: 7px; background: #211b2b; box-shadow: 0 10px 28px rgba(0,0,0,.38); }
+.serverMenu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 6px 9px; border: 0; border-radius: 4px; background: transparent; color: var(--text-secondary); cursor: pointer; text-align: left; font-size: 13px; }
+.serverMenu button:hover { background: var(--accent-soft); color: var(--accent-bright); }
+.serverMenu button span { flex: 1; }
+.chevron { color: var(--text-secondary); font-size: 12px; }
+.inviteButton { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.inviteButton:hover { background: var(--accent-soft); color: var(--accent-bright); }
+.inviteStatus { position: absolute; z-index: 4; margin: -2px 8px; padding: 6px 8px; border-radius: 5px; background: var(--panel-raised); color: #73d9a0; font-size: 11px; animation: status-pop .18s ease-out both; }
+.channels { flex: 1; overflow-y: auto; padding: 8px 0; }
+.section { margin-bottom: 4px; }
+.sectionHead { display: flex; align-items: center; padding: 8px 8px 2px 16px; }
+.sectionToggle { display: flex; align-items: center; gap: 5px; flex: 1; padding: 4px 0; border: 0; background: transparent; color: var(--text-muted); font-size: 10px; font-weight: 700; text-align: left; cursor: pointer; }
+.sectionToggle:hover { color: var(--accent-bright); }
+.chevron { display: inline-block; font-size: 14px; transition: transform .18s ease; }
+.chevron.folded { transform: rotate(-90deg); }
+.addChannel { width: 24px; height: 24px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.addChannel:hover { background: var(--accent-soft); color: var(--accent-bright); transform: rotate(90deg); }
+.sectionContent { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .2s ease; }
+.sectionCollapsed { grid-template-rows: 0fr; }
+.sectionInner { min-height: 0; overflow: hidden; }
+.channelRow { position: relative; display: flex; align-items: center; margin: 1px 8px; }
+.channel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px 6px 16px;
+  margin: 0;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 15px;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+}
+.channelText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel:hover { background: var(--panel-hover); color: var(--text-primary); transform: translateX(2px); }
+.channel.active { background: var(--accent-soft); color: #fff; box-shadow: inset 2px 0 var(--accent); }
+.channel.voice { font-size: 14px; }
+.channel.activeVoice { color: #73d9a0; }
+.channelIcon { font-size: 18px; color: var(--text-muted); flex-shrink: 0; transition: color .18s, transform .18s; }
+.active .channelIcon { color: var(--accent-bright); }
+.channel:hover .channelIcon { transform: scale(1.08); }
+.channelSettings { width: 28px; height: 28px; flex: 0 0 28px; margin-left: -32px; border: 0; border-radius: 5px; background: var(--panel-raised); color: var(--text-secondary); opacity: 0; cursor: pointer; }
+.channelRow:hover .channelSettings, .channelSettings:focus-visible { opacity: 1; }
+.channelSettings:hover { color: var(--accent-bright); box-shadow: 0 0 12px var(--accent-glow); }
+.voiceRow .channelSettings { margin-left: 0; opacity: 1; background: transparent; }
+.voiceRow .channel:hover { transform: none; }
+.connected { color: #3ba55c; margin-left: auto; font-size: 10px; }
+.voiceMember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 40px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.bottom { flex-shrink: 0; }
+@keyframes status-pop { from { opacity: 0; transform: translateY(-4px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }

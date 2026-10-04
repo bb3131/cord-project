@@ -1,0 +1,224 @@
+.overlay { position: fixed; inset: 0; z-index: 1500; background: #0c0d10; color: #f2f3f5; }
+.shell { display: flex; width: 100%; height: 100%; overflow: hidden; }
+.sidebar { width: 378px; flex: 0 0 378px; overflow-y: auto; padding: 32px 12px 28px clamp(24px, 6.6vw, 128px); border-right: 1px solid #34353b; background: #121316; }
+.sidebarTitle { overflow: hidden; margin: 5px 8px 12px; color: #949ba4; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.navGroup { margin: 0 0 13px; padding: 0 0 10px; border-bottom: 1px solid #292a30; }
+.navGroup:last-child { border-bottom: 0; }
+.navHeading { margin: 8px 8px 5px; color: #848790; font-size: 10px; font-weight: 700; }
+.navItem { display: block; width: 100%; min-height: 32px; padding: 6px 9px; border: 0; border-radius: 4px; background: transparent; color: #c5c7ce; cursor: pointer; text-align: left; font-size: 13px; }
+.navItem:hover { background: #24252a; color: #fff; }
+.navActive { background: #303136; color: #fff; font-weight: 600; }
+.navDanger { color: #f06b72; }
+.main { position: relative; flex: 1; min-width: 0; overflow-y: auto; padding: 36px clamp(28px, 4vw, 68px) 64px; }
+.pageTitle { max-width: 780px; margin: 0 0 28px; padding-right: 70px; }
+.pageTitle h1 { margin: 0 0 7px; color: #f2f3f5; font-size: 20px; font-weight: 700; }
+.pageTitle p { max-width: 730px; margin: 0; color: #b5bac1; font-size: 13px; line-height: 1.5; }
+.close { position: fixed; z-index: 2; top: 28px; right: 30px; width: 42px; height: 42px; border: 2px solid #949ba4; border-radius: 50%; background: transparent; color: #c5c7ce; cursor: pointer; font-size: 28px; line-height: 1; }
+.close:hover { border-color: #fff; color: #fff; }
+.close small { position: absolute; top: 43px; left: 0; width: 100%; color: #949ba4; font-size: 10px; }
+.toast { position: fixed; z-index: 8; top: 20px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border: 1px solid #45464d; border-radius: 6px; background: #292a30; color: #73d9a0; box-shadow: 0 8px 25px #0008; font-size: 13px; }
+.profileLayout { display: grid; grid-template-columns: minmax(350px, 560px) 300px; gap: 40px; align-items: start; }
+.formColumn { max-width: 560px; }
+.previewCard { position: sticky; top: 24px; overflow: hidden; padding: 0 15px 15px; border: 1px solid #393a40; border-radius: 14px; background: #292a30; }
+.previewBanner { height: 118px; margin: 0 -15px; background: linear-gradient(145deg,#141414,#46464b); background-size: cover; background-position: center; }
+.previewIcon { width: 70px; height: 70px; display: grid; place-items: center; margin-top: -36px; border: 4px solid #292a30; border-radius: 20px; color: #fff; font-size: 25px; font-weight: 700; }
+.previewIcon img { width: 100%; height: 100%; border-radius: 16px; object-fit: cover; }
+.previewCard > strong, .previewCard > span { display: block; margin-top: 6px; font-size: 12px; }
+.field { display: flex; flex-direction: column; gap: 8px; margin: 18px 0 22px; color: #f2f3f5; font-size: 14px; }
+.field > label, .field > label:first-child { font-weight: 600; }
+.muted { color: #9699a2 !important; font-size: 12px !important; line-height: 1.45; }
+.field p { margin: -3px 0 2px; }
+.input, .textarea, .settingSelect select, .inviteControls select, .filters select { min-height: 38px; padding: 8px 11px; border: 1px solid #393a41; border-radius: 6px; outline: none; background: #1f2024; color: #f2f3f5; font: inherit; font-size: 13px; }
+.input:focus, .textarea:focus, select:focus { border-color: #5865f2; }
+.textarea { min-height: 100px; resize: vertical; }
+.divider { max-width: 780px; height: 1px; margin: 24px 0; background: #393a40; }
+.primary, .subtle, .dangerButton { min-height: 36px; padding: 0 13px; border: 0; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.primary { background: #5865f2; color: #fff; }
+.primary:hover { background: #4752c4; }
+.subtle { margin-left: 8px; background: #35363c; color: #dcdee1; }
+.subtle:hover { background: #44464e; }
+.dangerButton { margin-top: 12px; background: #da373c; color: #fff; }
+.dangerButton:disabled { cursor: not-allowed; opacity: .45; }
+.hidden { display: none; }
+.bannerGrid { display: grid; max-width: 560px; grid-template-columns: repeat(5, minmax(50px,1fr)); gap: 7px; }
+.bannerSwatch { height: 64px; border: 2px solid transparent; border-radius: 9px; cursor: pointer; }
+.bannerSwatch:hover, .swatchActive { border-color: #5865f2; }
+.uploadLink { width: fit-content; color: #8290ff; cursor: pointer; font-size: 12px; }
+.featureGrid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.featureGrid input { min-width: 0; }
+.tagPreview { display: flex; align-items: center; gap: 10px; max-width: 560px; margin: 20px 0; padding: 12px; border: 1px solid #34353b; border-radius: 8px; background: #202126; }
+.tagPreview strong { font-size: 14px; }
+.tagBadge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid; border-radius: 5px; font-size: 12px; font-weight: 700; }
+.narrow { max-width: 560px; }
+.tagInput { display: flex; gap: 7px; }
+.iconGrid { display: grid; grid-template-columns: repeat(5, 64px); gap: 7px; }
+.iconChoice { display: grid; width: 64px; height: 64px; place-items: center; border: 1px solid #393a41; border-radius: 6px; background: #222328; cursor: pointer; image-rendering: pixelated; }
+.iconChoice:hover, .choiceActive { border-color: #5865f2 !important; box-shadow: 0 0 0 1px #5865f2; }
+.colorGrid { display: flex; flex-wrap: wrap; gap: 8px; max-width: 500px; }
+.colorChoice { width: 36px; height: 36px; border: 1px solid #55565e; border-radius: 6px; cursor: pointer; }
+.colorChoice:hover { outline: 2px solid #c9c2ff; outline-offset: 2px; }
+.colorInput { width: 44px; height: 34px; padding: 2px; border: 1px solid #45464d; border-radius: 5px; background: #222328; }
+.error { color: #f06b72; font-size: 12px; }
+.sectionHeading { margin: 20px 0 14px; }
+.sectionHeading h2 { margin: 0 0 5px; font-size: 16px; }
+.sectionHeading p { margin: 0; color: #949ba4; font-size: 12px; }
+.settingToggle { display: flex; max-width: 780px; min-height: 48px; align-items: center; justify-content: space-between; gap: 20px; padding: 10px 0; }
+.settingToggle strong { font-size: 13px; font-weight: 500; }
+.settingToggle p { margin: 4px 0 0; color: #949ba4; font-size: 11px; }
+.permissionTools { display: flex; max-width: 700px; align-items: center; gap: 14px; margin: 8px 0 18px; }
+.permissionSearch { display: flex; min-height: 40px; flex: 1; align-items: center; gap: 9px; padding: 0 12px; border: 1px solid #393a41; border-radius: 7px; color: #b5bac1; }
+.permissionSearch span { font-size: 22px; line-height: 1; }
+.permissionSearch input { width: 100%; border: 0; outline: 0; background: transparent; color: #f2f3f5; font: inherit; font-size: 13px; }
+.permissionSearch:focus-within { border-color: #5865f2; }
+.permissionGroup { max-width: 700px; margin: 28px 0 38px; }
+.permissionGroup h2 { margin: 0 0 5px; font-size: 20px; font-weight: 500; }
+.permissionGroup .settingToggle { min-height: 90px; border-bottom: 1px solid #303137; }
+.permissionGroup .settingToggle > div { max-width: 480px; }
+.permissionGroup .settingToggle strong { font-size: 14px; font-weight: 600; }
+.permissionGroup .settingToggle p { max-width: 440px; color: #b5bac1; font-size: 12px; line-height: 1.45; }
+.toggle { position: relative; width: 42px; height: 24px; flex: 0 0 42px; border: 0; border-radius: 14px; background: #45464d; cursor: pointer; }
+.toggle span { position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.toggleOn { background: #5865f2; }
+.toggleOn span { transform: translateX(18px); }
+.settingSelect { display: flex; max-width: 560px; align-items: center; justify-content: space-between; gap: 18px; margin: 18px 0; color: #c9cbd1; font-size: 13px; }
+.settingSelect select { width: min(280px, 54%); }
+.radioOptions { display: flex; flex-direction: column; gap: 12px; color: #c9cbd1; font-size: 13px; }
+.radioOptions label { display: flex; align-items: center; gap: 10px; }
+.radioOptions input { accent-color: #5865f2; }
+.boostCard, .communityCard, .templateCard, .dangerCard { max-width: 780px; padding: 26px; border: 1px solid #35363c; border-radius: 10px; background: #202126; }
+.boostCard { text-align: center; }
+.boostIcon { color: #f0b232; font-size: 38px; }
+.boostCard h2, .communityCard h2, .templateCard h2 { margin: 6px 0; font-size: 18px; }
+.boostCard p, .communityCard p, .templateCard p, .dangerCard p { color: #949ba4; font-size: 13px; }
+.boostCard small { color: #949ba4; }
+.vanityInvite { max-width: 780px; margin-top: 22px; padding: 22px; border: 1px solid #35363c; border-radius: 9px; background: #202126; }
+.vanityInvite h2 { margin: 0 0 7px; font-size: 16px; }
+.vanityInvite p { max-width: 640px; color: #949ba4; font-size: 12px; line-height: 1.5; }
+.vanityInvite > div { display: flex; align-items: center; gap: 5px; margin-top: 14px; color: #949ba4; font-size: 13px; }
+.vanityInvite input { min-width: 0; flex: 1; }
+.vanityInvite > small { display: block; margin-top: 9px; color: #949ba4; overflow-wrap: anywhere; }
+.progress { height: 8px; margin: 18px 0 7px; border-radius: 8px; background: #34353b; }
+.progress span { display: block; width: 0; height: 100%; border-radius: inherit; background: #f0b232; }
+.benefits { display: grid; grid-template-columns: repeat(2,1fr); gap: 12px; margin-top: 22px; text-align: left; color: #c2c4cb; font-size: 12px; }
+.library { max-width: 780px; min-height: 300px; padding: 18px; border-radius: 9px; background: #202126; }
+.assetGrid { display: grid; grid-template-columns: repeat(auto-fill,minmax(120px,1fr)); gap: 10px; margin-top: 20px; }
+.assetCard { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border: 1px solid #37383e; border-radius: 8px; }
+.assetCard img { width: 80px; height: 80px; object-fit: contain; }
+.assetCard audio { width: 100%; }
+.assetCard strong { max-width: 100%; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.dangerText { border: 0; background: transparent; color: #f06b72; cursor: pointer; font-size: 12px; }
+.emptyState { display: flex; min-height: 220px; flex-direction: column; align-items: center; justify-content: center; color: #949ba4; text-align: center; }
+.emptyState > div { color: #5865f2; font-size: 52px; }
+.emptyState h2 { margin: 8px 0 4px; font-size: 17px; }
+.emptyState p { max-width: 400px; margin: 0; font-size: 12px; }
+.memberTools { display: flex; max-width: 900px; align-items: center; gap: 8px; margin: 15px 0; }
+.memberTools .input:first-child { flex: 1; }
+.memberTools span { color: #949ba4; font-size: 12px; }
+.memberTable { max-width: 1000px; border: 1px solid #35363c; border-radius: 7px; }
+.memberRow { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid #32333a; }
+.memberRow:last-child { border-bottom: 0; }
+.memberIdentity { display: flex; flex: 1; flex-direction: column; gap: 3px; }
+.memberIdentity strong { font-size: 13px; }
+.memberIdentity small { color: #949ba4; font-size: 11px; }
+.memberRow select { width: 170px; }
+.rolesLayout { display: grid; min-height: calc(100vh - 70px); grid-template-columns: 230px minmax(0,700px); gap: 28px; margin: -36px 0 -64px -36px; }
+.roleList { overflow-y: auto; padding: 28px 10px; border-right: 1px solid #303137; background: #17181c; }
+.roleListHead { display: flex; justify-content: space-between; margin-bottom: 14px; }
+.roleListHead button { border: 0; background: transparent; color: #c9cbd1; cursor: pointer; }
+.rolePick { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; margin: 2px 0; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; color: #e1e2e6; cursor: pointer; text-align: left; font-size: 12px; }
+.rolePick:hover, .roleSelected { background: #303136; }
+.rolePick span { width: 11px; height: 11px; border-radius: 50%; }
+.roleEditor { padding: 38px 26px 64px 0; }
+.roleEditor .pageTitle { margin-bottom: 15px; }
+.roleTabs { display: flex; gap: 24px; margin-bottom: 20px; border-bottom: 1px solid #35363c; }
+.roleTabs button { padding: 11px 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #b5bac1; cursor: pointer; font-size: 12px; }
+.roleTabs .selectedRoleTab { border-color: #5865f2; color: #fff; }
+.roleStyles { display: grid; grid-template-columns: repeat(3,minmax(100px,150px)); gap: 8px; }
+.roleStyle { min-height: 90px; padding: 8px; border: 1px solid #36373e; border-radius: 7px; background: #222328; color: #c9cbd1; cursor: pointer; }
+.rolePreview { display: block; margin-bottom: 13px; color: var(--role-color); font-weight: 700; }
+.rolePreview span { display: block; margin-top: 5px; color: #c9cbd1; font-size: 10px; }
+.role_gradient { background-image: linear-gradient(90deg,var(--role-color),#f2f3f5); color: transparent; background-clip: text; }
+.role_holographic { background-image: linear-gradient(90deg,#ff58a6,#8a7cff,#55e3d0); color: transparent; background-clip: text; }
+.roleIcon { width: 36px; height: 36px; margin: 0 8px; object-fit: cover; vertical-align: middle; }
+.inviteControls { display: flex; max-width: 800px; align-items: end; gap: 10px; }
+.inviteControls label { display: flex; flex: 1; flex-direction: column; gap: 6px; color: #b5bac1; font-size: 12px; }
+.inviteControls .primary { flex: 0 0 auto; }
+.inviteList { max-width: 950px; margin-top: 20px; }
+.inviteRow, .integrationRow, .auditRow { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 8px 10px; border-bottom: 1px solid #34353b; color: #c9cbd1; font-size: 12px; }
+.inviteRow code, .integrationRow code { color: #949ba4; }
+.inviteRow span:first-of-type { flex: 1; }
+.accessCards { display: grid; max-width: 800px; grid-template-columns: repeat(3,1fr); gap: 9px; margin: 22px 0; padding: 9px; border-radius: 9px; background: #17181c; }
+.accessCard { display: flex; min-height: 132px; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #c9cbd1; cursor: pointer; text-align: center; }
+.accessCard > span { font-size: 23px; }
+.accessCard strong { font-size: 13px; }
+.accessCard small { max-width: 180px; color: #949ba4; font-size: 10px; line-height: 1.4; }
+.accessSelected { border-color: #45464d; background: #2a2b31; }
+.rulesBox { max-width: 780px; margin-top: 18px; padding: 18px; border-radius: 8px; background: #191a1e; }
+.rulesBox h3 { color: #949ba4; font-size: 10px; }
+.ruleItem { display: flex; justify-content: space-between; padding: 8px; border-bottom: 1px solid #303137; font-size: 12px; }
+.ruleItem button { border: 0; background: transparent; color: #f06b72; cursor: pointer; }
+.addRule { display: flex; gap: 8px; margin-top: 10px; }
+.addRule .input { flex: 1; }
+.addRule button, .ruleExamples button { padding: 8px 10px; border: 1px solid #383940; border-radius: 6px; background: transparent; color: #b5bac1; cursor: pointer; font-size: 11px; }
+.ruleExamples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.integrationCard { display: flex; max-width: 800px; align-items: center; justify-content: space-between; gap: 14px; margin: 12px 0; padding: 18px; border-radius: 8px; background: #202126; }
+.integrationCard > div { display: flex; flex-direction: column; gap: 5px; }
+.integrationCard small { color: #949ba4; }
+.integrationCard form { display: flex; gap: 7px; }
+.integrationRow span { flex: 1; }
+.filters { display: flex; gap: 12px; }
+.filters label { display: flex; flex-direction: column; gap: 5px; color: #b5bac1; font-size: 12px; }
+.auditRow span { flex: 1; }
+.auditRow time { color: #949ba4; }
+.checkGrid { display: grid; max-width: 600px; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 28px; color: #b5bac1; font-size: 12px; }
+.communityCard, .templateCard { text-align: center; }
+.communityIcon { color: #5865f2; font-size: 38px; }
+.dangerCard { max-width: 600px; border-color: #5a3034; }
+.dangerCard h3 { margin: 0; color: #f06b72; }
+.dangerCard .input { width: 100%; }
+/* Keep server settings surfaces in sync with the selected appearance theme. */
+.overlay { background: var(--app-bg-deep); color: var(--text-primary); }
+.sidebar { border-color: var(--border-subtle); background: var(--sidebar-bg); }
+.sidebarTitle, .navHeading, .muted, .pageTitle p, .sectionHeading p, .settingToggle p,
+.permissionGroup .settingToggle p, .boostCard p, .communityCard p, .templateCard p,
+.dangerCard p, .vanityInvite p, .vanityInvite > div, .vanityInvite > small,
+.boostCard small, .memberTools span, .memberIdentity small, .integrationCard small,
+.auditRow time, .accessCard small, .emptyState { color: var(--text-muted); }
+.navItem { color: var(--text-secondary); }
+.navItem:hover, .navActive { background: var(--panel-hover); color: var(--text-primary); }
+.main, .roleEditor { color: var(--text-primary); }
+.pageTitle h1, .field, .settingToggle strong, .permissionGroup h2 { color: var(--text-primary); }
+.navGroup, .divider, .permissionGroup .settingToggle, .roleTabs, .inviteRow, .integrationRow, .auditRow { border-color: var(--border-subtle); }
+.previewCard, .boostCard, .communityCard, .templateCard, .vanityInvite, .memberTable,
+.roleList, .roleEditor, .iconChoice, .colorInput, .integrationCard, .library, .accessCards,
+.rulesBox, .tagPreview, .roleStyle { border-color: var(--border-subtle); background-color: var(--panel-bg); color: var(--text-primary); }
+.previewIcon { border-color: var(--panel-bg); }
+.input, .textarea, .settingSelect select, .inviteControls select, .filters select, .permissionSearch { border-color: var(--border-subtle); background: var(--field-bg); color: var(--text-primary); }
+.input:focus, .textarea:focus, select:focus, .permissionSearch:focus-within { border-color: var(--accent-bright); }
+.primary, .toggleOn { background: var(--accent-strong); }
+.primary:hover { background: var(--accent); }
+.subtle, .rolePick:hover, .roleSelected, .accessSelected { background: var(--panel-hover); color: var(--text-primary); }
+.rolePick, .roleTabs button, .permissionSearch, .inviteControls label, .settingSelect, .radioOptions { color: var(--text-secondary); }
+.roleTabs .selectedRoleTab { border-color: var(--accent-bright); color: var(--text-primary); }
+@media (max-width: 940px) {
+  .sidebar { width: 290px; flex-basis: 290px; padding-left: 24px; }
+  .profileLayout { grid-template-columns: minmax(300px,1fr); }
+  .previewCard { position: static; max-width: 320px; }
+  .rolesLayout { grid-template-columns: 170px minmax(0,1fr); gap: 15px; margin-left: -20px; }
+}
+@media (max-width: 620px) {
+  .sidebar { width: 180px; flex-basis: 180px; padding: 16px 8px; }
+  .main { padding: 24px 14px 40px; }
+  .close { top: 12px; right: 10px; width: 34px; height: 34px; }
+  .profileLayout { display: block; }
+  .previewCard { margin-top: 25px; }
+  .featureGrid { grid-template-columns: 1fr; }
+  .rolesLayout { display: block; margin: -24px -14px -40px; }
+  .roleList { max-height: 145px; border-right: 0; border-bottom: 1px solid #303137; }
+  .roleEditor { padding: 20px 14px; }
+  .memberTools, .inviteControls, .integrationCard { align-items: stretch; flex-direction: column; }
+  .memberRow { flex-wrap: wrap; }
+  .memberRow select { width: 100%; }
+  .accessCards { grid-template-columns: 1fr; }
+  .inviteRow { flex-wrap: wrap; }
+}

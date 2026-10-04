@@ -1,0 +1,80 @@
+.bar {
+  flex-shrink: 0;
+  background: linear-gradient(145deg, var(--panel-bg), var(--sidebar-bg));
+  border: 1px solid rgba(183,157,255,.12);
+  border-radius: 8px 8px 0 0;
+  padding: 8px;
+  margin: 0 4px;
+}
+.header { display: flex; align-items: center; gap: 4px; }
+.info { min-width: 0; flex: 1; }
+.connected {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 14px; color: #3ba55c; font-weight: 500;
+}
+.connectionIcon {
+  width: 30px; height: 30px; flex: 0 0 30px;
+  display: flex; align-items: center; justify-content: center;
+  color: #3ba55c; background: #173c2b; border-radius: 7px;
+}
+.channel { display: flex; align-items: center; gap: 5px; padding: 1px 0; border: 0; background: transparent; color: #b5bac1; margin: 1px 0 0 38px; font-size: 12px; cursor: pointer; }
+.channel:hover { color: #fff; }
+.channel span { opacity: .65; }
+.participants { display: flex; flex-wrap: wrap; gap: 5px; max-height: 76px; overflow-y: auto; margin: 8px 1px; }
+.participantAvatar { width: 32px; height: 32px; display: grid; place-items: center; padding: 2px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.participantAvatar:hover { background: var(--panel-hover); box-shadow: 0 0 0 2px var(--accent); }
+.controls { display: flex; gap: 8px; }
+.btn {
+  flex: 1; height: 34px;
+  background: #2b2d31; border: none;
+  color: var(--text-secondary); border-radius: 8px;
+  cursor: pointer; display: flex;
+  align-items: center; justify-content: center;
+  transition: background 0.15s, color 0.15s;
+}
+.btn:hover { background: var(--panel-hover); color: var(--accent-bright); box-shadow: 0 0 15px rgba(154,118,246,.17); transform: translateY(-2px); }
+.btn.off { color: #ed4245; }
+.btn.on { color: #b69bff; background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(183,157,255,.18); }
+.btn.leave { flex: 0 0 30px; width: 30px; height: 30px; background: transparent; color: #b5bac1; }
+.btn.leave:hover { color: #ed4245; background: #35373c; }
+.preview { display: block; width: 100%; max-height: 150px; margin-top: 8px; border-radius: 6px; background: #111113; object-fit: contain; }
+.mediaError { margin-top: 6px; color: #ed4245; font-size: 11px; }
+.callOverlay { position: fixed; z-index: 5000; top: 0; right: 0; bottom: 0; left: calc(72px + var(--cord-sidebar-width, 240px)); display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border-strong); background: var(--app-bg); color: var(--text-primary); }
+.callHeader { height: 52px; flex: 0 0 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid var(--border-subtle); border-radius: 12px 12px 0 0; background: var(--panel-bg); }
+.callHeader > div:first-child { display: flex; flex-direction: column; gap: 3px; }
+.callHeader strong { font-size: 15px; }
+.callHeader small, .callHeaderActions span { color: var(--text-muted); font-size: 12px; }
+.callHeaderActions { display: flex; align-items: center; gap: 18px; }
+.callHeaderActions button { width: 30px; height: 30px; border: 0; border-radius: 6px; background: var(--panel-hover); color: var(--text-primary); cursor: pointer; font-size: 19px; }
+.callHeaderActions button:hover { background: var(--border-strong); }
+.callStage { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); grid-auto-rows: minmax(160px, 1fr); align-content: center; gap: 8px; overflow: auto; padding: 10px; }
+.callTile { position: relative; min-width: 0; min-height: 160px; display: grid; place-items: center; overflow: hidden; border-radius: 9px; background: var(--panel-bg); }
+.callTile.watchExpanded { grid-column: 1 / -1; min-height: min(46vh, 420px); }
+.callTile.speaking { box-shadow: inset 0 0 0 2px #3ba55c; }
+.callTile.videoTile { background: var(--app-bg-deep); }
+.callVideo { width: 100%; height: 100%; max-height: calc(100vh - 150px); object-fit: contain; }
+.callAvatar { display: grid; place-items: center; width: 100%; height: 100%; background: radial-gradient(ellipse at center, var(--panel-raised) 0, var(--panel-bg) 65%); }
+.callName { position: absolute; bottom: 12px; left: 12px; padding: 6px 9px; border-radius: 5px; background: rgba(0,0,0,.66); color: #fff; font-size: 13px; }
+.speakingLabel { position: absolute; top: 12px; right: 12px; padding: 4px 7px; border-radius: 4px; background: #1d6336; color: #d6ffe2; font-size: 11px; }
+.callControls { min-height: 58px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-top: 1px solid var(--border-subtle); border-radius: 0 0 12px 12px; background: var(--panel-bg); }
+.callControls button { min-width: 74px; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; border: 0; border-radius: 8px; background: var(--panel-hover); color: var(--text-primary); cursor: pointer; }
+.callControls button:hover { background: var(--border-strong); }
+.callControls button span { font-size: 12px; }
+.callControls .controlOn { background: #304a3a; color: #9fe0b2; }
+.callControls .controlOff { background: #553034; color: #ff9da4; }
+.callControls .leaveCall { background: #da373c; }
+.callControls .leaveCall:hover { background: #ba2d32; }
+.streamNotice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 7px 8px; border-radius: 7px; background: var(--panel-hover); color: var(--text-secondary); font-size: 12px; }
+.streamNotice button, .watchButton, .watchControls button { border: 0; border-radius: 6px; padding: 6px 9px; background: var(--accent-strong); color: #fff; font-size: 12px; cursor: pointer; }
+.watchButton { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
+.watchControls { position: absolute; top: 8px; right: 8px; display: flex; gap: 5px; }
+.watchControls button { background: rgba(20,20,24,.88); }
+@media (max-width: 600px) {
+  .callOverlay { left: calc(56px + var(--cord-sidebar-width, 200px)); }
+  .callHeader { padding: 0 12px; }
+  .callStage { grid-template-columns: 1fr; grid-auto-rows: minmax(150px, 35vh); padding: 8px; }
+  .callTile { min-height: 150px; }
+  .callControls { gap: 4px; padding: 7px 4px; }
+  .callControls button { min-width: 0; flex: 1; flex-direction: column; gap: 4px; padding: 5px; }
+  .callControls button span { font-size: 10px; }
+}
