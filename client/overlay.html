@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Duckie</title>
+  <style>
+    html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; font-family: 'Segoe UI', system-ui, sans-serif; }
+    #list { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+    .row { display: flex; align-items: center; gap: 8px; padding: 3px 10px 3px 3px; border-radius: 999px; background: rgba(12, 16, 24, .72); color: #f2f4f8; width: max-content; max-width: calc(100vw - 16px); }
+    .avatar { position: relative; flex: none; width: var(--size); height: var(--size); border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: calc(var(--size) * .42); color: #fff; overflow: hidden;
+      box-shadow: 0 0 0 2px transparent; transition: box-shadow .3s ease-out; }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .speaking .avatar { box-shadow: 0 0 0 2px #3ba55d, 0 0 10px 2px rgba(59, 165, 93, .7); transition: box-shadow .05s; }
+    .name { font-size: calc(var(--size) * .4); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+    .icons { display: flex; gap: 3px; color: #ed4245; }
+    .icons svg { width: calc(var(--size) * .45); height: calc(var(--size) * .45); }
+  </style>
+</head>
+<body>
+  <div id="list"></div>
+  <script type="module" src="/src/overlay/overlay.js"></script>
+</body>
+</html>

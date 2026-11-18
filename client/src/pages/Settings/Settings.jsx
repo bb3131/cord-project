@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import GameConnections from '../../components/Connections/GameConnections'
 import PrivacySettings from './PrivacySettings'
 import { getPerformancePrefs, setPerformancePrefs } from '../../utils/performanceMode'
+import { getOverlayPrefs, setOverlayPrefs, registerOverlayHotkey } from '../../utils/gameOverlay'
 import useStore from '../../store/useStore'
 import Avatar from '../../components/Avatar/Avatar'
 import { getCustomThemes, getThemeCatalog, saveCustomTheme } from '../../store/themes'
@@ -497,7 +498,64 @@ function DesktopSettings() {
       <button type="button" role="switch" aria-checked={enabled} aria-label="Bilgisayar açıldığında Duckie’yi başlat" disabled={loading} className={`${styles.activitySwitch} ${enabled ? styles.activitySwitchOn : ''}`} onClick={change}><span /></button>
     </div>{error && <p className={styles.errorText} role="alert">{error}</p>}</div>
     <PerformanceSettings />
+    <OverlaySettings />
   </section>
+}
+
+const OVERLAY_POSITIONS = [['top-left', 'Sol üst'], ['middle-left', 'Sol orta'], ['bottom-left', 'Sol alt']]
+const OVERLAY_SIZES = [['sm', 'Küçük'], ['md', 'Orta'], ['lg', 'Büyük']]
+const choiceStyle = active => ({ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: active ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', cursor: 'pointer' })
+
+function OverlaySettings() {
+  const [prefs, setPrefs] = useState(getOverlayPrefs)
+  const [hotkey, setHotkey] = useState(prefs.hotkey)
+  const [hotkeyError, setHotkeyError] = useState('')
+  const update = next => setPrefs(setOverlayPrefs(next))
+  const saveHotkey = async () => {
+    const value = hotkey.trim()
+    if (value === prefs.hotkey) return
+    setHotkeyError('')
+    try {
+      await registerOverlayHotkey(value)
+      update({ hotkey: value })
+    } catch {
+      setHotkeyError('Bu kısayol kaydedilemedi; geçersiz olabilir veya başka bir uygulama kullanıyor olabilir. Örnek: Ctrl+Shift+O')
+      registerOverlayHotkey(prefs.hotkey).catch(() => {})
+    }
+  }
+  const choices = (label, options, field) => <div role="radiogroup" aria-label={label} style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+    {options.map(([value, text]) => <button key={value} type="button" role="radio" aria-checked={prefs[field] === value} style={choiceStyle(prefs[field] === value)} onClick={() => update({ [field]: value })}>{text}</button>)}
+  </div>
+  return <>
+    <h2>Oyun İçi Katman</h2>
+    <p className={styles.hint}>Sesli kanaldayken ekranın solunda kimlerin konuştuğunu gösterir. Tıklamalar katmandan geçer, oyuna gider. Kenarlıksız pencere veya pencere modunda çalışır; özel tam ekran (exclusive fullscreen) oyunlarda Windows katmanı göstermez. Oyuna hiçbir şey eklenmez, ayrı bir pencere olarak çalışır.</p>
+    <div className={styles.activitySettings}>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Katmanı göster</strong><p>Bir sesli kanala katıldığında açılır, ayrıldığında kapanır.</p></div>
+        <button type="button" role="switch" aria-checked={prefs.enabled} aria-label="Oyun içi katmanı göster" className={`${styles.activitySwitch} ${prefs.enabled ? styles.activitySwitchOn : ''}`} onClick={() => update({ enabled: !prefs.enabled })}><span /></button>
+      </div>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Yalnızca konuşanlar</strong><p>Sessiz kalanlar listede görünmez.</p></div>
+        <button type="button" role="switch" aria-checked={prefs.speakersOnly} aria-label="Yalnızca konuşanları göster" className={`${styles.activitySwitch} ${prefs.speakersOnly ? styles.activitySwitchOn : ''}`} onClick={() => update({ speakersOnly: !prefs.speakersOnly })}><span /></button>
+      </div>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Konum</strong></div>
+        {choices('Katman konumu', OVERLAY_POSITIONS, 'position')}
+      </div>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Boyut</strong></div>
+        {choices('Katman boyutu', OVERLAY_SIZES, 'size')}
+      </div>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Saydamlık</strong><p>%{Math.round(prefs.opacity * 100)}</p></div>
+        <input type="range" min="20" max="100" step="5" value={Math.round(prefs.opacity * 100)} aria-label="Katman saydamlığı" onChange={event => update({ opacity: Number(event.target.value) / 100 })} />
+      </div>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Aç/kapa kısayolu</strong><p>Oyundayken de çalışır. Boş bırakırsan kısayol kapanır.</p></div>
+        <input type="text" value={hotkey} aria-label="Katman kısayolu" placeholder="Ctrl+Shift+O" onChange={event => setHotkey(event.target.value)} onBlur={saveHotkey} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} style={{ width: 140, padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'transparent', color: 'var(--text-primary)' }} />
+      </div>
+    </div>{hotkeyError && <p className={styles.errorText} role="alert">{hotkeyError}</p>}
+  </>
 }
 
 const PERFORMANCE_MODES = [['auto', 'Oyun algılanınca'], ['on', 'Her zaman açık'], ['off', 'Kapalı']]

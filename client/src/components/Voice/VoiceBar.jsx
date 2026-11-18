@@ -32,6 +32,8 @@ import {
   refreshVoicePeer,
   setWatchedStream,
 } from './voiceEngine'
+import { syncGameOverlay } from '../../utils/gameOverlay'
+import { resolveProfileMediaUrl } from '../../utils/profileMediaUrl'
 import styles from './VoiceBar.module.css'
 import { lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
@@ -140,6 +142,16 @@ export default function VoiceBar() {
   const watchedParticipant = voiceParticipants?.find(participant => participant.id === watchingParticipantId)
   // Yayıncıya kimi izlediğimizi bildir: izlenen tam kalite, diğerleri küçük önizleme gönderir
   useEffect(() => { setWatchedStream(watchingParticipantId) }, [watchingParticipantId])
+  // Oyun içi katman: ses kanalındaki herkes (ben dahil), konuşma ve susturma durumuyla
+  const selfSpeaking = useStore(s => s.isSpeaking)
+  useEffect(() => {
+    const entry = (user, state) => ({ id: String(user.id), name: user.displayName || user.username || '', avatar: resolveProfileMediaUrl(user.avatar), color: user.avatarColor || '', ...state })
+    const members = voiceJoined && me ? [
+      entry(me, { speaking: Boolean(selfSpeaking && !muted), muted: Boolean(muted), deafened: Boolean(deafened) }),
+      ...(voiceParticipants || []).filter(participant => participant.user).map(participant => entry(participant.user, { speaking: Boolean(participant.user.voice?.isSpeaking), muted: Boolean(participant.user.voice?.muted), deafened: Boolean(participant.user.voice?.deafened) })),
+    ] : []
+    syncGameOverlay({ inVoice: Boolean(inVoiceChannel && voiceJoined), members })
+  }, [voiceJoined, me, selfSpeaking, muted, deafened, voiceParticipants, inVoiceChannel])
   const watchedWaiting = Boolean(watchedParticipant?.user?.voice?.streaming && !watchedParticipant?.stream?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted))
   useEffect(() => {
     if (!watchedWaiting || !watchingParticipantId) return

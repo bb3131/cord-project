@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "Oyun içi sesli sohbet katmanı: yalnızca ana pencereden gelen durumu dinler",
+  "windows": ["overlay"],
+  "permissions": [
+    "core:event:default"
+  ]
+}

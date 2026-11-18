@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 base64 = "0.22"
 tauri = { version = "2", features = [] }
 tauri-plugin-process = "2"
+# Oyun içi katmanı oyun odaktayken de açıp kapatan kısayol
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "=2.10.1"
 tauri-plugin-updater-delta = "=0.2.0"
 serde_json = "1"

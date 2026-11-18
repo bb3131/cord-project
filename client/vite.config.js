@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   define: { __APP_BUILD_ID__: JSON.stringify(new Date().toISOString()) },
   plugins: [react()],
+  // overlay.html: oyun içi katman penceresi (React'siz, ayrı küçük paket)
+  build: { rollupOptions: { input: { main: 'index.html', overlay: 'overlay.html' } } },
   server: {
     port: 5173,
     host: '0.0.0.0',

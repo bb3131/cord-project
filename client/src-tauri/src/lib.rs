@@ -3,6 +3,7 @@ mod screen_capture;
 mod wgc_capture;
 #[cfg(windows)]
 mod audio_capture;
+mod overlay;
 
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, State};
@@ -407,11 +408,18 @@ pub fn run() {
         .manage(PendingDeltaUpdate::default())
         // Sayfa yeniden yüklenirse (çökme, yenileme) önceki yayının yakalama ve ses iş parçacıkları kapanır;
         // yoksa JS tarafı onları durduramadan oyun boyunca çalışmaya devam ediyordu
-        .on_page_load(|_, payload| {
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+        .on_page_load(|webview, payload| {
+            // Yalnızca ana pencere: katman penceresinin yüklenmesi yayını kapatmamalı
+            if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 std::thread::spawn(screen_capture::stop_all);
             }
         })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                overlay::close_with_main(tauri::Manager::app_handle(window));
+            }
+        })
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_updater_delta::Builder::new().build())
@@ -424,7 +432,10 @@ pub fn run() {
             screen_capture::list_capture_sources,
             screen_capture::start_screen_capture,
             screen_capture::stop_screen_capture,
-            screen_capture::start_system_audio
+            screen_capture::start_system_audio,
+            overlay::overlay_open,
+            overlay::overlay_close,
+            overlay::overlay_set_hotkey
         ])
         .run(tauri::generate_context!())
         .expect("Duckie desktop uygulaması başlatılamadı");
