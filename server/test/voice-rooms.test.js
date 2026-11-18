@@ -34,6 +34,12 @@ test('sinyal yalnızca aynı odadaki hedefe iletilir', () => {
   rooms.join({ key, user: user('2'), serverId: 's1', channelId: 'c1', canSpeak: true })
   rooms.signal(key, '1', { targetId: '2', candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0', sdpMLineIndex: 0 } })
   assert.ok(events.some(item => item.userId === '2' && item.event === 'voice-signal' && item.data.fromId === '1'))
+  // Yayın izleme bildirimi yalnızca boolean olarak aktarılır
+  rooms.signal(key, '2', { targetId: '1', watch: true })
+  assert.ok(events.some(item => item.userId === '1' && item.event === 'voice-signal' && item.data.signal.watch === true && Object.keys(item.data.signal).length === 1))
+  const before = events.length
+  rooms.signal(key, '2', { targetId: '1', watch: 'evet' })
+  assert.equal(events.length, before)
   assert.throws(() => rooms.signal(key, '1', { targetId: '3', candidate: { candidate: 'x' } }), /katılımcı bulunamadı/)
 })
 

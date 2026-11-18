@@ -31,10 +31,10 @@ Hata listesi: `BUGLAR.md`. Ürün planı: `YOL_HARITASI.md`.
 - Tarayıcıda siyah ekran düzeldi.
 
 ### Açık iş (B-19 ve öneriler, öncelik sırasıyla)
-1. **Yalnızca izleyenlere gönderim.** İzleyici `stream:watch` / `stream:unwatch` sinyali yollar. Yayıncı, izlemeyen bağlantıda video göndericisine `replaceTrack(null)` uygular. Mesh'te yükleme bant genişliği izleyici sayısıyla doğrusal arttığı için en büyük kazanç budur.
+1. **Yalnızca izleyenlere gönderim (YAPILDI, B-19).** İzlemeyene ~270p / 10 fps önizleme gider. İzleyici `stream:watch` / `stream:unwatch` sinyali yollar. Yayıncı, izlemeyen bağlantıda video göndericisine `replaceTrack(null)` uygular. Mesh'te yükleme bant genişliği izleyici sayısıyla doğrusal arttığı için en büyük kazanç budur.
 2. **İzleyici sınırı.** Mesh'te pratik üst sınır 1080p60 için yaklaşık 4–5 izleyicidir. Bunun üstü SFU (LiveKit) gerektirir; `docs/` altında arşivlenmiş LiveKit notları var.
-3. **Düşük bant genişliğinde akıcılık.** Min bitrate tabanı 300 kbps'e inmeli. Şu anki 1500 kbps tabanı zayıf bağlantıda kare kaybına yol açıyor.
-4. **Yeniden bağlanma.** ICE koptuğunda bağlantıyı yeniden kurmadan önce `restartIce()` denenmeli.
+3. **Düşük bant genişliğinde akıcılık (YAPILDI).** Min bitrate tabanı 300 kbps'e inmeli. Şu anki 1500 kbps tabanı zayıf bağlantıda kare kaybına yol açıyor.
+4. **Yeniden bağlanma (YAPILDI).** ICE koptuğunda bağlantıyı yeniden kurmadan önce `restartIce()` denenmeli.
 5. **H.264.** `packetization-mode=1` ve High profil tercih edilmeli; donanım kodlayıcı kullanımı artar.
 6. **Düşük gecikme modu.** İzleyicide `jitterBufferTarget` 0 olmalı. Bunun bedeli, ağ dalgalanmasında daha çok takılmadır.
 

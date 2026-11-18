@@ -349,7 +349,9 @@ async function createVoicePeer(userId, initiate) {
     if (pc.connectionState === 'connected') {
       clearTimeout(peer.reconnectTimer); peer.reconnectTimer = null
       // Yayın sürerken bağlanan veya yeniden bağlanan kişi de seçili kaliteyi alsın.
-      if (screenStream) applyScreenShareSenderSettings(peer.videoTransceiver?.sender).catch(() => {})
+      if (screenStream) applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId).catch(() => {})
+      // Bağlanan/yeniden bağlanan kişiye onun yayınını izleyip izlemediğimi bildir
+      if (voiceSession.kind === 'server') voiceSendSignal(userId, { watch: watchedUserId === userId }).catch(() => {})
       peer.reconnectAttempts = 0
       peer.lastFailureState = null
       if (voiceSession.kind === 'dm' && voiceSession.status !== 'active') {
@@ -364,6 +366,8 @@ async function createVoicePeer(userId, initiate) {
     }
     if (pc.connectionState !== 'disconnected' && pc.connectionState !== 'failed') return
     if (peer.lastFailureState !== pc.connectionState) peer.lastFailureState = pc.connectionState
+    // Kısa kopmada bağlantıyı yıkmadan önce ICE yenilenir; çoğu ağ değişiminde görüntü saniyeler içinde döner
+    if (pc.connectionState === 'disconnected' && idLess(me.id, userId)) refreshVoicePeer(userId)
     clearTimeout(peer.reconnectTimer)
     const reconnectDelay = pc.connectionState === 'failed' ? Math.min(10000, 3500 + (peer.reconnectAttempts || 0) * 1500) : 5000
     // Bağlantıyı yalnızca teklifi başlatan taraf yeniden kurar; diğer taraf yeni teklifi bekler
@@ -599,6 +603,12 @@ async function bindAnsweringTransceivers(peer) {
 }
 const sdpFingerprint = sdp => (String(sdp || '').match(/a=fingerprint:[^\r\n]+/) || [''])[0]
 async function handleVoiceSignal(userId, signal) {
+  if (typeof signal?.watch === 'boolean') {
+    viewerWatchState.set(idOf(userId), signal.watch)
+    const peer = voicePeers.get(idOf(userId))
+    if (peer && screenStream) await applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)
+    return
+  }
   const isOffer = signal.description?.type === 'offer'
   let existing = voicePeers.get(idOf(userId))
   // Yeni bir teklif eski/bozuk bağlantıya uygulanmasın: karşı taraf bağlantıyı baştan kurdu.
@@ -952,6 +962,7 @@ export async function leaveVoice(notifyServer = true) {
   voiceStream?.getTracks().forEach(track => track.stop()); voiceStream = null
   document.querySelectorAll('.duckie-voice-audio audio').forEach(audio => audio.remove())
   voiceRemoteAudioTracks.forEach(tracks => tracks.forEach(entry => entry.source?.disconnect()))
+  viewerWatchState.clear(); watchedUserId = null
   voiceVideoStreams.clear(); voiceRemoteAudioTracks.clear(); voiceRemoteShareStreamIds.clear(); voiceMembers = []; voiceSpeaking = false; voiceStreaming = false
   if (!voiceJoining && voicePlaybackContext?.state === 'running') voicePlaybackContext.suspend().catch(() => {})
   emitChange()
@@ -959,6 +970,20 @@ export async function leaveVoice(notifyServer = true) {
 }
 
 // ---------------- Ekran paylaşımı / kamera ----------------
+// Yayın izleme durumu. viewerWatchState: bu kişi BENİM yayınımı izliyor mu (karşıdan gelen bildirim).
+// Bildirim hiç gelmediyse (eski sunucu/istemci) izliyor sayılır; davranış eskisi gibi tam kalite kalır.
+const viewerWatchState = new Map()
+let watchedUserId = null
+export function setWatchedStream(userId) {
+  const next = userId ? idOf(userId) : null
+  if (next === watchedUserId) return
+  const previous = watchedUserId
+  watchedUserId = next
+  // DM aramasında yayın her zaman ekranda; yalnızca sunucu ses kanallarında önizlemeye düşülür
+  if (voiceSession?.kind !== 'server') return
+  if (previous) voiceSendSignal(previous, { watch: false }).catch(() => {})
+  if (next) voiceSendSignal(next, { watch: true }).catch(() => {})
+}
 function currentOutgoingVideoTrack() {
   return screenStream?.getVideoTracks()[0] || cameraStream?.getVideoTracks()[0] || null
 }
@@ -1018,7 +1043,9 @@ function boostMediaSdp(sdp) {
     if (opus) opusPayloads.add(opus[1])
   }
   // Yayın ilk saniyeden net başlasın ve ağ dalgalanmasında bulanıklaşmasın: başlangıç ve alt sınır yüksek
-  const videoParams = 'x-google-start-bitrate=4000;x-google-min-bitrate=1500;x-google-max-bitrate=16000'
+  // Alt sınır 300 kbps: 1500 kbps tabanı zayıf bağlantıda ağın taşıyamayacağı hızı zorlayıp paket kaybı ve
+  // donmaya yol açıyordu. Çözünürlük yine korunur (maintain-resolution), gerekirse kare hızı düşer.
+  const videoParams = 'x-google-start-bitrate=4000;x-google-min-bitrate=300;x-google-max-bitrate=16000'
   const opusParams = 'stereo=1;sprop-stereo=1;maxaveragebitrate=192000'
   const seen = new Set()
   const out = lines.map(line => {
@@ -1060,11 +1087,23 @@ function preferHardwareVideoCodec(transceiver) {
     transceiver.setCodecPreferences([...codecs].sort((a, b) => rank(a) - rank(b)))
   } catch {}
 }
-async function applyScreenShareSenderSettings(sender, options = screenShareOptions) {
+async function applyScreenShareSenderSettings(sender, options = screenShareOptions, userId = null) {
   if (!sender?.getParameters || !sender?.setParameters) return
   try {
     const parameters = sender.getParameters()
     if (!parameters.encodings?.length) return
+    // İzlemeyen kişiye yalnızca küçük önizleme (~270p, 10 fps): yayıncının yükleme bant genişliği izleyici
+    // sayısıyla değil, gerçekten izleyen sayısıyla artar.
+    if (userId && viewerWatchState.get(idOf(userId)) === false) {
+      parameters.encodings[0].maxBitrate = 300_000
+      parameters.encodings[0].maxFramerate = 10
+      parameters.encodings[0].scaleResolutionDownBy = Math.max(1, (options.height || 1080) / 270)
+      parameters.encodings[0].priority = 'low'
+      parameters.encodings[0].networkPriority = 'low'
+      parameters.degradationPreference = 'maintain-resolution'
+      await sender.setParameters(parameters)
+      return
+    }
     // Ekran paylaşımında metin ve ayrıntı net kalsın: çözünürlüğe göre yeterli
     // bit hızı ver, çözünürlüğü düşürmek yerine kare hızından feragat et.
     const bitrateByHeight = { 480: 1_200_000, 720: 3_000_000, 1080: 6_000_000, 1440: 10_000_000, 2160: 16_000_000 }
@@ -1081,9 +1120,9 @@ async function applyScreenShareSenderSettings(sender, options = screenShareOptio
   } catch {}
 }
 async function connectVideoToPeers(videoTrack) {
-  for (const peer of voicePeers.values()) {
+  for (const [userId, peer] of voicePeers) {
     await peer.videoTransceiver?.sender.replaceTrack(videoTrack || null)
-    if (screenStream) await applyScreenShareSenderSettings(peer.videoTransceiver?.sender)
+    if (screenStream) await applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)
   }
 }
 async function connectScreenStreamToPeers(stream, shareAudio = screenShareOptions.audio) {
@@ -1096,7 +1135,7 @@ async function connectScreenStreamToPeers(stream, shareAudio = screenShareOption
   }
   const audioTrack = stream.getAudioTracks()[0] || null
   try {
-    for (const peer of voicePeers.values()) {
+    for (const [userId, peer] of voicePeers) {
       await replace(peer.videoTransceiver?.sender, stream.getVideoTracks()[0] || null)
       if (audioTrack && voiceSession?.canSpeak && !peer.shareAudioTransceiver) {
         peer.shareAudioTransceiver = peer.pc.addTransceiver('audio', { direction: 'sendrecv' })
@@ -1110,7 +1149,7 @@ async function connectScreenStreamToPeers(stream, shareAudio = screenShareOption
       // Yayın sesi görüntüye eşitlenmez: görüntü bir an takılınca ses de beklemesin (gecikme olmasın).
       try { peer.videoTransceiver?.sender.setStreams?.(stream) } catch {}
       await applyShareAudioSenderSettings(peer.shareAudioTransceiver?.sender)
-      await applyScreenShareSenderSettings(peer.videoTransceiver?.sender)
+      await applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)
     }
   } catch (er) {
     for (const [sender, previous] of changes.reverse()) await sender.replaceTrack(previous).catch(() => {})
@@ -1194,7 +1233,7 @@ export async function applyScreenShareQuality(fps, height) {
   Object.assign(screenShareOptions, { fps, width, height })
   if (!track) return
   // Gönderim ayarları (bit hızı, çözünürlüğü koru) her durumda uygulanır
-  await Promise.all([...voicePeers.values()].map(peer => applyScreenShareSenderSettings(peer.videoTransceiver?.sender)))
+  await Promise.all([...voicePeers].map(([userId, peer]) => applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)))
   // Masaüstü yakalayıcısının izi (MediaStreamTrackGenerator) kısıt almaz; kalitesi seçicide belirlenir
   if (typeof window.MediaStreamTrackGenerator === 'function' && track instanceof window.MediaStreamTrackGenerator && !track.getSettings?.().deviceId && !track.getCapabilities?.().width) return
   const current = track.getSettings?.() || {}

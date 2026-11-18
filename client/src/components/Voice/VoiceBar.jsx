@@ -30,6 +30,7 @@ import {
   startScreenShare,
   stopScreenShare,
   refreshVoicePeer,
+  setWatchedStream,
 } from './voiceEngine'
 import styles from './VoiceBar.module.css'
 import { lazy, Suspense } from 'react'
@@ -137,6 +138,8 @@ export default function VoiceBar() {
   const [watchingParticipantId, setWatchingParticipantId] = useState(null)
   // İzlenen yayının görüntüsü birkaç saniyede gelmezse bağlantıyı yeniden anlaştır (en çok 4 deneme)
   const watchedParticipant = voiceParticipants?.find(participant => participant.id === watchingParticipantId)
+  // Yayıncıya kimi izlediğimizi bildir: izlenen tam kalite, diğerleri küçük önizleme gönderir
+  useEffect(() => { setWatchedStream(watchingParticipantId) }, [watchingParticipantId])
   const watchedWaiting = Boolean(watchedParticipant?.user?.voice?.streaming && !watchedParticipant?.stream?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted))
   useEffect(() => {
     if (!watchedWaiting || !watchingParticipantId) return

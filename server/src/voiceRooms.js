@@ -51,6 +51,8 @@ export const sdpSendsAudio = sdp => {
 export const cleanRtcSignal = body => {
 	const d = body?.description, cnd = body?.candidate
 	if (d && cnd) throw bad('Geçersiz sinyal.')
+	// Yayın izleme bildirimi: izleyen tam kaliteyi, izlemeyen düşük çözünürlüklü önizlemeyi alır
+	if (!d && !cnd && typeof body?.watch === 'boolean') return { watch: body.watch }
 	if (d) {
 		if (!['offer', 'answer'].includes(d.type) || typeof d.sdp !== 'string' || !d.sdp || d.sdp.length > 100000) throw bad('Geçersiz bağlantı açıklaması.')
 		return { description: { type: d.type, sdp: d.sdp } }

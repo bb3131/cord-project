@@ -23,7 +23,7 @@ Durum: **Düzeltildi** (kod + doğrulama var), **Açık** (bilinçli olarak sonr
 | B-16 | client/src/components/DesktopActivityTracker.jsx, DesktopUpdater.jsx | Orta | Düzeltildi |
 | B-17 | client OAuthConsentPage reddet yönlendirmesi | Yüksek (iddia) | Yanlış alarm |
 | B-18 | Bildirimler: sunucu sessize alma / yalnızca bahsetmeler | Yüksek | Açık (özellik yok) |
-| B-19 | Yayın: video herkese gönderiliyor (izlemeyenlere de) | Yüksek | Açık |
+| B-19 | Yayın: video herkese tam kalitede gönderiliyor (izlemeyenlere de) | Yüksek | Düzeltildi |
 | B-20 | server/test/oauth-provider.test.js | Düşük | Açık (kararsız test) |
 | B-21 | Mesaj düzenlemede AutoMod / zaman aşımı kontrolü | Yüksek | Açık |
 | B-22 | DM düzenle/sil olayları karşı tarafa anlık gitmiyor | Orta | Açık |
@@ -105,11 +105,25 @@ Ayrıntılar `DENETIM_RAPORU.md` → Masaüstü bölümünde. Kısaca:
 - Tarama aralığı 15 sn'ye, güncelleme denetimi 30 dk'ya çıkarıldı.
 - **Doğrulama:** VDS'de `cargo check --release`: 0 hata, 0 uyarı.
 
+## B-19 Yayın izlemeyenlere de tam kalitede gidiyordu
+- **Açıklama:** P2P mesh'te yayıncı, sesli kanaldaki herkese seçili kalitede (ör. 1080p60, ~9 Mbps) ayrı ayrı görüntü gönderiyordu. Bunu izlemeyen kişiler de alıyordu. 4 kişilik kanalda bu, yaklaşık 27 Mbps yükleme demek; yayıncıda donma ve kalite düşüşünün ana nedeni buydu.
+- **Düzeltme:**
+  - İzleyici "Yayını İzle" / "Yayından Çık" yaptığında yayıncıya `{ watch: true|false }` sinyali gider. Bağlantı kurulunca güncel durum yeniden gönderilir.
+  - Yayıncı, izlemeyen kişiye ~270p / 10 fps / 300 kbps önizleme gönderir; izleyene seçili kalite gider.
+  - Sinyal gelmezse (eski sunucu veya istemci) kişi izliyor sayılır, davranış eskisi gibi kalır.
+  - DM aramalarında uygulanmaz.
+- **Ek düzeltmeler:**
+  - Video alt bitrate sınırı 1500'den 300 kbps'e indi. Zayıf ağda paket kaybı ve donma azalır; çözünürlük yine korunur.
+  - Bağlantı `disconnected` olunca, yıkılıp kurulmadan önce ICE yenilenir.
+- **Doğrulama:**
+  - `voice-rooms.test.js`: watch sinyali aktarılıyor, boolean olmayan değer reddediliyor.
+  - İstemci derlemesi geçiyor.
+  - Gerçek 3 kişilik canlı test yapılmadı.
+
 ## B-17 OAuth reddet yönlendirmesi (yanlış alarm)
 `redirect_uri` yetkilendirme başında kayıtlı listeye göre doğrulanıyor (`validRedirectUri`). Reddetme de aynı kayıtlı adrese gider, açık yönlendirme yok.
 
 ## Açık kalanlar
 - **B-18:** İstemcide sunucu ya da kanal sessize alma arayüzü yok (`mutedChannelIds` hiçbir yerde yazılmıyor). Bu bir hata değil, eksik özellik; yol haritasında P0.
-- **B-19:** Yayın görüntüsü izlemeyen katılımcılara da gönderiliyor (P2P mesh). Tasarım `DENETIM_RAPORU.md` → Yayın bölümünde.
 - **B-20:** `oauth-provider.test.js` tek başına geçiyor. Tam pakette, değişikliklerden önceki kodda da ara ara düşüyor (zamanlama).
 - **B-21 – B-24:** Rapor edildi, bu turda düzeltilmedi; öncelik sırası raporda.
