@@ -142,4 +142,8 @@ Hiçbir operasyonel değişiklik yapılmadı; tümü onay bekliyor. Bulgular ve 
   ```
   git revert -m 1 <merge-commit>
   ```
-- **VDS:** Bu turdaki sunucu değişiklikleri henüz VDS'ye kopyalanmadı. Kopyalanınca yedek `C:\duckie-yedek\2026-11-18-denetim` altında olacak. Geri dönmek için dosyalar oradan geri kopyalanır ve Node yeniden başlatılır.
+- **VDS:** Değişiklikler 2026-11-18'de `C:\duckie` altına kopyalandı. 28 dosyanın MD5 değeri yerel kopyayla eşleşiyor. Liste: `C:\duckie-yedek\deployed-denetim.txt`.
+  - Değiştirilen 21 dosyanın eski hâli `C:\duckie-yedek\2026-11-18-denetim` altında.
+  - Yeni eklenen 7 dosya aynı klasördeki `yeni-dosyalar.txt` içinde listeli.
+  - VDS'deki `Cargo.toml` sürüm satırı (1.0.33) korundu, yalnızca `tauri-plugin-global-shortcut` satırı eklendi.
+  - Geri almak için yedekteki dosyalar `C:\duckie` altına geri kopyalanır ve `yeni-dosyalar.txt` içindekiler silinir. Ardından Node yeniden başlatılır ve istemci yeniden derlenir.
