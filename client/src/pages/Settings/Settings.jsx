@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import GameConnections from '../../components/Connections/GameConnections'
 import PrivacySettings from './PrivacySettings'
+import { getPerformancePrefs, setPerformancePrefs } from '../../utils/performanceMode'
 import useStore from '../../store/useStore'
 import Avatar from '../../components/Avatar/Avatar'
 import { getCustomThemes, getThemeCatalog, saveCustomTheme } from '../../store/themes'
@@ -495,7 +496,31 @@ function DesktopSettings() {
       <div className={styles.activityCopy}><strong>Bilgisayar açıldığında Duckie’yi başlat</strong><p>Açıkken Windows oturum açılışında Duckie otomatik başlar. Kapalıyken otomatik başlatma kaydı kaldırılır.</p></div>
       <button type="button" role="switch" aria-checked={enabled} aria-label="Bilgisayar açıldığında Duckie’yi başlat" disabled={loading} className={`${styles.activitySwitch} ${enabled ? styles.activitySwitchOn : ''}`} onClick={change}><span /></button>
     </div>{error && <p className={styles.errorText} role="alert">{error}</p>}</div>
+    <PerformanceSettings />
   </section>
+}
+
+const PERFORMANCE_MODES = [['auto', 'Oyun algılanınca'], ['on', 'Her zaman açık'], ['off', 'Kapalı']]
+
+function PerformanceSettings() {
+  const [prefs, setPrefs] = useState(getPerformancePrefs)
+  const update = next => setPrefs(setPerformancePrefs(next))
+  return <>
+    <h2>Performans / Oyun Modu</h2>
+    <p className={styles.hint}>Açıkken animasyonlar, geçişler ve bulanık arka plan efektleri kapanır; Duckie oyunla daha az GPU ve işlemci paylaşır.</p>
+    <div className={styles.activitySettings}>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Performans modu</strong><p>“Oyun algılanınca” seçiliyken desteklenen bir oyun açıldığında kendiliğinden devreye girer, oyun kapanınca kapanır.</p></div>
+        <div role="radiogroup" aria-label="Performans modu" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {PERFORMANCE_MODES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={prefs.mode === value} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: prefs.mode === value ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', cursor: 'pointer' }} onClick={() => update({ mode: value })}>{label}</button>)}
+        </div>
+      </div>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Animasyonları azalt</strong><p>Performans modundan bağımsız olarak arayüz animasyonlarını her zaman kısaltır.</p></div>
+        <button type="button" role="switch" aria-checked={prefs.reduceMotion} aria-label="Animasyonları azalt" className={`${styles.activitySwitch} ${prefs.reduceMotion ? styles.activitySwitchOn : ''}`} onClick={() => update({ reduceMotion: !prefs.reduceMotion })}><span /></button>
+      </div>
+    </div>
+  </>
 }
 
 // ---- Voice & Video ----

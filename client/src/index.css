@@ -53,3 +53,17 @@ input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 3px var(--accent-s
 .app-transition{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:color-mix(in srgb,var(--accent) 22%,var(--app-bg));animation:transition-in .2s ease both}.app-transition img{width:138px;height:138px;object-fit:contain;border-radius:0;filter:drop-shadow(0 12px 32px color-mix(in srgb,var(--accent) 45%,transparent));image-rendering:auto}.app-transition strong{margin-top:8px;color:var(--text-primary);font-size:18px;letter-spacing:.01em}.app-transition>span{color:var(--text-muted);font-size:12px}.app-transition i{width:180px;height:3px;margin-top:8px;overflow:hidden;border-radius:8px;background:var(--border-subtle)}.app-transition i:after{display:block;width:45%;height:100%;border-radius:inherit;background:var(--accent);content:'';animation:transition-progress .8s ease-in-out infinite alternate}@keyframes transition-in{from{opacity:0}to{opacity:1}}@keyframes transition-progress{from{transform:translateX(-20%)}to{transform:translateX(145%)}}
 
 .cord-wallpaper-source { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; opacity: .001; pointer-events: none; z-index: -1; }
+
+/* Performans / Oyun Modu ve "Animasyonları azalt" (utils/performanceMode.js) */
+html[data-perf="on"] *, html[data-perf="on"] *::before, html[data-perf="on"] *::after,
+html[data-reduce-motion="on"] *, html[data-reduce-motion="on"] *::before, html[data-reduce-motion="on"] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
+html[data-perf="on"] *, html[data-perf="on"] *::before, html[data-perf="on"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  will-change: auto !important;
+}

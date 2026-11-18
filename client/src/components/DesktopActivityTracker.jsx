@@ -3,6 +3,7 @@ import useStore from '../store/useStore'
 import { isDesktopRuntime } from '../utils/isDesktopRuntime'
 import { apiUrl } from '../utils/api'
 import { getAuthToken } from '../utils/authSession'
+import { setGameRunning } from '../utils/performanceMode'
 
 const SCAN_INTERVAL = 15000
 const ACTIVITY_REFRESH_INTERVAL = 5 * 60 * 1000
@@ -54,6 +55,8 @@ export default function DesktopActivityTracker() {
         const detected = await invoke('detect_game_activity')
         if (!active) return
         const name = typeof detected?.name === 'string' ? detected.name : ''
+        // Oyun açıkken Performans Modu ("oyun algılanınca" seçiliyse) devreye girer
+        setGameRunning(Boolean(name))
         const signature = name ? `game:${name}` : ''
         const changed = signature !== lastActivity.current
         if (changed) {
