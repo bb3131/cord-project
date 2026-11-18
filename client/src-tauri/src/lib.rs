@@ -46,7 +46,12 @@ async fn install_delta_update(
 
 #[cfg(windows)]
 #[tauri::command]
-fn get_launch_on_startup() -> bool {
+async fn get_launch_on_startup() -> bool {
+    tauri::async_runtime::spawn_blocking(read_launch_on_startup).await.unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn read_launch_on_startup() -> bool {
     use std::{os::windows::process::CommandExt, process::Command};
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     Command::new("reg.exe")
@@ -59,11 +64,16 @@ fn get_launch_on_startup() -> bool {
 
 #[cfg(not(windows))]
 #[tauri::command]
-fn get_launch_on_startup() -> bool { false }
+async fn get_launch_on_startup() -> bool { false }
 
 #[cfg(windows)]
 #[tauri::command]
-fn set_launch_on_startup(enabled: bool) -> Result<(), String> {
+async fn set_launch_on_startup(enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || write_launch_on_startup(enabled)).await.map_err(|error| error.to_string())?
+}
+
+#[cfg(windows)]
+fn write_launch_on_startup(enabled: bool) -> Result<(), String> {
     use std::{os::windows::process::CommandExt, process::Command};
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -84,7 +94,7 @@ fn set_launch_on_startup(enabled: bool) -> Result<(), String> {
 
 #[cfg(not(windows))]
 #[tauri::command]
-fn set_launch_on_startup(_enabled: bool) -> Result<(), String> {
+async fn set_launch_on_startup(_enabled: bool) -> Result<(), String> {
     Err("Windows başlangıç ayarı yalnızca Windows'ta kullanılabilir.".to_owned())
 }
 
@@ -93,6 +103,8 @@ fn set_launch_on_startup(_enabled: bool) -> Result<(), String> {
 struct InstalledStoreGame {
     name: String,
     install_path: String,
+    // Küçük harfli, ters bölülü ve sonda \ olan yol: her taramada yeniden hesaplanmasın
+    install_prefix: String,
     artwork_path: Option<std::path::PathBuf>,
     store: &'static str,
 }
@@ -188,7 +200,8 @@ fn discover_store_games() -> Vec<InstalledStoreGame> {
                     library.join(format!("appcache/librarycache/{app_id}_library_600x900.jpg")),
                     library.join(format!("steamapps/librarycache/{app_id}_library_600x900.jpg")),
                 ].into_iter().find(|candidate| image_file(candidate));
-                games.push(InstalledStoreGame { name, install_path: install_path.to_string_lossy().into_owned(), artwork_path, store: "steam" });
+                let install_path = install_path.to_string_lossy().into_owned();
+                games.push(InstalledStoreGame { name, install_prefix: install_prefix(&install_path), install_path, artwork_path, store: "steam" });
             }
         }
     }
@@ -205,12 +218,19 @@ fn discover_store_games() -> Vec<InstalledStoreGame> {
                 let Some(install_path) = item.get("InstallLocation").and_then(serde_json::Value::as_str) else { continue };
                 let install_path = PathBuf::from(install_path);
                 if install_path.is_dir() {
-                    games.push(InstalledStoreGame { name: name.to_owned(), install_path: install_path.to_string_lossy().into_owned(), artwork_path: find_epic_artwork(&install_path), store: "epic" });
+                    let artwork_path = find_epic_artwork(&install_path);
+                    let install_path = install_path.to_string_lossy().into_owned();
+                    games.push(InstalledStoreGame { name: name.to_owned(), install_prefix: install_prefix(&install_path), install_path, artwork_path, store: "epic" });
                 }
             }
         }
     }
     games
+}
+
+#[cfg(windows)]
+fn install_prefix(path: &str) -> String {
+    format!("{}\\", path.replace('/', "\\").trim_end_matches('\\').to_lowercase())
 }
 
 #[cfg(windows)]
@@ -225,6 +245,17 @@ fn cached_store_games() -> Vec<InstalledStoreGame> {
 
 #[cfg(windows)]
 fn local_game_artwork(path: &std::path::Path) -> Option<String> {
+    use std::collections::HashMap;
+    static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, Option<String>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(value) = cache.lock().ok().and_then(|map| map.get(path).cloned()) { return value; }
+    let value = read_game_artwork(path);
+    if let Ok(mut map) = cache.lock() { map.insert(path.to_path_buf(), value.clone()); }
+    value
+}
+
+#[cfg(windows)]
+fn read_game_artwork(path: &std::path::Path) -> Option<String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use std::fs;
     let metadata = fs::metadata(path).ok()?;
@@ -238,9 +269,16 @@ fn local_game_artwork(path: &std::path::Path) -> Option<String> {
     Some(format!("data:{mime};base64,{}", STANDARD.encode(fs::read(path).ok()?)))
 }
 
+// Oyun taraması süreç tablosunu gezdiği için arka plan iş parçacığında çalışır; eskiden senkron komut
+// olarak arayüz iş parçacığında 5 sn'de bir çalışıyor, oyun sırasında pencereyi takıyordu.
 #[cfg(windows)]
 #[tauri::command]
-fn detect_game_activity() -> Option<serde_json::Value> {
+async fn detect_game_activity() -> Option<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(scan_game_activity).await.ok().flatten()
+}
+
+#[cfg(windows)]
+fn scan_game_activity() -> Option<serde_json::Value> {
     use std::ffi::c_void;
 
     #[repr(C)]
@@ -315,10 +353,7 @@ fn detect_game_activity() -> Option<serde_json::Value> {
                 };
                 let store_game = process_path.as_ref().and_then(|path| {
                     let normalized_path = path.replace('/', "\\").to_lowercase();
-                    installed_games.iter().find(|game| {
-                        let normalized_install = game.install_path.replace('/', "\\").trim_end_matches('\\').to_lowercase();
-                        normalized_path.starts_with(&format!("{normalized_install}\\"))
-                    })
+                    installed_games.iter().find(|game| normalized_path.starts_with(&game.install_prefix))
                 });
                 if let Some(game) = store_game {
                     result = Some(serde_json::json!({
@@ -344,7 +379,7 @@ fn detect_game_activity() -> Option<serde_json::Value> {
 
 #[cfg(not(windows))]
 #[tauri::command]
-fn detect_game_activity() -> Option<serde_json::Value> {
+async fn detect_game_activity() -> Option<serde_json::Value> {
     None
 }
 
@@ -371,6 +406,13 @@ pub fn run() {
             _ => tauri::webview::PermissionResponse::Default,
         })
         .manage(PendingDeltaUpdate::default())
+        // Sayfa yeniden yüklenirse (çökme, yenileme) önceki yayının yakalama ve ses iş parçacıkları kapanır;
+        // yoksa JS tarafı onları durduramadan oyun boyunca çalışmaya devam ediyordu
+        .on_page_load(|_, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                std::thread::spawn(screen_capture::stop_all);
+            }
+        })
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_updater_delta::Builder::new().build())

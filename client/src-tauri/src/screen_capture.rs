@@ -43,8 +43,14 @@ fn stop_session() {
     }
 }
 
+// İş parçacıkları join edilirken arayüz iş parçacığı beklemesin
 #[tauri::command]
-pub fn stop_screen_capture() {
+pub async fn stop_screen_capture() {
+    let _ = tauri::async_runtime::spawn_blocking(stop_session).await;
+}
+
+// Sayfa yeniden yüklenince (lib.rs on_page_load) açık oturumu kapatır
+pub fn stop_all() {
     stop_session();
 }
 

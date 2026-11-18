@@ -4,7 +4,7 @@ import { isDesktopRuntime } from '../utils/isDesktopRuntime'
 import { apiUrl } from '../utils/api'
 import { getAuthToken } from '../utils/authSession'
 
-const SCAN_INTERVAL = 5000
+const SCAN_INTERVAL = 15000
 const ACTIVITY_REFRESH_INTERVAL = 5 * 60 * 1000
 const ACTIVITY_TTL = 10 * 60 * 1000
 

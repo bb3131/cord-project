@@ -4,7 +4,7 @@ import styles from './DesktopUpdater.module.css'
 import { isDesktopRuntime } from '../utils/isDesktopRuntime'
 
 const DISMISSED_UPDATE_KEY = 'duckie-dismissed-update-version'
-const UPDATE_CHECK_INTERVAL = 60 * 1000
+const UPDATE_CHECK_INTERVAL = 30 * 60 * 1000
 
 export default function DesktopUpdater() {
   const [notice, setNotice] = useState(null)
