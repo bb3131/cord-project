@@ -59,7 +59,7 @@ import { adminGrantCoins, buyWardrobeItem, claimQuest, credit, economySnapshot, 
 setUnlimitedCoinsCheck(userId => Boolean(getPublicUserById(userId)?.badges?.includes('duckie-admin')))
 import { createEmailCampaignHandler, createOperationsHandler, listEmailCampaigns } from './adminTools.js'
 import { createServerChannel, createServerRecord, deleteServerChannel, getServerBans, getServerRecord, getServerTagPreview, removeServerBan, searchServers, setServerChangeListener, setServerDiscoverable, updateServerChannel, updateServerRecord } from './invites.js'
-import { canViewServerChannel, getCanonicalServer, getServerChannelPermissions, createAdminServer, deleteInvite, deleteServer, ensureOfficialServer, getAdminOfficialServer, getAdminServers, getDiscoverableServers, getInvite, getJoinedServers, getSharedServerForMember, getSharedServerIdsForMember, joinDiscoverableServer, joinInvite, registerInvite, updateAdminOfficialServer, updateAdminServerVerification, updateServerMember } from './invites.js'
+import { canViewServerChannel, getCanonicalServer, getServerChannelPermissions, createAdminServer, deleteInvite, deleteServer, ensureOfficialServer, getAdminOfficialServer, getAdminServers, getDiscoverableServers, getInvite, getJoinedServers, getSharedServerForMember, getSharedServerIdsForMember, getServerMemberIds, joinDiscoverableServer, joinInvite, registerInvite, updateAdminOfficialServer, updateAdminServerVerification, updateServerMember } from './invites.js'
 import { sendSystemDirectMessage } from './directMessages.js'
 import { markDirectMessagesRead, decideDirectMessageRequest, deleteDirectMessage, editDirectMessage, getDirectMessageInbox, getDirectMessageRequests, getDirectMessages, sendDirectMessage, sendDirectMessageRequest } from './directMessages.js'
 import { endPoll, votePoll, addMessageReaction, bulkDeleteChannelMessages, deleteChannelMessage, editChannelMessage, getChannelMessages, getPinnedMessages, removeMessageReaction, searchChannelMessages, sendChannelMessage, setMessagePinned, setMessageRealtime } from './channelMessages.js'
@@ -183,11 +183,13 @@ const emitServerVoiceState = (serverId, snapshot) => {
 	const roomName = `server:${normalizedServerId}`
 	const delivered = new Set(io.sockets.adapter.rooms.get(roomName) || [])
 	io.to(roomName).emit('voice:server-state', payload)
-	for (const candidate of io.sockets.sockets.values()) {
-		if (delivered.has(candidate.id)) continue
-		const candidateUserId = String(candidate.data.authUser?.id || '')
-		if (!candidateUserId || !getSharedServerForMember(normalizedServerId, candidateUserId)) continue
-		candidate.emit('voice:server-state', payload)
+	// Odada olmayan üyelere de gider; eskiden her ses değişiminde bağlı TÜM soketler gezilip her biri için
+	// sunucu araması yapılıyordu (soket x davet). Artık yalnızca bu sunucunun üyelerinin soketleri gezilir.
+	for (const memberId of getServerMemberIds(normalizedServerId)) {
+		for (const socketId of directMessageSockets.get(memberId) || []) {
+			if (delivered.has(socketId)) continue
+			io.sockets.sockets.get(socketId)?.emit('voice:server-state', payload)
+		}
 	}
 }
 const voiceRooms = new VoiceRooms({
@@ -803,7 +805,7 @@ app.get('/api/message-media/:id', authenticate, safe(getMessageMedia))
 app.get('/api/servers/:serverId/suggestions', authenticate, safe(getMySuggestions))
 app.post('/api/servers/:serverId/suggestions', authenticate, safe(submitSuggestion))
 app.get('/users/@me/relationships', authenticate, (req, _res, next) => { req.activeUserIds = activeUserIds(); next() }, safe(getRelationships))
-app.get('/users/search', safe(searchUsers))
+app.get('/users/search', authenticate, safe(searchUsers))
 const notifyRelationships = (req, _res, next) => {
 	req.notifyRelationships = userId => io.to(`user:${userId}`).emit('relationships:updated')
 	next()
@@ -848,6 +850,17 @@ setServerChangeListener(({ serverId, server, previous, memberIds }) => {
 	for (const memberId of memberIds) emitToMember(memberId, 'servers:changed', { serverId })
 	// Üyeliği biten, atılan/yasaklanan kullanıcılar ve silinen ses kanalları ses odasından düşer.
 	const members = new Set((server?.members || []).map(member => String(member.id)))
+	// Atılan/çıkan üyenin açık soketleri sunucu odasından çıkar; yoksa yeniden bağlanana kadar o sunucunun
+	// odaya giden yayınlarını (üye listesi, durum, ayar değişiklikleri) almaya devam ediyordu.
+	for (const memberId of memberIds) {
+		if (members.has(String(memberId))) continue
+		for (const socketId of directMessageSockets.get(String(memberId)) || []) {
+			const memberSocket = io.sockets.sockets.get(socketId)
+			if (!memberSocket) continue
+			memberSocket.leave(`server:${serverId}`)
+			memberSocket.data.messageServers?.delete(String(serverId))
+		}
+	}
 	const voiceChannels = new Set((server?.channels || []).filter(channel => channel.type === 'voice').map(channel => String(channel.id)))
 	for (const key of [...voiceRooms.rooms.keys()]) {
 		const [, roomServerId, roomChannelId] = key.split(':')

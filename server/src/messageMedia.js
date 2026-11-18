@@ -40,7 +40,13 @@ function persist() {
 
 if (legacyPlaintext && hasMessageEncryptionKey()) await persist()
 
+// Yüklenen dosya yalnızca yerel dosya olarak ve bilinen medya biçimleriyle okunur. Aksi halde .mp4 adıyla
+// yüklenen bir HLS/concat listesi sunucudaki başka dosyaları (ör. .env) ya da ağ adreslerini okutabilirdi.
+const INPUT_GUARD = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,ogg,mp3,wav,flac,aac,png_pipe,jpeg_pipe,webp_pipe,gif,bmp_pipe,tiff_pipe,image2,asf,flv']
+
 function runFfmpeg(args) {
+  const inputAt = args.indexOf('-i')
+  if (inputAt >= 0) args = [...args.slice(0, inputAt), ...INPUT_GUARD, ...args.slice(inputAt)]
   return new Promise((resolve, reject) => {
     const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
     let stderr = ''

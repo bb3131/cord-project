@@ -549,6 +549,13 @@ export function getFederatedServers(userId) {
   }))
 }
 
+// Bir sunucunun tüm üye kimlikleri (sunucunun tüm davet kopyalarında tek geçişte)
+export function getServerMemberIds(serverId) {
+  const ids = new Set()
+  for (const item of Object.values(invites)) if (sameServerId(item.serverId, serverId)) for (const member of item.server?.members || []) ids.add(String(member.id))
+  return ids
+}
+
 export function getSharedServerForMember(serverId, userId) {
   const memberId = String(userId)
   const matches = Object.values(invites).filter(item => sameServerId(item.serverId, serverId) && item.server?.members?.some(member => String(member.id) === memberId))
@@ -763,6 +770,7 @@ export async function updateServerMember(req, res) {
     const role = server.roles?.find(item => String(item.id) === roleId)
     if (!role) return res.status(404).json({ message: 'Rol bulunamadı.' })
     if (actorId !== ownerId && Number(role.position ?? 999) <= rolePosition(actorId)) return res.status(403).json({ message: 'Kendi en yüksek rolünden yüksek veya ona eşit bir rolü veremezsin.' })
+    if (actorId !== ownerId && userId !== actorId && !outranks) return res.status(403).json({ message: 'Rolü seninkine eşit veya daha yüksek olan bir üyenin rollerini değiştiremezsin.' })
     server.members = server.members.map(current => String(current.id) !== userId ? current : {
       ...current,
       roleIds: enabled ? [...new Set([...(current.roleIds || []).map(String), roleId])] : (current.roleIds || []).map(String).filter(id => id !== roleId),
@@ -913,7 +921,7 @@ const cleanMedia = (value, max = 4_000_000) => {
 }
 const cleanColor = (value, fallback) => /^#[0-9a-f]{3,8}$/i.test(String(value || '')) ? String(value) : fallback
 
-function sanitizeRoles(roles, server, actorPermissions, actorIsOwner) {
+function sanitizeRoles(roles, server, actorPermissions, actorIsOwner, actorId = '') {
   if (!Array.isArray(roles) || roles.length > 250) fail(400, 'Rol listesi geçersiz.')
   const previousById = new Map((server.roles || []).map(role => [String(role.id), role]))
   const seen = new Set()
@@ -944,6 +952,19 @@ function sanitizeRoles(roles, server, actorPermissions, actorIsOwner) {
   })
   const everyone = (server.roles || []).find(role => role.name === '@everyone')
   if (everyone && !next.some(role => String(role.id) === String(everyone.id))) next.push({ ...everyone, position: next.length })
+  // Rol hiyerarşisi: sahip veya yönetici değilsen kendi en yüksek rolüne eşit ya da üstündeki roller
+  // taşınamaz, silinemez, düzenlenemez ve araya rol eklenemez. Eskiden sıra doğrudan istemcinin gönderdiği
+  // diziden alındığı için rol yönetme izni olan biri kendi rolünü en üste taşıyıp yönetici olabiliyordu.
+  if (!actorIsOwner && !actorPermissions.has('administrator')) {
+    const ordered = [...(server.roles || [])].filter(role => role.name !== '@everyone').sort((left, right) => Number(left.position ?? 0) - Number(right.position ?? 0))
+    const actorRoleIds = new Set(((server.members || []).find(member => String(member.id) === String(actorId))?.roleIds || []).map(String))
+    const topIndex = ordered.findIndex(role => actorRoleIds.has(String(role.id)))
+    const protectedCount = topIndex < 0 ? ordered.length : topIndex + 1
+    for (let index = 0; index < protectedCount; index++) {
+      if (String(next[index]?.id) !== String(ordered[index].id)) fail(403, 'Kendi en yüksek rolüne eşit veya ondan yüksek rolleri taşıyamaz, silemez ya da üstlerine rol ekleyemezsin.')
+      next[index] = { ...ordered[index], position: index }
+    }
+  }
   for (const role of server.roles || []) {
     if (!role.managed || next.some(item => String(item.id) === String(role.id))) continue
     if ((server.members || []).some(member => String(member.id) === String(role.tags?.botId))) fail(400, `${role.name} rolü bir bota ait; bot sunucudayken silinemez.`)
@@ -1200,7 +1221,7 @@ export async function updateServerRecord(req, res) {
         }
       } else if (field === 'roles') {
         if (!can('manageRoles')) fail(403, 'Rolleri yönetme yetkin yok.')
-        server.roles = sanitizeRoles(updates.roles, server, permissions, isOwner)
+        server.roles = sanitizeRoles(updates.roles, server, permissions, isOwner, userId)
         const roleIds = new Set(server.roles.map(role => String(role.id)))
         const everyoneId = server.roles.find(role => role.name === '@everyone')?.id
         server.members = (server.members || []).map(member => {
@@ -1391,7 +1412,14 @@ export async function installBotToServer(req, res) {
   const granted = requested.filter(permission => actorPermissions.has(permission) || actorPermissions.has('administrator'))
   if (granted.length) {
     const roleId = `${server.id}-bot-${bot.id}`
-    server.roles = [{ id: roleId, name: bot.displayName, color: '#9da3ae', style: 'solid', icon: '', separateMembers: false, mentionable: false, managed: true, tags: { botId: String(bot.id) }, permissions: granted, position: 0 }, ...(server.roles || []).filter(role => String(role.id) !== roleId)].map((role, position) => ({ ...role, position }))
+    // Botun rolü kuran kişinin en yüksek rolünün hemen altına konur (sahip kurarsa en üste); eskiden hep en
+    // üste konuyordu ve yönetici olmayan biri bot üzerinden herkesi atabiliyordu
+    const ordered = [...(server.roles || [])].filter(role => String(role.id) !== roleId).sort((left, right) => Number(left.position ?? 0) - Number(right.position ?? 0))
+    const installerRoles = new Set(((server.members || []).find(member => String(member.id) === String(req.authUser.id))?.roleIds || []).map(String))
+    const installerTop = String(server.ownerId) === String(req.authUser.id) ? -1 : ordered.findIndex(role => installerRoles.has(String(role.id)) && role.name !== '@everyone')
+    const insertAt = installerTop < 0 && String(server.ownerId) !== String(req.authUser.id) ? Math.max(0, ordered.findIndex(role => role.name === '@everyone')) : installerTop + 1
+    ordered.splice(insertAt < 0 ? ordered.length : insertAt, 0, { id: roleId, name: bot.displayName, color: '#9da3ae', style: 'solid', icon: '', separateMembers: false, mentionable: false, managed: true, tags: { botId: String(bot.id) }, permissions: granted })
+    server.roles = ordered.map((role, position) => ({ ...role, position }))
     server.members = server.members.map(member => String(member.id) === String(bot.id) ? { ...member, roleIds: [...new Set([...(member.roleIds || []), roleId])] } : member)
   }
   appendAudit(server, req.authUser, { action: `${bot.displayName} botu sunucuya eklendi`, type: 'bot_add', targetId: bot.id, targetType: 'user', ...(granted.length ? { changes: [{ key: 'permissions', new: granted }] } : {}) })
@@ -1428,7 +1456,9 @@ export function findWebhook(webhookId) {
   const seen = new Set()
   for (const record of Object.values(invites)) {
     const serverId = String(record?.serverId || '')
-    if (!serverId || seen.has(serverId)) continue
+    if (!serverId) continue
+    // Önce kopyalamadan ara; yalnızca bulunan sunucu kopyalanır (eskiden her istekte tüm sunucular kopyalanıyordu)
+    if (seen.has(serverId) || !(record.server?.webhooks || []).some(item => item.id === webhookId)) continue
     seen.add(serverId)
     const server = getCanonicalServer(serverId)
     const webhook = (server?.webhooks || []).find(item => item.id === webhookId)

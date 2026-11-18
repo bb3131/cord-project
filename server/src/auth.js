@@ -24,6 +24,8 @@ const challengeLifetime = 5 * 60 * 1000
 const sessionLifetime = 30 * 24 * 60 * 60 * 1000
 const totpPeriod = 30
 const adminKeyAttempts = new Map()
+// Tüm IP'lerden toplam hatalı deneme: çok IP'li (botnet) tahmin denemesini de yavaşlatır
+const adminKeyGlobal = { count: 0, windowUntil: 0 }
 
 let database = { users: [], sessions: [], challenges: [], friendRequests: [], friendships: [], blockedUsers: [] }
 let BADGE_CATALOG = await getBadgeCatalogEntries()
@@ -848,7 +850,10 @@ export async function createAdminAccount(req, res) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown'
   const attempt = adminKeyAttempts.get(ip)
   if (attempt?.blockedUntil > Date.now()) return res.status(429).json({ message: 'Çok fazla hatalı anahtar denemesi. 15 dakika sonra tekrar dene.' })
+  if (adminKeyGlobal.windowUntil < Date.now()) Object.assign(adminKeyGlobal, { count: 0, windowUntil: Date.now() + 15 * 60 * 1000 })
+  if (adminKeyGlobal.count >= 30) return res.status(429).json({ message: 'Çok fazla hatalı anahtar denemesi. 15 dakika sonra tekrar dene.' })
   if (!equalHash(digest(suppliedKey), digest(expectedKey))) {
+    adminKeyGlobal.count += 1
     const next = attempt?.windowUntil > Date.now() ? attempt : { count: 0, windowUntil: Date.now() + 15 * 60 * 1000, blockedUntil: 0 }
     next.count += 1
     if (next.count >= 5) next.blockedUntil = Date.now() + 15 * 60 * 1000

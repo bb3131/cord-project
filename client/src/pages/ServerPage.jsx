@@ -241,8 +241,9 @@ export default function ServerPage() {
       setReplyTarget(null)
       setAttachmentError('')
       void sendMessage(channelId, content, [], reply, mentions).then(result => {
-        if (!result?.ok) setAttachmentError(result?.message || 'Mesaj gönderilemedi.')
-      }).catch(error => setAttachmentError(error.message || 'Mesaj gönderilemedi.'))
+        // Gönderilemeyen metin kaybolmasın: kutu boşsa geri yazılır
+        if (!result?.ok) { setAttachmentError(result?.message || 'Mesaj gönderilemedi.'); setInput(current => current || content) }
+      }).catch(error => { setAttachmentError(error.message || 'Mesaj gönderilemedi.'); setInput(current => current || content) })
       return
     }
     setSending(true)

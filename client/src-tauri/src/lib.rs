@@ -102,7 +102,6 @@ async fn set_launch_on_startup(_enabled: bool) -> Result<(), String> {
 #[derive(Clone)]
 struct InstalledStoreGame {
     name: String,
-    install_path: String,
     // Küçük harfli, ters bölülü ve sonda \ olan yol: her taramada yeniden hesaplanmasın
     install_prefix: String,
     artwork_path: Option<std::path::PathBuf>,
@@ -201,7 +200,7 @@ fn discover_store_games() -> Vec<InstalledStoreGame> {
                     library.join(format!("steamapps/librarycache/{app_id}_library_600x900.jpg")),
                 ].into_iter().find(|candidate| image_file(candidate));
                 let install_path = install_path.to_string_lossy().into_owned();
-                games.push(InstalledStoreGame { name, install_prefix: install_prefix(&install_path), install_path, artwork_path, store: "steam" });
+                games.push(InstalledStoreGame { name, install_prefix: install_prefix(&install_path), artwork_path, store: "steam" });
             }
         }
     }
@@ -220,7 +219,7 @@ fn discover_store_games() -> Vec<InstalledStoreGame> {
                 if install_path.is_dir() {
                     let artwork_path = find_epic_artwork(&install_path);
                     let install_path = install_path.to_string_lossy().into_owned();
-                    games.push(InstalledStoreGame { name: name.to_owned(), install_prefix: install_prefix(&install_path), install_path, artwork_path, store: "epic" });
+                    games.push(InstalledStoreGame { name: name.to_owned(), install_prefix: install_prefix(&install_path), artwork_path, store: "epic" });
                 }
             }
         }

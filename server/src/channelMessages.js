@@ -169,6 +169,12 @@ export async function sendChannelMessage(req, res, io) {
   const replyId = String(req.body?.replyTo?.messageId || req.body?.replyTo?.id || req.body?.messageReference?.messageId || '')
   const replied = replyId ? (messagesByServer[channel.serverId]?.[channel.channelId] || []).find(item => item.id === replyId) : null
   if (replyId && !replied) return res.status(404).json({ message: 'Yanıtlanan mesaj bulunamadı.' })
+  // Ağ kesintisinde istemci aynı mesajı yeniden gönderirse ikinci kopya oluşmaz; ilk kayıt döner.
+  // Bu noktadan sonra await yok, eşzamanlı iki istek de buradan tek tek geçer.
+  if (clientMessageId) {
+    const existing = (messagesByServer[channel.serverId]?.[channel.channelId] || []).findLast(item => item.clientMessageId === clientMessageId && item.author?.id === req.authUser.id)
+    if (existing) return res.status(200).json({ message: existing, duplicate: true })
+  }
   const message = {
     id: randomUUID(),
     ...(clientMessageId ? { clientMessageId } : {}),

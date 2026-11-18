@@ -655,8 +655,11 @@ const useStore = create((set, get) => ({
       // Merging per-account local history made each member see a different chat.
       notifyIncomingMessages(`channel:${serverId}:${channelId}`, result.messages, get().messages[channelId], get().me)
       set(state => {
-        const arrivedDuringRequest = (state.messages[channelId] || []).filter(message => !messagesAtRequestStart.has(message.id))
-        return { messages: { ...state.messages, [channelId]: mergeDirectMessages(result.messages, arrivedDuringRequest) } }
+        // Gönderimi süren (pending) ve yalnızca bana görünen (ephemeral) mesajlar sunucu geçmişinde yok;
+        // eskiden 30 sn yoklaması bunları siliyordu. Sunucuya ulaşmış bekleyen kopya ise atlanır.
+        const confirmed = new Set((result.messages || []).map(message => message.clientMessageId).filter(Boolean))
+        const keep = (state.messages[channelId] || []).filter(message => (!messagesAtRequestStart.has(message.id) || message.pending || message.ephemeral) && !(message.pending && confirmed.has(message.clientMessageId)))
+        return { messages: { ...state.messages, [channelId]: mergeDirectMessages(result.messages, keep) } }
       })
     } catch {}
   },
@@ -1310,17 +1313,20 @@ const useStore = create((set, get) => ({
     if (token && token !== 'local-token' && channel?.server && (channel.server.isRemoteSynced || channel.server.customInviteCode || channel.server.invites?.length)) {
       set(s => ({ messages: { ...s.messages, [channelId]: [...(s.messages[channelId] || []), msg] } }))
       try {
-        const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(channel.server.id)}/channels/${encodeURIComponent(channelId)}/messages`), {
+        const post = () => fetch(apiUrl(`/api/servers/${encodeURIComponent(channel.server.id)}/channels/${encodeURIComponent(channelId)}/messages`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ content: msg.content, mentionIds, clientMessageId, ...(replyTo?.id ? { replyTo: { messageId: replyTo.id } } : {}), attachments: attachments.map(({ id, name, size, type }) => ({ id, name, size, type })) }),
         })
+        // Ağ hatasında bir kez yeniden denenir; sunucu aynı clientMessageId'yi ikinci kez kaydetmez
+        const response = await post().catch(() => new Promise(resolve => setTimeout(resolve, 1500)).then(post))
         const result = await response.json().catch(() => ({}))
         if (!response.ok || !result.message) {
           set(s => ({ messages: { ...s.messages, [channelId]: (s.messages[channelId] || []).filter(item => item.clientMessageId !== clientMessageId) } }))
           return { ok: false, message: result.message || 'Mesaj gönderilemedi.' }
         }
-        set(s => ({ messages: { ...s.messages, [channelId]: (s.messages[channelId] || []).map(item => item.clientMessageId === clientMessageId ? { ...result.message, pending: false } : item) } }))
+        // Aynı mesaj yoklamayla zaten geldiyse ikinci kopya oluşmasın
+        set(s => ({ messages: { ...s.messages, [channelId]: (s.messages[channelId] || []).filter(item => item.id !== result.message.id).map(item => item.clientMessageId === clientMessageId ? { ...result.message, pending: false } : item) } }))
       } catch {
         set(s => ({ messages: { ...s.messages, [channelId]: (s.messages[channelId] || []).filter(item => item.clientMessageId !== clientMessageId) } }))
         return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj gönderilemedi.' }
