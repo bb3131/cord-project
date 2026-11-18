@@ -1,0 +1,115 @@
+# BUGLAR — Denetim 2026-11-18
+
+Dal: `denetim/2026-11-18`. Önem dereceleri: Kritik / Yüksek / Orta / Düşük.
+Durum: **Düzeltildi** (kod + doğrulama var), **Açık** (bilinçli olarak sonraya bırakıldı), **Yanlış alarm** (incelendi, sorun yok).
+
+| ID | Yer | Önem | Durum |
+|----|-----|------|-------|
+| B-01 | server/src/invites.js `sanitizeRoles` | Kritik | Düzeltildi |
+| B-02 | server/src/invites.js `installBotToServer` | Kritik | Düzeltildi |
+| B-03 | server/src/invites.js `updateServerMember` (role) | Kritik | Düzeltildi |
+| B-04 | server/src/messageMedia.js `runFfmpeg` | Yüksek | Düzeltildi |
+| B-05 | server/src/index.js `/users/search` | Yüksek | Düzeltildi |
+| B-06 | server/src/auth.js `createAdminAccount` | Yüksek | Düzeltildi |
+| B-07 | server/src/channelMessages.js + client useStore `sendMessage` | Yüksek | Düzeltildi |
+| B-08 | client/src/store/useStore.js `loadChannelMessages` | Yüksek | Düzeltildi |
+| B-09 | client/src/pages/ServerPage.jsx gönderim hatası | Yüksek | Düzeltildi |
+| B-10 | server/src/index.js server change listener | Yüksek | Düzeltildi |
+| B-11 | server/src/index.js `emitServerVoiceState` | Yüksek | Düzeltildi |
+| B-12 | server/src/invites.js `findWebhook` | Orta | Düzeltildi |
+| B-13 | client/src/components/Bots/BotMessageParts.jsx link düğmesi | Orta | Düzeltildi |
+| B-14 | client/src-tauri/src/lib.rs oyun taraması / başlangıç ayarı | Yüksek | Düzeltildi |
+| B-15 | client/src-tauri/src/lib.rs yakalama oturumu | Yüksek | Düzeltildi |
+| B-16 | client/src/components/DesktopActivityTracker.jsx, DesktopUpdater.jsx | Orta | Düzeltildi |
+| B-17 | client OAuthConsentPage reddet yönlendirmesi | Yüksek (iddia) | Yanlış alarm |
+| B-18 | Bildirimler: sunucu sessize alma / yalnızca bahsetmeler | Yüksek | Açık (özellik yok) |
+| B-19 | Yayın: video herkese gönderiliyor (izlemeyenlere de) | Yüksek | Açık |
+| B-20 | server/test/oauth-provider.test.js | Düşük | Açık (kararsız test) |
+| B-21 | Mesaj düzenlemede AutoMod / zaman aşımı kontrolü | Yüksek | Açık |
+| B-22 | DM düzenle/sil olayları karşı tarafa anlık gitmiyor | Orta | Açık |
+| B-23 | Loglarda token maskeleme | Orta | Açık |
+| B-24 | Davet önizlemesi fazla alan döndürüyor | Orta | Açık |
+
+---
+
+## B-01 Rol listesi güncellemesiyle yetki yükseltme
+- **Açıklama:** `manageRoles` izni olan ama yönetici olmayan bir üye, `PATCH /api/servers/:id` ile rol dizisini yeniden sıralayıp kendi rolünü en üste taşıyabiliyordu. Yönetici rolünün üstüne geçince herkesi atabiliyor, rolleri silebiliyordu.
+- **Kök neden:** `sanitizeRoles` sırayı doğrudan istemcinin gönderdiği diziden alıyordu. Yalnızca izin ekleme kısıtlıydı; hiyerarşi kontrolü yoktu.
+- **Düzeltme:** Sahip ya da yönetici değilsen, kendi en yüksek rolün ve üstündeki roller aynı sırada ve değişmeden kalmak zorunda. Aksi halde 403 döner. Korunan roller her durumda eski verisiyle yazılır.
+- **Doğrulama:** `server/test/role-hierarchy.test.js` geçiyor. Test şunları denetler:
+  - Rolünü yukarı taşıma → 403.
+  - Üste rol ekleme → 403.
+  - Üst rolü silme → 403.
+  - Üst rolü düzenleme → yok sayılır.
+  - Kendi altına rol ekleme → 200.
+
+## B-02 Bot rolü en üste konuyordu
+- **Açıklama:** Bot kurulumunda botun rolü `position: 0`, yani en üst sıraya konuyordu. `manageServer` izniyle bot kuran yönetici olmayan biri, bot üzerinden herkesi yönetebiliyordu.
+- **Düzeltme:** Bot rolü, kuranın en yüksek rolünün hemen altına konur. Sahip kurarsa en üste konur.
+- **Doğrulama:** `node --check`, tüm sunucu testleri (bots, bot-platform).
+
+## B-03 Rol verirken hedef üyenin rütbesine bakılmıyordu
+- **Açıklama:** Moderatör, kendisiyle aynı ya da daha yüksek rütbedeki bir üyeye rol verip alabiliyordu.
+- **Düzeltme:** `outranks` kontrolü eklendi. Kendi rollerine dokunmak serbest kalır.
+- **Doğrulama:** role-hierarchy testi: eşit rütbeli moderatörün rolünü değiştirme → 403.
+
+## B-04 ffmpeg ile sunucu dosyası okuma
+- **Açıklama:** `.mp4` adıyla yüklenen bir HLS ya da concat listesi, ffmpeg'e sunucudaki başka dosyaları (ör. `.env`) veya ağ adreslerini okutup çıktı videoya gömebilirdi.
+- **Düzeltme:** Her girdiye `-protocol_whitelist file` ve bilinen medya biçimleri için `-format_whitelist` uygulanır.
+- **Doğrulama:** Yerel ffmpeg 9.0.1 ile denendi:
+  - png, jpg, webp, bmp, mp4, webm, mp3, wav ve ogg açılıyor.
+  - HLS ve concat hileleri reddediliyor.
+
+## B-05 `/users/search` kimlik doğrulamasızdı
+- **Açıklama:** Oturum olmadan çağrılınca, kullanıcı varsa 500, yoksa 404 dönüyordu. Bu fark kullanıcı adı taramasına izin veriyordu.
+- **Düzeltme:** Uca `authenticate` eklendi.
+- **Doğrulama:** `node --check`. İstemci bu ucu kullanmıyor.
+
+## B-06 Admin anahtarına çok IP'li deneme
+- **Açıklama:** Sınır yalnızca IP başınaydı (15 dakikada 5 deneme). Çok IP'den yapılan denemeler sınırsızdı.
+- **Düzeltme:** 15 dakikalık global sınır eklendi: tüm IP'lerden toplam 30 hatalı denemeden sonra 429 döner. Mevcut anahtar uzunluk kuralı değiştirilmedi, kilitlenme riski yok.
+
+## B-07 Mesaj yinelenmesi (yeniden gönderim)
+- **Açıklama:** Ağ kesintisinde yeniden gönderilen mesaj iki kez kaydediliyordu. Yoklama ile POST yanıtı yarışınca aynı kimlikli iki kopya listede görünüyordu.
+- **Düzeltme:**
+  - Sunucu aynı yazarın aynı `clientMessageId`'li mesajını ikinci kez kaydetmez, ilk kaydı döndürür. Kontrol son `await`'ten sonra yapıldığı için eşzamanlı istekler de güvenli.
+  - İstemci ağ hatasında aynı kimlikle bir kez yeniden dener.
+  - Başarılı yanıtta, aynı kimlikli eski kopyayı listeden temizler.
+
+## B-08 30 sn yoklaması bekleyen mesajları siliyordu
+- **Kök neden:** Sunucu geçmişi "tek doğru" kabul edildiği için gönderimi süren (`pending`) ve yalnızca kullanıcıya görünen (`ephemeral`) mesajlar düşüyordu.
+- **Düzeltme:** Bu mesajlar korunur. Sunucuda karşılığı olan bekleyen kopya atlanır.
+
+## B-09 Gönderilemeyen mesaj metni kayboluyordu
+- **Düzeltme:** Gönderim başarısız olursa metin kutusu boşsa içerik geri yazılır.
+
+## B-10 Atılan üyenin soketi sunucu odasında kalıyordu
+- **Açıklama:** Atılan ya da çıkan üye yeniden bağlanana kadar o sunucunun oda yayınlarını almaya devam ediyordu: üye listesi, durum, ayar değişiklikleri.
+- **Düzeltme:** Sunucu değişikliğinde üyelikten çıkanların soketleri `server:<id>` odasından çıkarılır.
+
+## B-11 Ses durumu yayını tüm soketleri geziyordu
+- **Açıklama:** Her ses değişiminde bağlı tüm soketler geziliyor ve her biri için sunucu araması yapılıyordu (soket × davet). Kalabalıkta işlemciyi yoruyordu.
+- **Düzeltme:** `getServerMemberIds` ile yalnızca o sunucunun üyelerinin soketleri gezilir.
+
+## B-12 `findWebhook` her istekte tüm sunucuları kopyalıyordu
+- **Düzeltme:** Ham kayıtta webhook aranır. Yalnızca bulunan sunucu `structuredClone` edilir.
+
+## B-13 Link düğmesinde URL kontrolü
+- **Durum:** Sunucu zaten https zorunlu kılıyor. İstemciye ek savunma olarak `safeUrl` eklendi; eski veya webhook kaynaklı kayıtlar için.
+
+## B-14 / B-15 / B-16 Masaüstü
+Ayrıntılar `DENETIM_RAPORU.md` → Masaüstü bölümünde. Kısaca:
+- Oyun taraması ve `reg.exe` arayüz iş parçacığından alındı.
+- Kapak görseli önbelleğe alındı.
+- Sayfa yenilenince yakalama ve ses iş parçacıkları kapanır.
+- Tarama aralığı 15 sn'ye, güncelleme denetimi 30 dk'ya çıkarıldı.
+- **Doğrulama:** VDS'de `cargo check --release`: 0 hata, 0 uyarı.
+
+## B-17 OAuth reddet yönlendirmesi (yanlış alarm)
+`redirect_uri` yetkilendirme başında kayıtlı listeye göre doğrulanıyor (`validRedirectUri`). Reddetme de aynı kayıtlı adrese gider, açık yönlendirme yok.
+
+## Açık kalanlar
+- **B-18:** İstemcide sunucu ya da kanal sessize alma arayüzü yok (`mutedChannelIds` hiçbir yerde yazılmıyor). Bu bir hata değil, eksik özellik; yol haritasında P0.
+- **B-19:** Yayın görüntüsü izlemeyen katılımcılara da gönderiliyor (P2P mesh). Tasarım `DENETIM_RAPORU.md` → Yayın bölümünde.
+- **B-20:** `oauth-provider.test.js` tek başına geçiyor. Tam pakette, değişikliklerden önceki kodda da ara ara düşüyor (zamanlama).
+- **B-21 – B-24:** Rapor edildi, bu turda düzeltilmedi; öncelik sırası raporda.
