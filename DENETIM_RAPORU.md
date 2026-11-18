@@ -73,24 +73,43 @@ Yayıncı ve 2 izleyiciyle canlı test bu oturumda yapılamadı: tarayıcı pane
 - **Doğrulama:** Tarayıcıda `data-perf="on"` iken hesaplanan `animation-duration` = 0.001s.
 - **Yapılmayan:** "Donanım hızlandırma" anahtarı. WebView2 GPU bayrağı pencere oluşmadan önce verilmeli (`additionalBrowserArgs`); bu, ayarın diske yazılıp yeniden başlatmada okunmasını gerektiriyor. Sonraki iş.
 
-## 3. Oyun içi sesli sohbet katmanı (tasarım, henüz uygulanmadı)
-- **Pencere:** Ayrı bir Tauri penceresi `overlay`.
-  - Özellikler: `transparent: true`, `decorations: false`, `alwaysOnTop: true`, `skipTaskbar: true`, `focus: false`.
-  - Tıklama geçirgenliği: `set_ignore_cursor_events(true)`.
-- **İçerik:** Sesli kanaldaki herkes için avatar ve ad.
-  - Konuşanda yeşil halka; 300 ms'de solar.
-  - Susturma ve sağırlaştırma simgeleri (SVG).
-- **Veri:** Ana pencere ses durumunu `emit('overlay:state')` ile yollar. Katman yalnızca dinler, ağ bağlantısı açmaz.
+## 3. Oyun içi sesli sohbet katmanı (UYGULANDI)
+- **Nasıl açılır:** Ayarlar → Masaüstü Uygulaması → Oyun İçi Katman → "Katmanı göster". Varsayılanı kapalı. Sesli kanala katılınca açılır, ayrılınca kapanır.
+- **Pencere:** Rust tarafında `src-tauri/src/overlay.rs` açar.
+  - Saydam, kenarlıksız, gölgesiz, her zaman üstte, görev çubuğunda yok.
+  - `focused(false)` ile açıldığı için oyundan odak çalmaz.
+  - `set_ignore_cursor_events(true)` ile tıklamalar katmandan geçip oyuna gider.
+  - Ana pencere kapanınca katman da kapanır.
+- **Sayfa:** `client/overlay.html` + `client/src/overlay/overlay.js`.
+  - React yok; paket yaklaşık 2 kB.
+  - Zamanlayıcı ya da ağ bağlantısı yok. Yalnızca `overlay:state` olayı gelince listeyi çizer.
+  - Satırlar kimliğe göre korunur, böylece konuşma halkası titremez.
+- **İçerik:** Sesli kanaldaki herkes, sen dahil.
+  - Avatar (yoksa renkli baş harf) ve ad.
+  - Konuşanda yeşil halka; konuşma bitince 300 ms'de solar.
+  - Susturma ve sağırlaştırma simgeleri (SVG). En çok 12 kişi gösterilir.
+- **Veri akışı:** `VoiceBar.jsx` → `utils/gameOverlay.js` → `emitTo('overlay', 'overlay:state')`. Aynı durum ikinci kez gönderilmez. Katman yüklenince `overlay:ready` ile durumu yeniden ister.
 - **Ayarlar:**
   - Aç/kapa.
-  - Konum: sol üst veya sol orta.
-  - Opaklık ve boyut.
+  - Konum: sol üst, sol orta, sol alt.
+  - Boyut: küçük, orta, büyük.
+  - Saydamlık: %20-100.
   - Yalnızca konuşanlar.
-  - Kısayol tuşu: `tauri-plugin-global-shortcut`.
+  - Aç/kapa kısayolu: varsayılan `Ctrl+Shift+O`. `tauri-plugin-global-shortcut` sayesinde oyun odaktayken de çalışır. Geçersiz ya da başka bir uygulamanın kullandığı kısayolda hata gösterilir.
+- **İzinler:** `capabilities/overlay.json`, katman penceresine yalnızca `core:event:default` verir.
+- **Yan düzeltme:** `on_page_load` artık yalnızca ana pencerede yayını durduruyor. Aksi halde katman açılınca süren yayın kapanırdı.
 - **Sınırlar:**
-  - Kenarlıksız pencere modunda çalışır.
-  - Özel tam ekranda (exclusive fullscreen) Windows başka pencereleri oyunun üstünde göstermez. Kullanıcıya kenarlıksız mod önerilir.
-- **Hile koruması:** DLL enjeksiyonu ya da oyuna kanca yok, yalnızca ayrı bir pencere. Bu nedenle anti-cheat riski düşük. Bazı turnuva istemcileri yine de üstte duran pencereleri yasaklayabilir.
+  - Kenarlıksız ve pencere modunda çalışır.
+  - Özel tam ekranda (exclusive fullscreen) Windows üst pencereleri göstermez. Bu bir Windows kısıtıdır; kullanıcıya kenarlıksız mod önerilir.
+  - Katman yalnızca birincil monitörde açılır.
+  - Konuşma göstergesi sunucu üzerinden gelir; yaklaşık 100-300 ms gecikme olabilir.
+- **Hile koruması:** DLL enjeksiyonu, oyuna kanca ya da bellek okuma yok; yalnızca ayrı bir üst pencere. Anti-cheat riski düşük. Bazı turnuva istemcileri üst pencereleri yasaklayabilir; o durumda katman kapatılır.
+- **Doğrulama:**
+  - VDS kontrol kopyasında `cargo check --release`: 0 hata, 0 uyarı.
+  - Vite derlemesi geçiyor; overlay paketi ayrı.
+  - Tauri arayüzü taklit edilerek tarayıcıda denendi: satırlar, konuşma halkası, "yalnızca konuşanlar", saydamlık, boyut ve HTML enjeksiyonunun engellenmesi.
+  - Gerçek bir oyunun üstünde ve gerçek Tauri penceresinde test yapılmadı.
+- **Not:** Yeni Rust bağımlılığı var (`tauri-plugin-global-shortcut 2.4.1`). `Cargo.lock` ilk masaüstü derlemesinde güncellenecek.
 
 ## 4. VDS raporu (45.133.36.17)
 Hiçbir operasyonel değişiklik yapılmadı; tümü onay bekliyor. Bulgular ve önerilen adımlar:
