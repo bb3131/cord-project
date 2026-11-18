@@ -3,3 +3,11 @@ client/dist/
 server/data/
 .env
 server/.env
+/duckie-updater.key
+
+# Graphify
+graphify-out/
+graph.json
+
+# Rust derleme çıktısı
+client/src-tauri/target/

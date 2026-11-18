@@ -1,19 +1,111 @@
+import { ActivityFrame, ActivityLauncher, platformCall } from '../Platform/PlatformParts'
 import { useEffect, useRef, useState } from 'react'
-import { io } from 'socket.io-client'
 import useStore from '../../store/useStore'
+import { apiUrl } from '../../utils/api'
+import { getAuthToken } from '../../utils/authSession'
+import { applyVoiceProcessing, getVoiceProcessingPreferences } from '../../utils/voiceProcessing'
+import { playDirectCallRingtone, stopDirectCallRingtone } from '../../utils/directCallAudio'
 import Avatar from '../Avatar/Avatar'
+import { getRealtimeSocket } from './DirectCallListener'
+import {
+  VOICE_REALTIME_EVENTS,
+  acceptDmCall,
+  applyScreenShareQuality,
+  changeScreenShare,
+  configureVoiceEngine,
+  getVoiceSnapshot,
+  handleVoiceRealtimeEvent,
+  joinServerVoice,
+  leaveVoice as leaveVoiceEngine,
+  onVoiceSessionLost,
+  replaceMicrophone,
+  setScreenCaptureProvider,
+  getUserAudioPrefs,
+  subscribeUserAudioPrefs,
+  setCameraStream as setEngineCameraStream,
+  setScreenShareQualityPreference,
+  setVoiceDeafened,
+  setVoiceMuted,
+  setVoiceOutputDevice,
+  startScreenShare,
+  stopScreenShare,
+  refreshVoicePeer,
+} from './voiceEngine'
 import styles from './VoiceBar.module.css'
+import { lazy, Suspense } from 'react'
+import { createPortal } from 'react-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { WORLD_MAP_LIST } from '../../world3d/catalog'
+import GameIcon from '../../world3d/GameIcons'
+import { useUserAudioMenu } from './UserAudioMenu'
+import ScreenSharePicker from './ScreenSharePicker'
+import { nativeCaptureAvailable } from '../../utils/nativeCapture'
+const World3D = lazy(() => import('../../world3d/World3D'))
+
+export async function voiceApi(path, method = 'GET', body) {
+  const token = getAuthToken()
+  const response = await fetch(apiUrl(path), {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const error = new Error(result?.message || `Ses sunucusu isteği başarısız (${response.status}).`)
+    error.status = response.status
+    error.code = result?.code
+    throw error
+  }
+  return result
+}
 
 export default function VoiceBar() {
   const inVoiceChannel = useStore(s => s.inVoiceChannel)
+  const voiceConnectionState = useStore(s => s.voiceConnectionState)
   const me = useStore(s => s.me)
   const muted = useStore(s => s.muted)
   const deafened = useStore(s => s.deafened)
   const cameraOn = useStore(s => s.cameraOn)
   const streaming = useStore(s => s.streaming)
   const voiceParticipants = useStore(s => s.voiceParticipants)
+  const dmCall = useStore(s => s.dmCall)
+  const setDmCall = useStore(s => s.setDmCall)
   const voiceViewOpen = useStore(s => s.voiceViewOpen)
   const setVoiceViewOpen = useStore(s => s.setVoiceViewOpen)
+  const navigate = useNavigate()
+  // Gömülü etkinlik: ses kanalındaki herkes aynı uygulamayı görür (sunucu: platformFeatures.js)
+  const [activityPickerOpen, setActivityPickerOpen] = useState(false)
+  const [voiceActivity, setVoiceActivity] = useState(null)
+  const [activityAppsAvailable, setActivityAppsAvailable] = useState(false)
+  useEffect(() => {
+    setVoiceActivity(null)
+    const serverId = inVoiceChannel?.serverId, channelId = inVoiceChannel?.channelId
+    if (!serverId || serverId === 'dm' || !channelId) return undefined
+    let active = true
+    platformCall(`/api/servers/${encodeURIComponent(serverId)}/voice/${encodeURIComponent(channelId)}/activities`).then(result => { if (active) { setVoiceActivity(result.activity || null); setActivityAppsAvailable((result.applications || []).length > 0) } }).catch(() => {})
+    const socket = getRealtimeSocket()
+    const onActivity = payload => { if (String(payload?.serverId) === String(serverId) && String(payload?.channelId) === String(channelId)) setVoiceActivity(payload.activity || null) }
+    socket.on('voice:activity', onActivity)
+    return () => { active = false; socket.off('voice:activity', onActivity) }
+  }, [inVoiceChannel?.serverId, inVoiceChannel?.channelId])
+  const location = useLocation()
+  // Ses görünümü her zaman bulunduğun sunucunun sayfasında açılır: solda kanallar, sağda ses.
+  // Başka bir sayfadayken (DM, ana sayfa) açılırsa önce o sunucuya geçilir.
+  // Yalnızca görünüm AÇILDIĞI anda yönlendirilir; sonra ana sayfaya veya başka yere geçilirse görünüm kapanır
+  // (MainLayout), kullanıcı geri sunucuya çekilmez.
+  const viewWasOpen = useRef(false)
+  useEffect(() => {
+    const serverId = inVoiceChannel?.serverId
+    const opened = voiceViewOpen && !viewWasOpen.current
+    viewWasOpen.current = voiceViewOpen
+    if (!opened || !serverId || serverId === 'dm') return
+    const target = `/servers/${encodeURIComponent(serverId)}`
+    if (location.pathname !== target && !location.pathname.startsWith(`${target}/`)) navigate(target)
+  }, [voiceViewOpen, inVoiceChannel?.serverId, location.pathname, navigate])
   const cameraStream = useStore(s => s.cameraStream)
   const screenStream = useStore(s => s.screenStream)
   const mediaError = useStore(s => s.mediaError)
@@ -23,27 +115,217 @@ export default function VoiceBar() {
   const setCameraOn = useStore(s => s.setCameraOn)
   const setStreaming = useStore(s => s.setStreaming)
   const setVoiceParticipants = useStore(s => s.setVoiceParticipants)
+  const upsertVoicePresence = useStore(s => s.upsertVoicePresence)
+  const setVoiceConnectionState = useStore(s => s.setVoiceConnectionState)
+  const setVoiceMediaState = useStore(s => s.setVoiceMediaState)
+  const setVoiceSession = useStore(s => s.setVoiceSession)
+  const pendingVoiceWatchUserId = useStore(s => s.pendingVoiceWatchUserId)
+  const clearVoiceWatchRequest = useStore(s => s.clearVoiceWatchRequest)
   const isSpeaking = useStore(s => s.isSpeaking)
   const setSpeaking = useStore(s => s.setSpeaking)
   const toggleMute = useStore(s => s.toggleMute)
   const toggleDeaf = useStore(s => s.toggleDeaf)
   const leaveVoice = useStore(s => s.leaveVoice)
+  const setVoiceActionHandlers = useStore(s => s.setVoiceActionHandlers)
   const openProfileModal = useStore(s => s.openProfileModal)
   const [microphoneStream, setMicrophoneStream] = useState(null)
+  const [audioBlocked, setAudioBlocked] = useState(false)
+  const [micRetrying, setMicRetrying] = useState(false)
+  const [, setAudioPrefsRevision] = useState(0)
+  useEffect(() => subscribeUserAudioPrefs(() => setAudioPrefsRevision(value => value + 1)), [])
+  const [voiceJoined, setVoiceJoined] = useState(false)
   const [watchingParticipantId, setWatchingParticipantId] = useState(null)
+  // İzlenen yayının görüntüsü birkaç saniyede gelmezse bağlantıyı yeniden anlaştır (en çok 4 deneme)
+  const watchedParticipant = voiceParticipants?.find(participant => participant.id === watchingParticipantId)
+  const watchedWaiting = Boolean(watchedParticipant?.user?.voice?.streaming && !watchedParticipant?.stream?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted))
+  useEffect(() => {
+    if (!watchedWaiting || !watchingParticipantId) return
+    let tries = 0
+    const timer = setInterval(() => { if (++tries > 4) return clearInterval(timer); refreshVoicePeer(watchingParticipantId) }, 4000)
+    return () => clearInterval(timer)
+  }, [watchedWaiting, watchingParticipantId])
   const [expandedWatch, setExpandedWatch] = useState(false)
-  const socketRef = useRef(null)
-  const peersRef = useRef(new Map())
-  const peerUsersRef = useRef(new Map())
-  const participantsRef = useRef([])
-  const remoteStreamsRef = useRef(new Map())
-  const pendingCandidatesRef = useRef(new Map())
-  const microphoneRef = useRef(null)
-  const cameraStreamRef = useRef(null)
-  const screenStreamRef = useRef(null)
+  const [compactShareMenuOpen, setCompactShareMenuOpen] = useState(false)
+  const [streamQuality, setStreamQuality] = useState({ resolution: 1080, fps: 60 })
+  const [streamPreviewEnabled, setStreamPreviewEnabled] = useState(true)
+  const [worldPickerOpen, setWorldPickerOpen] = useState(false)
+  const [worldMap, setWorldMap] = useState(null)
+  const [audioMenu, openAudioMenu] = useUserAudioMenu()
+  const [pickerRequest, setPickerRequest] = useState(null)
+  // Masaüstünde yayın kaynağını Duckie'nin kendi penceresinden seç
+  useEffect(() => {
+    if (!nativeCaptureAvailable()) return undefined
+    setScreenCaptureProvider(options => new Promise(resolve => setPickerRequest({ ...options, resolve })))
+    // Yakalayıcı uyarıları (ör. sistem sesi sohbet seslerinden ayrılamadı) kullanıcıya gösterilir
+    const onWarning = event => useStore.getState().setMediaError(String(event.detail?.message || ''))
+    window.addEventListener('duckie:capture-warning', onWarning)
+    return () => { setScreenCaptureProvider(null); window.removeEventListener('duckie:capture-warning', onWarning) }
+  }, [])
+  const [joinAttempt, setJoinAttempt] = useState(0)
+  const voiceActionsRef = useRef(null)
+  const retryVoiceJoinRef = useRef(null)
+  const socketConnected = true
+  retryVoiceJoinRef.current = () => {
+    setMediaError('')
+    setJoinAttempt(value => value + 1)
+  }
 
-  useEffect(() => { cameraStreamRef.current = cameraStream }, [cameraStream])
-  useEffect(() => { screenStreamRef.current = screenStream }, [screenStream])
+  // Ses motorunu bu hesap ve Duckie API'si ile yapılandır; motorun durumunu
+  // mağazaya (store) yansıt. Arayüz yalnızca mağazadaki durumu okur.
+  useEffect(() => {
+    if (!me?.id) return undefined
+    configureVoiceEngine({
+      api: voiceApi,
+      self: me,
+      toast: message => useStore.getState().setMediaError(String(message || '')),
+      onChange: snapshot => {
+        const selfId = String(me.id)
+        const participants = snapshot.members
+          .filter(member => member?.id && String(member.id) !== selfId)
+          .map(member => ({
+            id: String(member.id),
+            user: member,
+            voiceSessionId: member.voice?.voiceSessionId || null,
+            state: 'joined',
+            connectionState: snapshot.peerStates.get(String(member.id)) || 'new',
+            // Görüntü yalnızca karşı taraf gerçekten yayın/kamera açtığını bildirdiğinde gösterilir;
+            // boş görüntü kanalı "yayın açık" gibi görünmesin.
+            stream: (member.voice?.streaming || member.voice?.cameraOn) ? snapshot.videoStreams.get(String(member.id)) || null : null,
+          }))
+        useStore.getState().setVoiceParticipants(participants)
+        for (const participant of participants) {
+          if (participant.user?.voice?.serverId) useStore.getState().upsertVoicePresence(participant.user)
+        }
+        useStore.getState().setSpeaking(Boolean(snapshot.speaking))
+        setMicrophoneStream(snapshot.microphone || null)
+        setAudioBlocked(Boolean(snapshot.audioBlocked && snapshot.session))
+        const session = snapshot.session
+        const joined = Boolean(session && (session.kind === 'server' || session.status === 'active' || [...snapshot.peerStates.values()].some(state => state === 'connected')))
+        setVoiceJoined(joined)
+        if (session?.sessionId) useStore.getState().setVoiceSession(session.sessionId)
+        const state = useStore.getState()
+        if (!state.inVoiceChannel) return
+        if (snapshot.joining) state.setVoiceConnectionState('joining')
+        else if (session && joined) {
+          state.setVoiceConnectionState('joined')
+          state.setVoiceMediaState(snapshot.peerStates.size && [...snapshot.peerStates.values()].every(value => value === 'failed') ? 'failed' : 'connected')
+        } else if (session) state.setVoiceConnectionState('connecting')
+        if (!snapshot.screenStream && state.screenStream) {
+          state.setScreenStream(null)
+          state.setStreaming(false)
+        }
+      },
+    })
+    onVoiceSessionLost(session => {
+      const state = useStore.getState()
+      const current = state.inVoiceChannel
+      if (!current) return
+      const sameDm = session?.kind === 'dm' && current.serverId === 'dm' && String(current.channelId) === String(session.channelId)
+      const sameServer = session?.kind === 'server' && String(current.serverId) === String(session.serverId) && String(current.channelId) === String(session.channelId)
+      if (sameDm || sameServer) {
+        stopDirectCallRingtone()
+        state.leaveVoice()
+      }
+    })
+    return undefined
+  }, [me?.id])
+
+  // Ses olaylarını gerçek zamanlı bağlantıdan motora ilet.
+  useEffect(() => {
+    if (!me?.id) return undefined
+    const socket = getRealtimeSocket()
+    const handlers = VOICE_REALTIME_EVENTS.map(event => [event, data => handleVoiceRealtimeEvent(event, data)])
+    for (const [event, handler] of handlers) socket.on(event, handler)
+    return () => { for (const [event, handler] of handlers) socket.off(event, handler) }
+  }, [me?.id])
+
+  // Mağazadaki ses kanalı seçimi değişince motoru katıl/ayrıl.
+  useEffect(() => {
+    if (!inVoiceChannel || !me) {
+      setVoiceParticipants([])
+      setVoiceJoined(false)
+      return undefined
+    }
+    let active = true
+    const target = inVoiceChannel
+    setVoiceJoined(false)
+    setVoiceConnectionState('joining')
+    const run = async () => {
+      try {
+        if (target.serverId === 'dm') {
+          const call = useStore.getState().dmCall
+          const snapshot = getVoiceSnapshot()
+          if (snapshot.session?.kind === 'dm' && String(snapshot.session.channelId) === String(target.channelId)) return
+          if (call?.outgoing) {
+            // Giden arama: istek DirectMessagePage tarafından gönderildi; motor oturumu orada açtı.
+            if (!snapshot.session) throw new Error('Arama başlatılamadı.')
+            return
+          }
+          if (!call?.callId) throw new Error('Arama bilgisi bulunamadı.')
+          await acceptDmCall({ callId: call.callId, channelId: target.channelId, peer: call.peer })
+        } else {
+          const { muted: wantMuted, deafened: wantDeafened } = useStore.getState()
+          await joinServerVoice({ serverId: target.serverId, channelId: target.channelId, channelName: target.channelName, muted: wantMuted, deafened: wantDeafened, streamPreviewEnabled })
+        }
+        if (!active) return
+        // Mikrofon açılamadıysa sessizce yalnızca dinleme modunda kalma; uyarıyı göster.
+        const joined = getVoiceSnapshot()
+        if (joined.session?.canSpeak && !joined.microphone) setMediaError('Mikrofon açılamadı; yalnızca dinleme modundasın. Tarayıcı mikrofon iznini ve Ses ve Görüntü ayarlarındaki mikrofon seçimini kontrol et.')
+      } catch (error) {
+        if (!active) return
+        setVoiceConnectionState('failed')
+        setMediaError(error?.message || 'Ses kanalına katılamadın.')
+        if (target.serverId === 'dm') {
+          stopDirectCallRingtone()
+          useStore.getState().leaveVoice()
+        }
+      }
+    }
+    run()
+    return () => {
+      active = false
+      const current = useStore.getState().inVoiceChannel
+      const stillSame = current && String(current.serverId) === String(target.serverId) && String(current.channelId) === String(target.channelId)
+      if (!stillSame) {
+        const session = getVoiceSnapshot().session
+        const sameDm = target.serverId === 'dm' && session?.kind === 'dm' && String(session.channelId) === String(target.channelId)
+        const sameServer = target.serverId !== 'dm' && session?.kind === 'server' && String(session.serverId) === String(target.serverId) && String(session.channelId) === String(target.channelId)
+        if (sameDm || sameServer || !session) void leaveVoiceEngine(true)
+      }
+    }
+  }, [inVoiceChannel?.serverId, inVoiceChannel?.channelId, inVoiceChannel?.joinRequestId, me?.id, joinAttempt])
+
+  useEffect(() => {
+    if (!inVoiceChannel) return
+    setVoiceMuted(muted)
+  }, [muted, inVoiceChannel?.serverId, inVoiceChannel?.channelId, voiceJoined])
+  useEffect(() => {
+    if (!inVoiceChannel) return
+    setVoiceDeafened(deafened)
+  }, [deafened, inVoiceChannel?.serverId, inVoiceChannel?.channelId, voiceJoined])
+  useEffect(() => {
+    const onOutput = event => { void setVoiceOutputDevice(event.detail || '') }
+    window.addEventListener('duckie:voice-output', onOutput)
+    return () => window.removeEventListener('duckie:voice-output', onOutput)
+  }, [])
+
+  useEffect(() => {
+    if (!me?.id) return
+    try {
+      const saved = JSON.parse(localStorage.getItem(`cord-stream-quality:${me.id}`) || '{}')
+      setStreamQuality({ resolution: [480, 720, 1080, 1440, 2160].includes(Number(saved.resolution)) ? Number(saved.resolution) : 1080, fps: [15, 30, 60].includes(Number(saved.fps)) ? Number(saved.fps) : 60 })
+      setStreamPreviewEnabled(localStorage.getItem(`cord-stream-preview:${me.id}`) !== 'false')
+    } catch { setStreamQuality({ resolution: 1080, fps: 60 }) }
+  }, [me?.id])
+  useEffect(() => {
+    if (me?.id) localStorage.setItem(`cord-stream-preview:${me.id}`, String(streamPreviewEnabled))
+  }, [me?.id, streamPreviewEnabled])
+  useEffect(() => {
+    if (me?.id) localStorage.setItem(`cord-stream-quality:${me.id}`, JSON.stringify(streamQuality))
+    setScreenShareQualityPreference(streamQuality)
+    if (!screenStream) return
+    applyScreenShareQuality(streamQuality.fps, Number(streamQuality.resolution) || 720).catch(error => setMediaError(error.message))
+  }, [screenStream, streamQuality, me?.id])
   useEffect(() => {
     if (watchingParticipantId && !voiceParticipants.some(participant => participant.id === watchingParticipantId)) {
       setWatchingParticipantId(null)
@@ -52,205 +334,75 @@ export default function VoiceBar() {
   }, [voiceParticipants, watchingParticipantId])
 
   useEffect(() => {
-    if (!inVoiceChannel || !me) {
-      setMicrophoneStream(null)
-      setVoiceParticipants([])
+    if (!inVoiceChannel || inVoiceChannel.serverId !== 'dm' || !dmCall || dmCall.channelId !== inVoiceChannel.channelId) {
+      stopDirectCallRingtone()
       return undefined
     }
-
-    let active = true
-    let microphone
-    let ready = false
-    const socketUrl = import.meta.env.VITE_SERVER_URL || `${window.location.protocol}//${window.location.hostname}:3001`
-    const socket = io(socketUrl)
-    socketRef.current = socket
-    participantsRef.current = []
-
-    const addLocalTracks = pc => {
-      const streams = [microphoneRef.current, cameraStreamRef.current, screenStreamRef.current].filter(Boolean)
-      streams.forEach(stream => stream.getTracks().forEach(track => {
-        if (!pc.getSenders().some(sender => sender.track?.id === track.id)) pc.addTrack(track, stream)
-      }))
+    if (voiceJoined && voiceParticipants.some(participant => participant.connectionState === 'connected')) {
+      stopDirectCallRingtone()
+      if (dmCall.outgoing && !dmCall.answered) setDmCall({ ...dmCall, answered: true })
+      return undefined
     }
-
-    const sendOffer = async (socketId, pc) => {
-      if (pc.signalingState !== 'stable') return
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      socket.emit('voice:signal', { to: socketId, signal: { description: pc.localDescription } })
+    if (!dmCall.outgoing || dmCall.answered) {
+      stopDirectCallRingtone()
+      return undefined
     }
+    playDirectCallRingtone()
+    const remaining = Math.max(0, 45000 - (Date.now() - Number(dmCall.startedAt || Date.now())))
+    const timeout = window.setTimeout(() => {
+      stopDirectCallRingtone()
+      leaveVoice()
+    }, remaining)
+    return () => window.clearTimeout(timeout)
+  }, [dmCall, inVoiceChannel, leaveVoice, setDmCall, voiceParticipants, voiceJoined])
 
-    const createPeer = (socketId, user, initiator = false) => {
-      const existing = peersRef.current.get(socketId)
-      if (existing) return existing
-      peerUsersRef.current.set(socketId, user)
-      const pc = new RTCPeerConnection({
-        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-      })
-      peersRef.current.set(socketId, pc)
-      pc.onicecandidate = event => {
-        if (event.candidate) socket.emit('voice:signal', { to: socketId, signal: { candidate: event.candidate } })
-      }
-      pc.ontrack = event => {
-        let stream = remoteStreamsRef.current.get(socketId)
-        if (!stream) {
-          stream = new MediaStream()
-          remoteStreamsRef.current.set(socketId, stream)
-        }
-        if (!stream.getTracks().some(track => track.id === event.track.id)) stream.addTrack(event.track)
-        const participant = { id: socketId, user: peerUsersRef.current.get(socketId), stream }
-        participantsRef.current = [...participantsRef.current.filter(item => item.id !== socketId), participant]
-        setVoiceParticipants(participantsRef.current)
-      }
-      pc.onconnectionstatechange = () => {
-        if (['failed', 'closed'].includes(pc.connectionState)) {
-          pc.close()
-          peersRef.current.delete(socketId)
-          participantsRef.current = participantsRef.current.filter(item => item.id !== socketId)
-          setVoiceParticipants(participantsRef.current)
-        }
-      }
-      pc.onnegotiationneeded = () => {
-        if (pc.signalingState === 'stable') sendOffer(socketId, pc).catch(() => {})
-      }
-
-      if (initiator) {
-        addLocalTracks(pc)
-        sendOffer(socketId, pc).catch(() => {})
-      }
-      return pc
-    }
-
-    const joinRoom = () => {
-      if (!active || !ready) return
-      socket.emit('voice:join', {
-        serverId: inVoiceChannel.serverId,
-        channelId: inVoiceChannel.channelId,
-        user: me,
-      })
-    }
-
-    socket.on('connect', joinRoom)
-    socket.on('voice:peers', peers => peers.forEach(peer => createPeer(peer.socketId, peer.user, true)))
-    socket.on('voice:peer-joined', ({ socketId, user }) => {
-      peerUsersRef.current.set(socketId, user)
-      participantsRef.current = [...participantsRef.current.filter(item => item.id !== socketId), { id: socketId, user, stream: null }]
-      setVoiceParticipants(participantsRef.current)
-    })
-    socket.on('voice:peer-left', ({ socketId }) => {
-      peersRef.current.get(socketId)?.close()
-      peersRef.current.delete(socketId)
-      peerUsersRef.current.delete(socketId)
-      remoteStreamsRef.current.delete(socketId)
-      participantsRef.current = participantsRef.current.filter(item => item.id !== socketId)
-      setVoiceParticipants(participantsRef.current)
-    })
-    socket.on('voice:signal', async ({ from, user, signal }) => {
-      try {
-        let pc = peersRef.current.get(from)
-        if (!pc) pc = createPeer(from, user)
-        if (signal.description) {
-          await pc.setRemoteDescription(signal.description)
-          const pendingCandidates = pendingCandidatesRef.current.get(from) || []
-          pendingCandidatesRef.current.delete(from)
-          for (const candidate of pendingCandidates) await pc.addIceCandidate(candidate)
-          if (signal.description.type === 'offer') {
-            addLocalTracks(pc)
-            const answer = await pc.createAnswer()
-            await pc.setLocalDescription(answer)
-            socket.emit('voice:signal', { to: from, signal: { description: pc.localDescription } })
-          }
-        } else if (signal.candidate) {
-          if (pc.remoteDescription) await pc.addIceCandidate(signal.candidate)
-          else pendingCandidatesRef.current.set(from, [...(pendingCandidatesRef.current.get(from) || []), signal.candidate])
-        }
-      } catch {}
-    })
-
-    const startAudio = async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone unavailable')
-        microphone = await navigator.mediaDevices.getUserMedia({ audio: true })
-        if (!active) return microphone.getTracks().forEach(track => track.stop())
-        microphoneRef.current = microphone
-        setMicrophoneStream(microphone)
-        setMediaError('')
-      } catch {
-        setMediaError('Mikrofona erişim izni verilemedi. Ses alabilir, ancak gönderemezsin.')
-      }
-      ready = true
-      joinRoom()
-    }
-
-    startAudio()
-    return () => {
-      active = false
-      socket.emit('voice:leave')
-      socket.disconnect()
-      peersRef.current.forEach(peer => peer.close())
-      peersRef.current.clear()
-      peerUsersRef.current.clear()
-      remoteStreamsRef.current.clear()
-      pendingCandidatesRef.current.clear()
-      participantsRef.current = []
-      microphone?.getTracks().forEach(track => track.stop())
-      microphoneRef.current = null
-      setMicrophoneStream(null)
-      setVoiceParticipants([])
-      socketRef.current = null
-    }
-  }, [inVoiceChannel?.serverId, inVoiceChannel?.channelId, me?.id, setMediaError, setVoiceParticipants])
+  useEffect(() => () => stopDirectCallRingtone(), [])
 
   useEffect(() => {
-    microphoneStream?.getAudioTracks().forEach(track => { track.enabled = !muted && !deafened })
-  }, [microphoneStream, muted, deafened])
+    if (!pendingVoiceWatchUserId) return
+    const participant = voiceParticipants.find(item => item.user?.id === pendingVoiceWatchUserId && item.user?.voice?.streaming)
+    if (!participant) return
+    setWatchingParticipantId(participant.id)
+    setExpandedWatch(false)
+    setVoiceViewOpen(true)
+    clearVoiceWatchRequest()
+  }, [pendingVoiceWatchUserId, voiceParticipants, setVoiceViewOpen, clearVoiceWatchRequest])
 
   useEffect(() => {
-    if (!microphoneStream || muted || deafened) {
-      setSpeaking(false)
-      return
+    const applyProcessing = preferences => { void applyVoiceProcessing(microphoneStream, preferences) }
+    const usesRnnoise = Boolean(microphoneStream?.getAudioTracks?.()[0]?.__duckieRawTrack)
+    const onPreferences = event => {
+      const preferences = event.detail || getVoiceProcessingPreferences()
+      // Gelişmiş gürültü azaltma açılıp kapatılınca mikrofon bağlantı kopmadan yenilenir.
+      if (microphoneStream && (preferences.aiNoiseSuppression !== false) !== usesRnnoise) {
+        replaceMicrophone().catch(error => setMediaError(error?.message || 'Mikrofon yenilenemedi.'))
+        return
+      }
+      applyProcessing(preferences)
     }
+    applyProcessing(getVoiceProcessingPreferences())
+    window.addEventListener('duckie:voice-processing', onPreferences)
+    return () => window.removeEventListener('duckie:voice-processing', onPreferences)
+  }, [microphoneStream])
 
-    let stopped = false
-    let audioContext
-    let frameId
-
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext
-    if (!AudioContextClass) return
-
-    audioContext = new AudioContextClass()
-    const analyser = audioContext.createAnalyser()
-    analyser.fftSize = 512
-    audioContext.createMediaStreamSource(microphoneStream).connect(analyser)
-    const samples = new Uint8Array(analyser.fftSize)
-
-    const detectSpeech = () => {
-      if (stopped) return
-      analyser.getByteTimeDomainData(samples)
-      const energy = Math.sqrt(samples.reduce((sum, sample) => sum + (sample - 128) ** 2, 0) / samples.length) / 128
-      setSpeaking(energy > 0.035)
-      frameId = requestAnimationFrame(detectSpeech)
-    }
-
-    detectSpeech()
-    return () => {
-      stopped = true
-      cancelAnimationFrame(frameId)
-      audioContext?.close()
-      setSpeaking(false)
-    }
-  }, [microphoneStream, muted, deafened, setSpeaking])
-
+  // Ayarlardan mikrofon değişince sesten çıkmadan yeni mikrofona geç.
   useEffect(() => {
-    peersRef.current.forEach(pc => {
-      ;[cameraStream, screenStream].filter(Boolean).forEach(stream => stream.getTracks().forEach(track => {
-        if (!pc.getSenders().some(sender => sender.track?.id === track.id)) pc.addTrack(track, stream)
-      }))
-    })
-  }, [cameraStream, screenStream])
+    const onInputChange = () => {
+      if (!voiceJoined) return
+      replaceMicrophone().then(ok => { if (ok) setMediaError('') }).catch(error => setMediaError(error?.message || 'Mikrofon değiştirilemedi.'))
+    }
+    window.addEventListener('duckie:voice-input', onInputChange)
+    return () => window.removeEventListener('duckie:voice-input', onInputChange)
+  }, [voiceJoined])
+
+  const retryMic = () => {
+    setMicRetrying(true)
+    replaceMicrophone().then(ok => { if (ok) setMediaError('') }).catch(error => setMediaError(error?.message || 'Mikrofon açılamadı.')).finally(() => setMicRetrying(false))
+  }
 
   const handleCameraToggle = async () => {
     if (cameraOn) {
+      await setEngineCameraStream(null)
       cameraStream?.getTracks().forEach(track => track.stop())
       setCameraStream(null)
       setCameraOn(false)
@@ -258,10 +410,13 @@ export default function VoiceBar() {
     }
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera capture is unavailable')
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+      let cameraId = ''
+      try { cameraId = localStorage.getItem('cord-camera-device-id') || '' } catch {}
+      const stream = await navigator.mediaDevices.getUserMedia({ video: cameraId ? { deviceId: { ideal: cameraId } } : true })
       setCameraStream(stream)
       setCameraOn(true)
       setMediaError('')
+      await setEngineCameraStream(stream)
     } catch {
       setMediaError('Kameraya erişim izni verilemedi.')
     }
@@ -269,35 +424,78 @@ export default function VoiceBar() {
 
   const handleStreamToggle = async () => {
     if (streaming) {
-      screenStream?.getTracks().forEach(track => track.stop())
+      await stopScreenShare()
       setScreenStream(null)
       setStreaming(false)
       return
     }
     try {
-      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Screen capture is unavailable')
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+      setMediaError('')
+      setScreenShareQualityPreference(streamQuality)
+      const stream = await startScreenShare({ audio: true })
+      if (!stream) return
       setScreenStream(stream)
       setStreaming(true)
-      setMediaError('')
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         setScreenStream(null)
         setStreaming(false)
       }, { once: true })
-    } catch {
-      setMediaError('Ekran paylaşımı başlatılamadı veya izin verilmedi.')
+    } catch (error) {
+      setMediaError(error?.message || 'Ekran paylaşımı başlatılamadı. Tarayıcı izinlerini ve ekran yakalama desteğini kontrol et.')
     }
   }
 
+  // Yalnızca gerçekten ekran paylaşanlar yayıncı sayılır; kamera açmak yayın değildir.
+  // Yayın düğmesi her zaman kendi yayınını açar/kapatır; başkası yayındayken de aynı anda yayın açılabilir.
+  // Başkasının yayınını izlemek için ses görünümündeki kutucukta "Yayını İzle" kullanılır.
+  const handleStreamAction = () => handleStreamToggle()
+
+  voiceActionsRef.current = {
+    camera: handleCameraToggle,
+    stream: handleStreamToggle,
+    mute: toggleMute,
+    deaf: toggleDeaf,
+  }
+  useEffect(() => {
+    const handlers = Object.fromEntries(['camera', 'stream', 'mute', 'deaf'].map(action => [action, (...args) => voiceActionsRef.current?.[action]?.(...args)]))
+    setVoiceActionHandlers(handlers)
+    return () => setVoiceActionHandlers(null)
+  }, [setVoiceActionHandlers])
+
+  const replaceScreenShare = async () => {
+    try {
+      const changed = await changeScreenShare()
+      if (!changed) return
+      const nextStream = getVoiceSnapshot().screenStream
+      setScreenStream(nextStream)
+      setStreaming(Boolean(nextStream))
+      setMediaError('')
+      nextStream?.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (useStore.getState().screenStream !== nextStream) return
+        setScreenStream(null)
+        setStreaming(false)
+      }, { once: true })
+    } catch {
+      setMediaError('Yayın değiştirilemedi veya ekran seçimine izin verilmedi.')
+    }
+  }
+
+  // Ses kanalından çıkınca 3D dünya da kapanır.
   if (!inVoiceChannel) return null
+  const canUseWorld = inVoiceChannel.serverId !== 'dm' && voiceJoined
 
   return (
     <div className={styles.bar}>
       <div className={styles.header}>
         <div className={styles.info}>
-          <div className={styles.connected}>
-            <span className={styles.connectionIcon}><SignalIcon /></span>
-            <span>Ses Bağlantısı Kuruldu</span>
+              <div className={`${styles.connected} ${!(socketConnected && voiceJoined) ? styles.connecting : ''}`}>
+                <span className={styles.connectionIcon}><SignalIcon /></span>
+                <span>{socketConnected && voiceJoined
+                  ? 'Ses kanalı bağlı'
+                  : voiceConnectionState === 'failed' ? 'Ses kanalına katılamadın'
+                    : voiceConnectionState === 'disconnected' ? 'Sunucu bağlantısı kesildi'
+                      : voiceConnectionState === 'reconnecting' ? 'Ses bağlantısı yeniden kuruluyor…'
+                        : 'Ses kanalına katılıyor…'}</span>
           </div>
           <button className={styles.channel} onClick={() => setVoiceViewOpen(true)} title="Ses kanalını aç">{inVoiceChannel.channelName} <span aria-hidden="true">↗</span></button>
         </div>
@@ -306,10 +504,10 @@ export default function VoiceBar() {
         </button>
       </div>
 
-      {voiceParticipants.filter(participant => participant.user && participant.user.id !== me?.id).length > 0 && (
+      {!voiceViewOpen && voiceParticipants.filter(participant => participant.user && participant.user.id !== me?.id).length > 0 && (
         <div className={styles.participants} aria-label="Ses kanalındaki diğer kişiler">
           {voiceParticipants.filter(participant => participant.user && participant.user.id !== me?.id).map(participant => (
-            <button key={participant.id} type="button" className={styles.participantAvatar} title={participant.user.displayName || participant.user.username} aria-label={`${participant.user.displayName || participant.user.username} profilini aç`} onClick={() => openProfileModal(participant.user.id)}>
+            <button key={participant.id} type="button" className={`${styles.participantAvatar} ${participant.user.voice?.isSpeaking ? styles.avatarSpeaking : ''}`} title={participant.user.displayName || participant.user.username} aria-label={`${participant.user.displayName || participant.user.username} profilini aç`} onClick={() => openProfileModal(participant.user.id)}>
               <Avatar user={participant.user} size={28} />
             </button>
           ))}
@@ -337,7 +535,7 @@ export default function VoiceBar() {
         </button>
         <button
           className={`${styles.btn} ${streaming ? styles.on : ''}`}
-          onClick={handleStreamToggle}
+          onClick={handleStreamAction}
           title={streaming ? 'Yayını Durdur' : 'Yayın Başlat'}
         >
           <StreamIcon />
@@ -357,34 +555,40 @@ export default function VoiceBar() {
           {deafened ? <HeadphoneOffIcon /> : <HeadphoneIcon />}
         </button>
       </div>
+      {canUseWorld && <button type="button" className={styles.world3dCompact} onClick={() => setWorldPickerOpen(true)} title="3D sohbet odasına gir"><GameIcon name="cube" size={16} />3D Sohbet</button>}
       {!voiceViewOpen && (screenStream || cameraStream) && (
-        <video className={styles.preview} ref={element => {
-          if (element) element.srcObject = screenStream || cameraStream
-        }} autoPlay playsInline muted />
+        <div className={styles.previewWrap}>
+          <video className={styles.preview} ref={element => {
+            const next = screenStream || cameraStream
+            if (element && element.srcObject !== next) element.srcObject = next
+          }} autoPlay playsInline muted onClick={() => setVoiceViewOpen(true)} title="Yayını büyüt" />
+          {screenStream && <div className={styles.compactShareMenuAnchor}>
+            <button type="button" className={styles.shareMenuToggle} aria-label="Yayın ayarları" aria-expanded={compactShareMenuOpen} onClick={() => setCompactShareMenuOpen(open => !open)}>•••</button>
+            {compactShareMenuOpen && <ShareSettingsMenuBody onReplaceStream={replaceScreenShare} streamQuality={streamQuality} onQualityChange={setStreamQuality} streamPreviewEnabled={streamPreviewEnabled} onPreviewChange={setStreamPreviewEnabled} />}
+          </div>}
+        </div>
       )}
-      {mediaError && <div className={styles.mediaError} role="status">{mediaError}</div>}
-      {voiceParticipants.filter(participant => participant.stream).map(participant => (
-        <audio key={participant.id} autoPlay ref={element => {
-          if (element && element.srcObject !== participant.stream) {
-            element.srcObject = participant.stream
-            element.play().catch(() => {})
-          }
-        }} muted={deafened} />
-      ))}
-      {voiceViewOpen && <div className={styles.callOverlay} role="dialog" aria-label={`${inVoiceChannel.channelName} ses kanalı`}>
+      {audioBlocked && <button type="button" className={styles.audioUnlock} onClick={() => setAudioBlocked(false)}>Diğerlerini duymak için tıkla</button>}
+      {mediaError && <div className={styles.mediaError} role="status"><span>{mediaError}</span>{voiceConnectionState === 'failed' && <button type="button" onClick={() => retryVoiceJoinRef.current?.()}>Yeniden dene</button>}{voiceJoined && !microphoneStream && voiceConnectionState !== 'failed' && <button type="button" disabled={micRetrying} onClick={retryMic}>{micRetrying ? 'Deneniyor…' : 'Mikrofonu yeniden dene'}</button>}</div>}
+      {voiceViewOpen && inVoiceChannel.serverId !== 'dm' && <div className={styles.callOverlay} role="dialog" aria-label={`${inVoiceChannel.channelName} ses kanalı`}>
         <header className={styles.callHeader}>
-          <div><strong>◖ {inVoiceChannel.channelName}</strong><small>Ses kanalına bağlısın</small></div>
-          <div className={styles.callHeaderActions}><span>{voiceParticipants.length + 1} kişi</span><button onClick={() => setVoiceViewOpen(false)} title="Küçült">—</button></div>
+          <div><strong>◖ {inVoiceChannel.channelName}</strong><small>{voiceConnectionState === 'joined' ? 'Ses bağlantısı aktif' : 'Ses kanalına katılıyor…'}</small></div>
+          <div className={styles.callHeaderActions}><span>{voiceParticipants.length + 1} kişi</span>{activityAppsAvailable && <button type="button" className={styles.activityButton} onClick={() => setActivityPickerOpen(true)} title="Etkinlik başlat" aria-label="Etkinlik başlat"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 5h8a6 6 0 0 1 0 12h-1.2l-2.8 2.8L9.2 17H8A6 6 0 0 1 8 5Zm-1 4v2H5v2h2v2h2v-2h2v-2H9V9H7Zm9 1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm2.5 2.6a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z" /></svg></button>}</div>
         </header>
-        <main className={styles.callStage}>
-          <VoiceTile user={me} self speaking={isSpeaking} />
-          {screenStream && <VoiceTile user={me} self stream={screenStream} label="Yayın önizlemen" watched />}
-          {!screenStream && cameraStream && <VoiceTile user={me} self stream={cameraStream} label="Kamera önizlemen" watched />}
-          {voiceParticipants.map(participant => <VoiceTile
+        {activityPickerOpen && <ActivityLauncher serverId={inVoiceChannel.serverId} channelId={inVoiceChannel.channelId} onClose={() => setActivityPickerOpen(false)} onStarted={setVoiceActivity} />}
+        {voiceActivity && <ActivityFrame activity={voiceActivity} serverId={inVoiceChannel.serverId} channelId={inVoiceChannel.channelId} me={me} onStop={() => { platformCall(`/api/servers/${encodeURIComponent(inVoiceChannel.serverId)}/voice/${encodeURIComponent(inVoiceChannel.channelId)}/activities`, 'DELETE').catch(error => setMediaError(error.message)) }} />}
+        <main className={`${styles.callStage} ${expandedWatch ? styles.callStageExpanded : ''}`}>
+          {!expandedWatch && <>
+            <VoiceTile user={me} self speaking={isSpeaking} />
+            {screenStream && <VoiceTile user={me} self stream={screenStream} label="Yayın önizlemen" watched onReplaceStream={replaceScreenShare} streamQuality={streamQuality} onQualityChange={setStreamQuality} streamPreviewEnabled={streamPreviewEnabled} onPreviewChange={setStreamPreviewEnabled} />}
+            {!screenStream && cameraStream && <VoiceTile user={me} self stream={cameraStream} label="Kamera önizlemen" watched />}
+          </>}
+          {voiceParticipants.filter(participant => !expandedWatch || participant.id === watchingParticipantId).map(participant => <VoiceTile
+            onContextMenu={event => openAudioMenu(event, participant.user, { showStream: Boolean(participant.stream || participant.user?.voice?.streaming) })}
             key={participant.id}
             user={participant.user}
             stream={participant.stream}
-            speaking={participant.speaking}
+            speaking={Boolean(participant.user?.voice?.isSpeaking)}
             watched={watchingParticipantId === participant.id}
             expanded={watchingParticipantId === participant.id && expandedWatch}
             onWatch={() => { setWatchingParticipantId(participant.id); setExpandedWatch(false) }}
@@ -395,28 +599,70 @@ export default function VoiceBar() {
         <footer className={styles.callControls}>
           <button className={muted ? styles.controlOff : ''} onClick={toggleMute} title={muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'}>{muted ? <MicOffIcon /> : <MicIcon />}<span>{muted ? 'Sesi Aç' : 'Sessize Al'}</span></button>
           <button className={cameraOn ? styles.controlOn : ''} onClick={handleCameraToggle} title={cameraOn ? 'Kamerayı kapat' : 'Kamerayı aç'}><CameraIcon /><span>{cameraOn ? 'Kamerayı Kapat' : 'Kamera'}</span></button>
-          <button className={streaming ? styles.controlOn : ''} onClick={handleStreamToggle} title={streaming ? 'Yayını durdur' : 'Ekran paylaş'}><StreamIcon /><span>{streaming ? 'Yayını Durdur' : 'Ekran Paylaş'}</span></button>
+          <button className={streaming ? styles.controlOn : ''} onClick={handleStreamAction} title={streaming ? 'Yayını durdur' : 'Ekran paylaş'}><StreamIcon /><span>{streaming ? 'Yayını Durdur' : 'Ekran Paylaş'}</span></button>
+          <button className={styles.world3dButton} disabled={!canUseWorld} onClick={() => setWorldPickerOpen(true)} title="3D sohbet odasına gir"><GameIcon name="cube" size={18} /><span>3D Sohbet</span></button>
           <button className={styles.leaveCall} onClick={leaveVoice} title="Ses kanalından ayrıl"><LeaveIcon /><span>Bağlantıyı Kes</span></button>
         </footer>
       </div>}
+      {audioMenu}
+      {pickerRequest && <ScreenSharePicker request={pickerRequest} onDone={result => {
+        // Seçicide seçilen kalite yayın kalitesi tercihine yazılır; yoksa kayıtlı eski tercih (varsayılan 720p) yayına uygulanıp seçimi eziyordu
+        if (result?.height) setStreamQuality({ resolution: result.height, fps: result.fps || 30 })
+        pickerRequest.resolve(result); setPickerRequest(null)
+      }} />}
+      {worldPickerOpen && canUseWorld && createPortal(<div className={styles.worldPickerBackdrop} role="presentation" onClick={() => setWorldPickerOpen(false)}><section className={styles.worldPicker} role="dialog" aria-label="3D harita seç" onClick={event => event.stopPropagation()}><header><strong>3D Sohbet</strong><small>Bir harita seç. Aynı ses kanalındaki herkes istediği haritaya girebilir.</small></header><div className={styles.worldPickerGrid}>{WORLD_MAP_LIST.map(item => <button type="button" key={item.id} onClick={() => { setWorldMap(item.id); setWorldPickerOpen(false); setVoiceViewOpen(false) }}><span><GameIcon name={item.icon} size={30} /></span><strong>{item.name}</strong><small>{item.description}</small></button>)}</div></section></div>, document.body)}
+      {worldMap && canUseWorld && createPortal(<Suspense fallback={<div className={styles.worldLoading}>3D dünya yükleniyor…</div>}><World3D serverId={inVoiceChannel.serverId} channelId={inVoiceChannel.channelId} map={worldMap} onClose={() => setWorldMap(null)} /></Suspense>, document.body)}
     </div>
   )
 }
 
-function VoiceTile({ user, stream, speaking, label, self = false, watched = false, expanded = false, onWatch, onResizeWatch, onStopWatch }) {
+function VoiceTile({ user, stream, speaking, label, self = false, watched = false, expanded = false, onWatch, onResizeWatch, onStopWatch, onReplaceStream, streamQuality, onQualityChange, streamPreviewEnabled, onPreviewChange, onContextMenu }) {
+  const [, redraw] = useState(0)
+  useEffect(() => {
+    if (!stream) return
+    const update = () => redraw(value => value + 1)
+    const tracks = new Set()
+    const watchTracks = () => stream.getVideoTracks().forEach(track => { if (tracks.has(track)) return; tracks.add(track); track.addEventListener('unmute', update); track.addEventListener('mute', update) })
+    const added = () => { watchTracks(); update() }
+    watchTracks()
+    stream.addEventListener('addtrack', added); stream.addEventListener('removetrack', update)
+    return () => { stream.removeEventListener('addtrack', added); stream.removeEventListener('removetrack', update); tracks.forEach(track => { track.removeEventListener('unmute', update); track.removeEventListener('mute', update) }) }
+  }, [stream])
   const videoTrack = stream?.getVideoTracks().find(track => track.readyState === 'live')
-  const showVideo = Boolean(videoTrack && (self || watched))
-  return <div className={`${styles.callTile} ${showVideo ? styles.videoTile : ''} ${speaking ? styles.speaking : ''} ${expanded ? styles.watchExpanded : ''}`}>
+  const streamAnnounced = Boolean(user?.voice?.streaming)
+  // Kamera görüntüsü doğrudan gösterilir; ekran yayını ise "Yayını İzle" ile açılır.
+  const cameraOnly = Boolean(videoTrack && !streamAnnounced && user?.voice?.cameraOn)
+  const showVideo = Boolean(videoTrack && (self || (watched && streamAnnounced) || cameraOnly))
+  const localPrefs = !self && user?.id ? getUserAudioPrefs(user.id) : null
+  return <div className={`${styles.callTile} ${showVideo ? styles.videoTile : ''} ${speaking ? styles.speaking : ''} ${expanded ? styles.watchExpanded : ''} ${self && onReplaceStream ? styles.shareTile : ''}`} onContextMenu={onContextMenu} title={onContextMenu ? 'Ses ayarları için sağ tıkla' : undefined}>
     {showVideo ? <video className={styles.callVideo} ref={element => {
       if (element && element.srcObject !== stream) { element.srcObject = stream; element.play().catch(() => {}) }
-    }} autoPlay playsInline muted /> : <div className={styles.callAvatar}><Avatar user={user || { username: 'Kullanıcı' }} size={92} showStatus /></div>}
-    <div className={styles.callName}>{label || user?.displayName || user?.username || 'Bağlanıyor…'}</div>
-    {speaking && <span className={styles.speakingLabel}>Konuşuyor</span>}
-    {!self && videoTrack && !watched && <button className={styles.watchButton} onClick={onWatch}>▷ Yayını İzle</button>}
-    {!self && videoTrack && watched && <div className={styles.watchControls}>
+    }} autoPlay playsInline muted /> : <div className={styles.callAvatar}><div className={`${styles.avatarRing} ${speaking ? styles.avatarSpeaking : ''}`}><Avatar user={user || { username: 'Kullanıcı' }} size={92} showStatus /></div></div>}
+    <div className={styles.callName}>{label || user?.displayName || user?.username || 'Bağlanıyor…'}{localPrefs?.voiceMuted && <span className={styles.localMuted} title="Bu kişiyi senin için susturdun">sende sessiz</span>}</div>
+    {!self && watched && streamAnnounced && !videoTrack && <span className={styles.streamLoading}>Yayın bağlantısı kuruluyor…</span>}
+    {self && stream && onReplaceStream && <ShareSettingsMenu onReplaceStream={onReplaceStream} streamQuality={streamQuality} onQualityChange={onQualityChange} streamPreviewEnabled={streamPreviewEnabled} onPreviewChange={onPreviewChange} className={styles.shareMenuAnchor} />}
+    {!self && streamAnnounced && !watched && <button className={styles.watchButton} onClick={onWatch}>▷ Yayını İzle</button>}
+    {!self && videoTrack && watched && streamAnnounced && <div className={styles.watchControls}>
       <button onClick={onResizeWatch}>{expanded ? 'Küçült' : 'Büyüt'}</button>
       <button onClick={onStopWatch}>Yayından Çık</button>
     </div>}
+  </div>
+}
+
+function ShareSettingsMenu({ onReplaceStream, streamQuality, onQualityChange, streamPreviewEnabled, onPreviewChange, className }) {
+  const [open, setOpen] = useState(false)
+  return <div className={className}>
+    <button type="button" className={styles.shareMenuToggle} aria-label="Yayın ayarları" aria-expanded={open} onClick={() => setOpen(value => !value)}>•••</button>
+    {open && <ShareSettingsMenuBody onReplaceStream={onReplaceStream} streamQuality={streamQuality} onQualityChange={onQualityChange} streamPreviewEnabled={streamPreviewEnabled} onPreviewChange={onPreviewChange} />}
+  </div>
+}
+
+function ShareSettingsMenuBody({ onReplaceStream, streamQuality, onQualityChange, streamPreviewEnabled, onPreviewChange }) {
+  return <div className={styles.shareMenu}>
+    <button type="button" className={styles.replaceShare} onClick={onReplaceStream}>Yayını değiştir</button>
+    <label className={styles.previewSetting}><input type="checkbox" checked={streamPreviewEnabled} onChange={event => onPreviewChange(event.target.checked)} /> Ana sayfada yayın önizlemesini göster</label>
+    <label>Çözünürlük<select value={streamQuality.resolution} onChange={event => onQualityChange(current => ({ ...current, resolution: Number(event.target.value) }))}><option value={480}>480p</option><option value={720}>720p</option><option value={1080}>1080p</option><option value={1440}>1440p</option><option value={2160}>4K</option></select></label>
+    <label>Kare hızı<select value={streamQuality.fps} onChange={event => onQualityChange(current => ({ ...current, fps: Number(event.target.value) }))}><option value={15}>15 FPS</option><option value={30}>30 FPS</option><option value={60}>60 FPS</option></select></label>
   </div>
 }
 

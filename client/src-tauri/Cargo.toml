@@ -1,0 +1,31 @@
+[package]
+name = "duckie"
+version = "1.0.32"
+description = "Duckie desktop client"
+authors = ["Duckie"]
+edition = "2021"
+
+[lib]
+name = "duckie_lib"
+# Yalnızca masaüstü derleniyor: staticlib/cdylib (mobil) derlemesi belleği tüketiyordu
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+tauri = { version = "2", features = [] }
+tauri-plugin-process = "2"
+tauri-plugin-updater = "=2.10.1"
+tauri-plugin-updater-delta = "=0.2.0"
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+# Uygulama içi ekran paylaşımı: kareleri JPEG olarak kodlar, sistem sesini yakalar
+# simd: AVX2 ile 2–3 kat hızlı JPEG kodlama (yayında kare hızı)
+jpeg-encoder = { version = "0.6", features = ["simd"] }
+
+[target."cfg(windows)".dependencies]
+wasapi = "0.27.0"
+# Windows Graphics Capture (akıcı ekran/pencere yakalama) ve süreç ağacı (yayın sesinden Duckie'yi ayırmak için)
+windows = { version = "0.62", features = ["Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging"] }

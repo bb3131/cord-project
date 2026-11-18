@@ -1,0 +1,31 @@
+.panel{display:grid;gap:18px;padding:22px;border:1px solid transparent;border-radius:14px;background:var(--panel-bg);color:var(--text-primary)}
+.panel>header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px}
+.panel>header span{color:var(--accent-bright);font:700 10px/1.4 'DM Mono',monospace;letter-spacing:.14em}
+.panel h2{margin:5px 0 6px;font-size:19px}
+.panel p{margin:0;color:var(--text-muted);font-size:12px;line-height:1.55}
+.panel header label{display:grid;gap:6px;min-width:min(320px,48%);color:var(--text-secondary);font-size:11px;font-weight:700}
+.panel select{min-height:38px;padding:0 10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--panel-raised);color:var(--text-primary);font:inherit}
+.user{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--panel-raised)}
+.user span{color:var(--text-muted);font-size:11px}
+.catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px}
+.badge{display:flex;min-height:66px;align-items:center;gap:10px;padding:10px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--panel-raised);cursor:pointer}
+.badge:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel-raised))}
+.badge input{accent-color:var(--accent);width:15px;height:15px}
+.badge img{width:34px;height:34px;object-fit:contain}
+.badge span{font-size:12px;font-weight:700}
+.save{justify-self:start;min-height:38px;padding:0 16px;border:0;border-radius:8px;background:var(--accent-strong);color:#fff;font-weight:750;cursor:pointer}
+.save:disabled{opacity:.6;cursor:wait}
+.empty,.message{padding:12px;border-radius:8px;background:var(--panel-raised)}
+.message{color:var(--accent-bright)!important}
+.catalogAdmin{display:grid;gap:12px;padding:16px;border:1px solid var(--border-subtle);border-radius:10px;background:var(--panel-raised)}
+.catalogAdmin h3{margin:0 0 5px;font-size:14px}
+.upload{display:grid;grid-template-columns:minmax(150px,1fr) minmax(220px,1.4fr) auto;align-items:end;gap:10px}
+.upload label{display:grid;gap:6px;color:var(--text-secondary);font-size:11px;font-weight:700}
+.upload input{min-height:38px;min-width:0;padding:8px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--panel-bg);color:var(--text-primary);font:inherit}
+.catalogBadge{display:flex;min-height:58px;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--panel-bg)}
+.catalogBadge img{width:34px;height:34px;object-fit:contain}
+.catalogBadge span{flex:1;font-size:12px;font-weight:700}
+.catalogBadge button{padding:6px 9px;border:1px solid var(--border-subtle);border-radius:7px;background:transparent;color:var(--text-secondary);font:inherit;cursor:pointer}
+.catalogBadge button:disabled{opacity:.5;cursor:wait}
+@media(max-width:620px){.panel>header{align-items:stretch;flex-direction:column}.panel header label{min-width:0}}
+@media(max-width:760px){.upload{grid-template-columns:1fr}.upload .save{justify-self:start}}

@@ -1,0 +1,57 @@
+.world{position:fixed;inset:0;z-index:2400;overflow:hidden;background:#07060c;color:#fff;font-family:'DM Sans',Inter,system-ui,sans-serif;user-select:none}
+.canvas{position:absolute;inset:0}
+.canvas canvas{display:block;width:100%;height:100%;cursor:crosshair}
+.topBar{position:absolute;top:14px;right:14px;left:14px;display:flex;align-items:center;gap:10px;pointer-events:none}
+.topBar>*{pointer-events:auto}
+.mapTitle{display:flex;align-items:center;gap:9px;padding:9px 14px;border:1px solid #ffffff1f;border-radius:14px;background:#120f1fcc;backdrop-filter:blur(10px)}
+.mapTitle span{font-size:20px}
+.mapTitle strong{font-size:14px}
+.mapTitle small{color:#b8b2d6;font-size:11px}
+.streamPicker{position:relative}
+.streamPicker>button{display:flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #ffffff1f;border-radius:14px;background:#120f1fcc;color:#fff;font:inherit;font-size:13px;cursor:pointer;backdrop-filter:blur(10px)}
+.streamPicker>button:disabled{opacity:.6;cursor:default}
+.streamPicker b{padding:2px 7px;border-radius:999px;background:#ffd75e;color:#1b1430;font-size:11px}
+.streamMenu{position:absolute;top:calc(100% + 6px);left:0;display:grid;min-width:220px;padding:6px;border:1px solid #ffffff1f;border-radius:12px;background:#120f1ff2}
+.streamMenu button{padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#fff;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.streamMenu button:hover,.streamActive{background:#ffffff14!important}
+.coins{display:flex;align-items:center;gap:7px;margin-left:auto;padding:8px 14px;border:1px solid #ffd75e55;border-radius:14px;background:#1f1708d9;backdrop-filter:blur(10px)}
+.coins span{font-size:18px}
+.coins strong{color:#ffd75e;font-size:16px}
+.coins small{color:#e9d9a6;font-size:11px}
+.close{width:40px;height:40px;border:1px solid #ffffff22;border-radius:12px;background:#120f1fcc;color:#fff;font-size:16px;cursor:pointer}
+.close:hover{background:#c1121f}
+.quests{position:absolute;top:76px;left:14px;display:grid;gap:7px;width:270px;padding:12px;border:1px solid #ffffff1a;border-radius:14px;background:#120f1fbf;backdrop-filter:blur(10px)}
+.quests>strong{font-size:12px;letter-spacing:.08em;color:#ffd75e}
+.quests>div{position:relative;display:grid;gap:2px;overflow:hidden;padding:7px 9px;border-radius:9px;background:#ffffff0d}
+.quests>div span{position:relative;z-index:1;font-size:12px}
+.quests>div small{position:relative;z-index:1;color:#bdb6dc;font-size:10.5px}
+.quests>div i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#7b4dd855,#7b4dd822);transition:width .4s}
+.questDone{opacity:.75}
+.questDone span{color:#8ee6a4}
+.status{position:absolute;top:50%;left:50%;padding:14px 20px;border-radius:14px;background:#120f1fe6;transform:translate(-50%,-50%);font-size:15px}
+.hint{position:absolute;bottom:118px;left:50%;padding:8px 14px;border:1px solid #ffffff22;border-radius:999px;background:#120f1fd9;transform:translateX(-50%);font-size:13px;font-weight:700}
+.toast{position:absolute;top:80px;left:50%;padding:11px 18px;border:1px solid #ffd75e66;border-radius:14px;background:#2a1f08f0;color:#ffe9a3;transform:translateX(-50%);font-size:14px;font-weight:700;animation:pop .3s cubic-bezier(.2,1.4,.4,1) both}
+.fishing{position:absolute;top:42%;left:50%;padding:12px 20px;border-radius:16px;background:#0b3a4ad9;transform:translateX(-50%);font-size:18px;font-weight:800}
+.fishingBite{background:#c1121f;animation:shake .2s infinite}
+.charge{position:absolute;bottom:96px;left:50%;width:220px;height:10px;overflow:visible;border-radius:999px;background:#ffffff22;transform:translateX(-50%)}
+.charge span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ffd75e,#ff6b35,#e63946)}
+.charge small{position:absolute;top:-18px;left:0;color:#ffe9a3;font-size:11px}
+.hotbar{position:absolute;bottom:22px;left:50%;display:flex;gap:6px;padding:6px;border:3px solid #2b2b2b;border-radius:6px;background:#8b8b8bcc;transform:translateX(-50%);box-shadow:0 8px 24px #0008}
+.slot{position:relative;display:grid;width:62px;height:62px;place-items:center;border:3px solid #373737;border-color:#373737 #ffffff #ffffff #373737;background:#8b8b8b;color:#fff;font-size:30px;cursor:pointer}
+.slot small{position:absolute;top:2px;left:5px;color:#fff;font-size:12px;font-weight:800;text-shadow:1px 1px #000}
+.slotSelected{outline:3px solid #ffffff;outline-offset:2px;background:#a7a7a7}
+.wheel{position:absolute;inset:0;background:radial-gradient(circle at center,#0008 0,#0005 40%,transparent 70%)}
+.wheelItem{position:absolute;display:grid;width:84px;height:84px;place-items:center;align-content:center;gap:2px;border:2px solid #ffffff33;border-radius:50%;background:#1b1430e6;color:#fff;font:inherit;transform:translate(-50%,-50%);cursor:pointer;transition:transform .15s,background .15s}
+.wheelItem span{font-size:28px}
+.wheelItem small{font-size:11px}
+.wheelItemActive{background:#7b4dd8;border-color:#ffd75e;transform:translate(-50%,-50%) scale(1.15)}
+.wheelCenter{position:absolute;top:50%;left:50%;display:grid;width:120px;height:120px;place-items:center;border:2px solid #ffffff33;border-radius:50%;background:#120f1fe6;transform:translate(-50%,-50%);font-size:14px;font-weight:800;text-align:center}
+.help{position:absolute;right:14px;bottom:22px;display:grid;gap:6px;max-width:340px;padding:12px 14px;border:1px solid #ffffff1f;border-radius:14px;background:#120f1fd9;font-size:12px;line-height:1.5}
+.help strong{color:#ffd75e}
+.help kbd{padding:1px 6px;border:1px solid #ffffff44;border-radius:5px;background:#ffffff14;font:600 11px ui-monospace,monospace}
+.help button{justify-self:start;margin-top:4px;padding:6px 12px;border:0;border-radius:8px;background:#7b4dd8;color:#fff;font:inherit;font-size:12px;cursor:pointer}
+@keyframes pop{from{opacity:0;transform:translate(-50%,-8px) scale(.95)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes shake{0%,100%{transform:translateX(-50%)}25%{transform:translateX(calc(-50% - 4px))}75%{transform:translateX(calc(-50% + 4px))}}
+@media (max-width:760px){.quests{width:200px}.help{display:none}.slot{width:52px;height:52px}}
+
+.crosshair{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.45);pointer-events:none;z-index:3}

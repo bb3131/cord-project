@@ -1,0 +1,99 @@
+.notice {
+  position: fixed;
+  z-index: 12000;
+  bottom: 22px;
+  right: 18px;
+  display: flex;
+  width: min(420px, calc(100vw - 36px));
+  align-items: center;
+  gap: 14px;
+  padding: 14px 44px 14px 14px;
+  border: 1px solid rgba(113, 224, 189, .26);
+  border-radius: 14px;
+  background: #202630;
+  color: #f3f5f6;
+  font: 13px/1.4 Inter, system-ui, sans-serif;
+  animation: duckie-update-enter .24s ease-out both;
+}
+
+.statusMark {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 1px solid rgba(113, 224, 189, .25);
+  border-radius: 12px;
+  background: rgba(113, 224, 189, .1);
+  color: #71e0bd;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.copy { display: grid; flex: 1; gap: 3px; }
+.copy strong { font-size: 13px; }
+.copy span { color: #a9b0b8; font-size: 11px; }
+
+.notice button {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #71e0bd;
+  color: #0a1713;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.notice .dismiss {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  padding: 2px 6px;
+  background: transparent;
+  color: #a9b0b8;
+  font-size: 18px;
+}
+
+.notice .dismiss:disabled {
+  cursor: wait;
+  opacity: .45;
+}
+
+.progress {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border: 3px solid rgba(113, 224, 189, .2);
+  border-top-color: #71e0bd;
+  border-radius: 50%;
+  animation: duckie-update-spin .8s linear infinite;
+}
+
+.progressPercent {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 2px solid rgba(113, 224, 189, .5);
+  border-radius: 50%;
+  color: #71e0bd;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes duckie-update-enter {
+  from { opacity: 0; transform: translate(14px, 10px); }
+  to { opacity: 1; transform: translate(0, 0); }
+}
+
+@keyframes duckie-update-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 560px) {
+  .notice { right: 12px; bottom: 12px; width: calc(100vw - 24px); }
+}

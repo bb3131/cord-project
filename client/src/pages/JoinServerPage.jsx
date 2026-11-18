@@ -28,7 +28,8 @@ export default function JoinServerPage() {
         if (!server) throw new Error('Davet bağlantısı bulunamadı veya geçersiz.')
         const joined = joinServer(server)
         if (!joined) throw new Error('Sunucu daveti kullanılamadı.')
-        const firstTextChannel = joined.channels.find(channel => channel.type === 'text') || joined.channels[0]
+        const firstTextChannel = (joined.channels || []).find(channel => channel.type === 'text') || joined.channels?.[0]
+        if (!firstTextChannel) throw new Error('Sunucuya katıldın ancak açılabilecek kanal bulunamadı.')
         if (!cancelled) navigate(`/servers/${joined.id}/channels/${firstTextChannel.id}`, { replace: true })
       } catch (error) {
         if (!cancelled) setError(error.message || 'Davet bağlantısı geçersiz.')

@@ -1,14 +1,110 @@
 import { create } from 'zustand'
-import { loadProfileMedia } from '../utils/profileMediaStorage'
-import { applyTheme, getSavedTheme, THEMES } from './themes'
+import { loadProfileMedia, uploadSharedProfileMedia } from '../utils/profileMediaStorage'
+import { createGuildInvite } from '../utils/guildInvites'
+import { applyCustomThemeValues, applyTheme, getCustomThemeValues, getSavedTheme, getThemeById, saveTheme } from './themes'
+import { clearAuthSession, getAuthToken, getAuthUser, setAuthSession, setAuthUser } from '../utils/authSession'
+import { beginAddingDeviceAccount, deviceAccountToken, forgetDeviceAccount } from '../utils/deviceAccounts'
+import { playUiSound } from '../utils/uiSounds'
+import { activateWallpaper, deactivateWallpaper } from '../utils/wallpaper'
+import { apiUrl } from '../utils/api'
+import { getNotificationPreferences } from '../utils/notificationPreferences'
+import { isDesktopRuntime } from '../utils/isDesktopRuntime'
+import { messageLengthError } from '../utils/messageLimits'
 
+const localServerMigrations = new Set()
 let presenceTimer
+const dmLoadVersions = new Map()
+const channelLoadVersions = new Map()
+let relationshipLoadVersion = 0
+const relationshipLoads = new Map()
+const friendRequestInFlight = new Set()
+const messageNotificationBaselines = new Set()
+const notifiedMessageIds = new Set()
+let messageSoundQueue = Promise.resolve()
+
+function queueMessageNotificationSound() {
+  if (!getNotificationPreferences().messageSound) return
+  messageSoundQueue = messageSoundQueue.then(() => new Promise(resolve => {
+    let finished = false
+    const finish = () => { if (finished) return; finished = true; window.clearTimeout(timeout); resolve() }
+    const timeout = window.setTimeout(finish, 8000)
+    try {
+      const sound = new Audio('/sounds/bildirim.mp3')
+      sound.addEventListener('ended', finish, { once: true })
+      sound.addEventListener('error', finish, { once: true })
+      const playback = sound.play()
+      playback?.catch(finish)
+    } catch { finish() }
+  }))
+}
+
+function notifyIncomingMessage(message, user) {
+  if (!message?.id || message.author?.id === user?.id || notifiedMessageIds.has(message.id)) return
+  notifiedMessageIds.add(message.id)
+  if (user?.status === 'dnd' && !(message.mentionIds || []).includes(user?.id)) return
+  queueMessageNotificationSound()
+  const preferences = getNotificationPreferences()
+  if (preferences.desktop && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    const notification = new Notification(message.author?.displayName || message.author?.username || 'Yeni mesaj', { body: String(message.content || 'Yeni bir mesaj aldın.').slice(0, 180), tag: `duckie:${message.id}` })
+    notification.onclick = () => { window.focus(); notification.close() }
+  }
+  if (notifiedMessageIds.size > 5000) notifiedMessageIds.delete(notifiedMessageIds.values().next().value)
+}
+
+function notifyIncomingMessages(scope, incomingMessages, existingMessages, user) {
+  const baselineKey = `${user?.id || 'unknown'}:${scope}`
+  const baselineEstablished = messageNotificationBaselines.has(baselineKey)
+  const existingIds = new Set((existingMessages || []).map(message => message.id))
+  const fresh = (incomingMessages || []).filter(message => message?.id && !existingIds.has(message.id))
+  if (!baselineEstablished) {
+    messageNotificationBaselines.add(baselineKey)
+    for (const message of incomingMessages || []) {
+      if (!message?.id) continue
+      notifiedMessageIds.add(message.id)
+      if (notifiedMessageIds.size > 5000) notifiedMessageIds.delete(notifiedMessageIds.values().next().value)
+    }
+    return
+  }
+  for (const message of fresh) {
+    notifyIncomingMessage(message, user)
+  }
+}
+
+function mergeDirectMessages(...groups) {
+  const messages = new Map()
+  for (const group of groups) {
+    for (const message of group || []) {
+      if (!message?.id || !message.author?.id) continue
+      const existing = messages.get(message.id)
+      messages.set(message.id, existing ? { ...existing, ...message, author: { ...existing.author, ...message.author } } : message)
+    }
+  }
+  return [...messages.values()].sort((left, right) => {
+    const leftTime = new Date(left.timestamp).getTime() || 0
+    const rightTime = new Date(right.timestamp).getTime() || 0
+    return leftTime - rightTime || String(left.id).localeCompare(String(right.id))
+  })
+}
 
 function getMe() {
   try {
-    const stored = localStorage.getItem('user')
-    if (stored) {
-      const u = JSON.parse(stored)
+    const u = getAuthUser()
+    if (u) {
+      let legacyMusicDataRemoved = false
+      for (const field of ['spot' + 'ifyRefreshToken', 'spot' + 'ifyAccessToken', 'spot' + 'ifyTokenExpiresAt', 'spot' + 'ifyActivity']) {
+        if (Object.hasOwn(u, field)) {
+          delete u[field]
+          legacyMusicDataRemoved = true
+        }
+      }
+      if (['spot' + 'ify', 'music'].includes(u.activity?.type)) {
+        u.activity = null
+        legacyMusicDataRemoved = true
+      }
+      if (legacyMusicDataRemoved) {
+        setAuthUser(u)
+        try { if (localStorage.getItem('user')) localStorage.setItem('user', JSON.stringify(u)) } catch {}
+      }
       const user = {
         id: u.id,
         username: u.username,
@@ -18,45 +114,77 @@ function getMe() {
         mfaEnabled: Boolean(u.mfaEnabled),
         phoneNumber: u.phoneNumber || null,
         avatarColor: u.avatarColor || '#5865f2',
-        avatar: u.avatarMediaKey ? null : (u.avatar || null),
+        avatar: u.avatarMediaKey?.startsWith('cord-profile-media:') ? null : (u.avatar || null),
         avatarMediaKey: u.avatarMediaKey || null,
         avatarMediaType: u.avatarMediaType || '',
-        banner: u.bannerMediaKey ? null : (u.banner || null),
+        avatarDecoration: u.avatarDecoration || '',
+        banner: u.bannerMediaKey?.startsWith('cord-profile-media:') ? null : (u.banner || null),
         bannerMediaKey: u.bannerMediaKey || null,
         bannerMediaType: u.bannerMediaType || '',
         bio: u.bio || '',
         pronouns: u.pronouns || '',
         bannerColor: u.bannerColor || '#111113',
         customStatus: u.customStatus || '',
+        profileTheme: u.profileTheme || null,
+        uiTheme: u.uiTheme || null,
+        uiThemeColors: u.uiThemeColors || null,
+        nameStyle: u.nameStyle || 'classic',
+        nameEffect: u.nameEffect || 'static',
+        nameColor: u.nameColor || '#f2f3f5',
+        profileEffect: u.profileEffect || '',
+        nameplate: u.nameplate || '',
+        activity: ['spot' + 'ify', 'music'].includes(u.activity?.type) ? null : (u.activity || null),
+        activitySharingEnabled: Boolean(u.activitySharingEnabled),
+        shareActivityWhenOnline: Boolean(u.shareActivityWhenOnline),
+        voice: u.voice || null,
+        socialResetAt: Number(u.socialResetAt) || 0,
         createdAt: u.createdAt || null,
         status: u.statusUntil && u.statusUntil <= Date.now() ? 'online' : (u.status || 'online'),
         statusUntil: u.statusUntil && u.statusUntil > Date.now() ? u.statusUntil : null,
       }
-      const users = JSON.parse(localStorage.getItem('cord-users') || '{}')
-      users[user.id] = user
-      localStorage.setItem('cord-users', JSON.stringify(users))
       return user
     }
   } catch {}
   return null
 }
 
-function getAccountData(accountId) {
+function getAccountData(accountId, socialResetAt = 0) {
   if (!accountId) return {}
   try {
     const stored = JSON.parse(localStorage.getItem(`cord-account:${accountId}`) || '{}')
+    const token = getAuthToken()
+    const remoteAccount = Boolean(token && token !== 'local-token')
+    if (remoteAccount && (Object.hasOwn(stored, 'messages') || Object.hasOwn(stored, 'directMessages'))) {
+      delete stored.messages
+      delete stored.directMessages
+      localStorage.setItem(`cord-account:${accountId}`, JSON.stringify(stored))
+    }
+    if (socialResetAt && Number(stored.socialResetAt) !== socialResetAt) return { servers: [], messages: {}, friends: [], pendingIn: [], pendingOut: [], blocked: [], directMessages: {}, mentionReads: {} }
     return {
-      servers: Array.isArray(stored.servers) ? stored.servers : [],
-      messages: stored.messages || { genel: [], sohbet: [] },
+      servers: Array.isArray(stored.servers) ? stored.servers.filter(server => server?.id).map(server => ({
+        ...server,
+        id: String(server.id),
+        ownerId: server.ownerId ? String(server.ownerId) : server.ownerId,
+        channels: (server.channels || []).filter(channel => channel?.id).map(channel => ({ ...channel, id: String(channel.id), categoryId: channel.categoryId ? String(channel.categoryId) : '' })),
+      })) : [],
+      messages: remoteAccount ? {} : (stored.messages || { genel: [], sohbet: [] }),
       friends: stored.friends || [],
       pendingIn: stored.pendingIn || [],
       pendingOut: stored.pendingOut || [],
       blocked: stored.blocked || [],
-      directMessages: stored.directMessages || {},
+      directMessages: remoteAccount ? {} : (stored.directMessages || {}),
+      mentionReads: stored.mentionReads || {},
     }
   } catch {
     return {}
   }
+}
+
+function everyoneLast(roles) {
+  const ordered = [...(roles || [])]
+  const index = ordered.findIndex(role => role.name === '@everyone')
+  if (index >= 0 && index !== ordered.length - 1) ordered.push(...ordered.splice(index, 1))
+  return ordered.map((role, position) => ({ ...role, position }))
 }
 
 function mergeMeIntoServers(servers, me) {
@@ -64,15 +192,16 @@ function mergeMeIntoServers(servers, me) {
     const ownerId = server.ownerId || server.members?.[0]?.id || me?.id
     const roles = (server.roles || []).filter(role => role.name !== 'Sunucu Sahibi' && role.id !== `${server.id}-owner`)
     const normalizedRoles = roles.map(role => ({ ...role, permissions: normalizeRolePermissions(role.permissions) }))
-    if (!normalizedRoles.some(role => role.name === '@everyone')) normalizedRoles.unshift({ id: `${server.id}-everyone`, name: '@everyone', color: '#9da3ae', style: 'solid', icon: '', permissions: ['view', 'send'] })
-    const removedRoleIds = new Set((server.roles || []).filter(role => !normalizedRoles.some(item => item.id === role.id)).map(role => role.id))
-    const everyoneId = normalizedRoles.find(role => role.name === '@everyone')?.id || `${server.id}-everyone`
+    if (!normalizedRoles.some(role => role.name === '@everyone')) normalizedRoles.unshift({ id: `${server.id}-everyone`, name: '@everyone', color: '#9da3ae', style: 'solid', icon: '', permissions: ['viewChannels', 'sendMessages', 'connect', 'speak'] })
+    const orderedRoles = everyoneLast(normalizedRoles)
+    const removedRoleIds = new Set((server.roles || []).filter(role => !orderedRoles.some(item => item.id === role.id)).map(role => role.id))
+    const everyoneId = orderedRoles.find(role => role.name === '@everyone')?.id || `${server.id}-everyone`
     return {
       ...server,
       ownerId,
       settings: server.settings || { welcomeMessage: true, responseEncouragement: true, boostMessage: true, setupTips: true, activityNotifications: true, defaultNotifications: 'all', showMemberList: false, rulesEnabled: false, rules: [], autoMod: false },
       tag: server.tag || { text: '', icon: 'sword', color: '#9b7cff', enabled: false },
-      roles: normalizedRoles,
+      roles: orderedRoles,
       members: (server.members || []).map(member => {
         const savedRoleIds = (member.roleIds || []).filter(id => !removedRoleIds.has(id))
         const current = member.id === me?.id ? { ...member, ...me } : member
@@ -87,10 +216,121 @@ function normalizeRolePermissions(permissions = []) {
   return [...new Set((Array.isArray(permissions) ? permissions : []).map(permission => aliases[permission] || permission))]
 }
 
+function normalizeRemoteServerSnapshot(server) {
+  return {
+    ...server,
+    id: String(server.id),
+    ownerId: String(server.ownerId || ''),
+    channels: (server.channels || []).map(channel => ({ ...channel, id: String(channel.id), categoryId: channel.categoryId ? String(channel.categoryId) : '' })),
+    categories: (server.categories || []).map(category => ({ ...category, id: String(category.id) })),
+    roles: (server.roles || []).map(role => ({ ...role, id: String(role.id) })),
+    members: (server.members || []).map(member => ({ ...member, id: String(member.id), roleIds: (member.roleIds || []).map(String) })),
+    bans: (server.bans || []).map(String),
+  }
+}
+
+function buildJoinedServer(snapshot, existing, me) {
+  const removedMemberIds = new Set((snapshot.removedMemberIds || []).map(String))
+  const mergedMembers = new Map((snapshot.members || []).filter(member => !removedMemberIds.has(String(member.id))).map(member => [member.id, member]))
+  // Keep local-only presentation fields, but let the shared server snapshot
+  // win for roles, channels, settings, and member data.
+  const source = existing ? { ...existing, ...snapshot, members: [...mergedMembers.values()] } : snapshot
+  const ownerId = source.ownerId || source.members?.[0]?.id
+  const roles = (source.roles || []).filter(role => role.name !== 'Sunucu Sahibi' && role.id !== `${snapshot.id}-owner`).map(role => ({ ...role, permissions: normalizeRolePermissions(role.permissions) }))
+  if (!roles.some(role => role.name === '@everyone')) roles.push({ id: `${snapshot.id}-everyone`, name: '@everyone', color: '#9da3ae', style: 'solid', permissions: ['viewChannels', 'sendMessages', 'connect', 'speak'] })
+  const orderedRoles = everyoneLast(roles)
+  const everyoneId = orderedRoles.find(role => role.name === '@everyone')?.id || `${snapshot.id}-everyone`
+  const currentMembership = source.members?.find(member => member.id === me.id)
+  const preservedRoleIds = (currentMembership?.roleIds || []).filter(id => orderedRoles.some(role => role.id === id))
+  // Remote member snapshots can predate profile cosmetics; current account data wins.
+  const joinedMe = { ...(currentMembership || {}), ...me, roleIds: preservedRoleIds.length ? preservedRoleIds : [everyoneId] }
+  return {
+    ...source,
+    isRemoteSynced: true,
+    ownerId,
+    roles: orderedRoles,
+    settings: source.settings || { welcomeMessage: true, responseEncouragement: true, boostMessage: true, setupTips: true, activityNotifications: true, defaultNotifications: 'all', rulesEnabled: false, rules: [], autoMod: false },
+    tag: source.tag || { text: '', icon: 'sword', color: '#9b7cff', enabled: false },
+    members: [...(source.members || []).filter(member => member.id !== me.id), joinedMe],
+  }
+}
+
+function mergeRemoteServerSnapshots(currentServers, snapshots, me) {
+  if (!me?.id) return currentServers
+  const existingById = new Map(currentServers.map(server => [String(server.id), server]))
+  const remoteIds = new Set((snapshots || []).map(server => String(server.id)))
+  const remoteServers = (snapshots || []).map(server => {
+    const id = String(server.id)
+    const existing = existingById.get(id)
+    // The backend increments updatedAt for server/member/role changes. Presence
+    // and profile changes arrive separately through Socket.IO.
+    if (existing?.isRemoteSynced && server.updatedAt && existing.updatedAt === server.updatedAt && Boolean(existing.isOfficial) === Boolean(server.isOfficial)) return existing
+    return buildJoinedServer(normalizeRemoteServerSnapshot(server), existing, me)
+  })
+  const localServers = currentServers.filter(server => !server.isRemoteSynced && !remoteIds.has(String(server.id)))
+  const nextServers = [...localServers, ...remoteServers]
+  return nextServers.length === currentServers.length && nextServers.every((server, index) => server === currentServers[index])
+    ? currentServers
+    : nextServers
+}
+
+
+// Mesaj eylemlerinin sunucuya gideceği yol (yalnızca uzak sunuculardaki kanallar için)
+function remoteChannelRoute(state, channelId) {
+  const token = getAuthToken()
+  if (!token || token === 'local-token') return ''
+  const server = state.servers.find(item => (item.channels || []).some(channel => String(channel.id) === String(channelId)))
+  if (!server || !(server.isRemoteSynced || server.customInviteCode || server.invites?.length)) return ''
+  return `/api/servers/${encodeURIComponent(server.id)}/channels/${encodeURIComponent(channelId)}`
+}
+async function remoteMessageCall(path, method, body) {
+  try {
+    const response = await fetch(apiUrl(path), { method, headers: { Authorization: `Bearer ${getAuthToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
+    if (response.ok) return { ok: true }
+    const result = await response.json().catch(() => ({}))
+    return { ok: false, message: result.message || 'İşlem tamamlanamadı.' }
+  } catch { return { ok: false, message: 'Sunucuya ulaşılamadı.' } }
+}
+
+async function serverApi(path, method = 'GET', body) {
+  const token = getAuthToken()
+  if (!token || token === 'local-token') return { ok: false, message: 'Sunucu işlemleri için oturum açman gerekiyor.' }
+  try {
+    const response = await fetch(apiUrl(path), {
+      method,
+      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}` },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    })
+    const data = await response.json().catch(() => ({}))
+    return response.ok ? { ok: true, data } : { ok: false, status: response.status, message: data.message || `Sunucu isteği başarısız (${response.status}).` }
+  } catch {
+    return { ok: false, message: 'Sunucuya ulaşılamadı.' }
+  }
+}
+
+async function updateRemoteServerMember(serverId, userId, operation, details = {}) {
+  const token = getAuthToken()
+  if (!token || token === 'local-token') return { ok: true, local: true }
+  try {
+    const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(serverId)}/members/${encodeURIComponent(userId)}`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ operation, ...details }),
+    })
+    const result = await response.json().catch(() => ({}))
+    return response.ok ? { ok: true } : { ok: false, message: result.message || 'Üye işlemi kaydedilemedi.' }
+  } catch {
+    return { ok: false, message: 'Sunucuya ulaşılamadı; üye işlemi kaydedilemedi.' }
+  }
+}
+
 const initialMe = getMe()
-const initialAccountData = getAccountData(initialMe?.id)
-const initialTheme = getSavedTheme()
+const initialAccountData = getAccountData(initialMe?.id, initialMe?.socialResetAt)
+const initialTheme = initialMe?.uiTheme ? getThemeById(initialMe.uiTheme, initialMe.id) : getSavedTheme(initialMe?.id)
 applyTheme(initialTheme)
+activateWallpaper(initialMe?.id, initialTheme)
+const initialDirectMessages = Object.fromEntries(Object.entries(initialAccountData.directMessages || {}).filter(([userId]) => userId !== initialMe?.id))
 
 const useStore = create((set, get) => ({
   me: initialMe,
@@ -99,8 +339,11 @@ const useStore = create((set, get) => ({
   friends: initialAccountData.friends || [],
   pendingIn: initialAccountData.pendingIn || [],
   pendingOut: initialAccountData.pendingOut || [],
+  pendingDmRequests: [],
   blocked: initialAccountData.blocked || [],
-  directMessages: initialAccountData.directMessages || {},
+  directMessages: initialDirectMessages,
+  mentionReads: initialAccountData.mentionReads || {},
+  contactSettings: { hiddenDmUserIds: [], personalizations: {} },
 
   // Ana sayfa ilk açılışta boş gelir. Kullanıcılar kendi sunucularını oluşturur.
   servers: mergeMeIntoServers(initialAccountData.servers || [], initialMe),
@@ -116,15 +359,27 @@ const useStore = create((set, get) => ({
   screenStream: null,
   mediaError: '',
   inVoiceChannel: null, // { channelId, channelName, serverId }
+  voiceConnectionState: 'idle',
+  voiceMediaState: 'idle',
+  voiceSessionId: null,
+  voiceSessionRevision: 0,
   isSpeaking: false,
   voiceParticipants: [],
+  voicePresence: [],
+  voicePresenceRevisions: {},
+  voicePresenceEpoch: null,
+  pendingVoiceWatchUserId: null,
   voiceViewOpen: false,
   incomingDmCall: null,
+  dmCall: null,
+  voiceActionHandlers: null,
 
   // Profil modalı
   modal: null,
   serverSettingsServerId: null,
   profileModal: null, // 'self' | userId
+  serverContextMenuId: null,
+  serverContextMenuPosition: null,
   profileEditorOpen: false,
   themeId: initialTheme.id,
 
@@ -140,69 +395,483 @@ const useStore = create((set, get) => ({
   setStreaming: (streaming) => set({ streaming }),
   setSpeaking: (isSpeaking) => set({ isSpeaking }),
   setVoiceParticipants: (voiceParticipants) => set({ voiceParticipants }),
+  setVoiceConnectionState: voiceConnectionState => set({ voiceConnectionState }),
+  setVoiceMediaState: voiceMediaState => set({ voiceMediaState }),
+  setVoiceSession: (voiceSessionId, voiceSessionRevision = 0) => set({ voiceSessionId: voiceSessionId || null, voiceSessionRevision: Number(voiceSessionRevision) || 0 }),
+  setVoicePresence: (voicePresence) => set(state => ({
+    voicePresence,
+    ...(Array.isArray(voicePresence) ? { voicePresenceRevisions: {}, voicePresenceEpoch: null } : {}),
+  })),
+  setVoicePresenceSnapshot: (users, revision, epoch) => set(state => {
+    const snapshotRevision = Number(revision)
+    if (!Number.isSafeInteger(snapshotRevision) || snapshotRevision < 0 || !Array.isArray(users)) return state
+    const snapshotEpoch = typeof epoch === 'string' && epoch ? epoch : null
+    const epochChanged = Boolean(snapshotEpoch && snapshotEpoch !== state.voicePresenceEpoch)
+    const next = new Map()
+    const revisions = epochChanged ? {} : { ...state.voicePresenceRevisions }
+    const currentUsers = epochChanged ? [] : state.voicePresence
+    for (const user of currentUsers) {
+      const id = String(user.id)
+      const lastRevision = Number(revisions[id] ?? user.voice?.presenceRevision ?? 0)
+      if (lastRevision > snapshotRevision) next.set(id, user)
+      else revisions[id] = snapshotRevision
+    }
+    for (const user of users) {
+      if (!user?.id) continue
+      const id = String(user.id)
+      const lastRevision = Number(revisions[id] || 0)
+      if (lastRevision > snapshotRevision) continue
+      next.set(id, { ...user, voice: { ...(user.voice || {}), presenceRevision: snapshotRevision, ...(snapshotEpoch ? { presenceEpoch: snapshotEpoch } : {}) } })
+      revisions[id] = snapshotRevision
+    }
+    return {
+      voicePresence: [...next.values()],
+      voicePresenceRevisions: revisions,
+      ...(snapshotEpoch ? { voicePresenceEpoch: snapshotEpoch } : {}),
+    }
+  }),
+  requestVoiceWatch: (userId) => set({ pendingVoiceWatchUserId: userId || null }),
+  clearVoiceWatchRequest: () => set({ pendingVoiceWatchUserId: null }),
+  upsertVoicePresence: (user) => set(state => {
+    if (!user?.id) return state
+    const id = String(user.id)
+    const incomingEpoch = typeof user.voice?.presenceEpoch === 'string' && user.voice.presenceEpoch
+      ? user.voice.presenceEpoch
+      : typeof user.presenceEpoch === 'string' && user.presenceEpoch ? user.presenceEpoch : null
+    if (incomingEpoch && incomingEpoch !== state.voicePresenceEpoch) {
+      // A new server process starts a new revision sequence. Drop old-process
+      // users/tombstones before accepting events from the new epoch.
+      state = { ...state, voicePresence: [], voicePresenceRevisions: {}, voicePresenceEpoch: incomingEpoch }
+    }
+    const incomingPresenceRevision = Number(user.voice?.presenceRevision)
+    const knownPresenceRevision = Number(state.voicePresenceRevisions[id] || 0)
+    const previous = state.voicePresence.find(item => String(item.id) === String(user.id))
+    // Presence revisions are globally monotonic on the server. Once a leave
+    // event records revision N, a delayed join/update carrying revision N (or
+    // an older packet) must not resurrect the user and cause sidebar flicker.
+    // A duplicate update is harmless only while the user is still present.
+    if (Number.isSafeInteger(incomingPresenceRevision)
+      && incomingPresenceRevision <= knownPresenceRevision
+      && !previous) return state
+    if (Number.isSafeInteger(incomingPresenceRevision) && incomingPresenceRevision < knownPresenceRevision) return state
+    const previousGeneration = Number(previous?.voice?.voiceGeneration)
+    const nextGeneration = Number(user?.voice?.voiceGeneration)
+    const previousSessionId = previous?.voice?.voiceSessionId
+    const nextSessionId = user?.voice?.voiceSessionId
+    if (Number.isSafeInteger(previousGeneration)) {
+      // Ignore late events from an older logical voice session. For updates in
+      // the same session, also reject revisions that arrive out of order.
+      if (!Number.isSafeInteger(nextGeneration) || nextGeneration < previousGeneration) return state
+      if (nextGeneration === previousGeneration && nextSessionId !== previousSessionId) return state
+      if (nextGeneration === previousGeneration && Number(user.voice?.revision) < Number(previous.voice?.revision)) return state
+    } else if (previousSessionId && nextSessionId === previousSessionId
+      && Number(user?.voice?.revision) < Number(previous?.voice?.revision)) {
+      return state
+    }
+    const sameSession = previousSessionId && previousSessionId === nextSessionId
+    const nextUser = sameSession && previous?.voice && user?.voice && !Object.hasOwn(user.voice, 'streamPreview')
+      ? { ...user, voice: { ...user.voice, streamPreview: previous.voice.streamPreview } }
+      : user
+    return {
+      voicePresence: [...state.voicePresence.filter(item => String(item.id) !== String(user.id)), nextUser],
+      ...(incomingEpoch ? { voicePresenceEpoch: incomingEpoch } : {}),
+      ...(Number.isSafeInteger(incomingPresenceRevision)
+        ? { voicePresenceRevisions: { ...state.voicePresenceRevisions, [id]: Math.max(knownPresenceRevision, incomingPresenceRevision) } }
+        : {}),
+    }
+  }),
+  updateVoicePreview: (user) => set(state => ({
+    voicePresence: state.voicePresence.map(item => String(item.id) === String(user?.id) ? {
+      ...item,
+      voice: {
+        ...(item.voice || {}),
+        streamPreview: user?.voice?.streamPreview ?? null,
+        ...(typeof user?.voice?.streamPreviewEnabled === 'boolean' ? { streamPreviewEnabled: user.voice.streamPreviewEnabled } : {}),
+      },
+    } : item),
+  })),
+  removeVoicePresence: (userId, voiceSessionId, presenceRevision, presenceEpoch) => set(state => {
+    const id = String(userId ?? '')
+    if (!id) return state
+    const incomingEpoch = typeof presenceEpoch === 'string' && presenceEpoch ? presenceEpoch : null
+    if (incomingEpoch && state.voicePresenceEpoch && incomingEpoch !== state.voicePresenceEpoch) return state
+    if (incomingEpoch && incomingEpoch !== state.voicePresenceEpoch) {
+      state = { ...state, voicePresence: [], voicePresenceRevisions: {}, voicePresenceEpoch: incomingEpoch }
+    }
+    const incomingRevision = Number(presenceRevision)
+    const knownRevision = Number(state.voicePresenceRevisions[id] || 0)
+    if (Number.isSafeInteger(incomingRevision) && incomingRevision < knownRevision) return state
+    const current = state.voicePresence.find(user => String(user.id) === id)
+    if (current && voiceSessionId && current.voice?.voiceSessionId && current.voice.voiceSessionId !== voiceSessionId) return state
+    return {
+      voicePresence: state.voicePresence.filter(user => String(user.id) !== id),
+      ...(Number.isSafeInteger(incomingRevision)
+        ? { voicePresenceRevisions: { ...state.voicePresenceRevisions, [id]: Math.max(knownRevision, incomingRevision) } }
+        : {}),
+    }
+  }),
   setVoiceViewOpen: (voiceViewOpen) => set({ voiceViewOpen }),
   setIncomingDmCall: (incomingDmCall) => set({ incomingDmCall }),
+  setDmCall: (dmCall) => set({ dmCall }),
+  setVoiceActionHandlers: (voiceActionHandlers) => set({ voiceActionHandlers }),
+  receiveIncomingMessage: payload => {
+    const { me } = get()
+    const message = payload?.message
+    if (!me?.id || !message?.id || message.author?.id === me.id) return
+    if (payload.kind === 'dm' && payload.userId) {
+      const friendId = payload.userId
+      if (get().directMessages[friendId]?.messages?.some(item => item.id === message.id)) return
+      notifyIncomingMessage(message, me)
+      set(state => ({ directMessages: {
+        ...state.directMessages,
+        [friendId]: { ...(state.directMessages[friendId] || {}), user: state.directMessages[friendId]?.user || message.author, messages: mergeDirectMessages(state.directMessages[friendId]?.messages, [message]) },
+      } }))
+      return
+    }
+    if (payload.kind === 'channel' && payload.channelId && payload.serverId) {
+      if ((get().messages[payload.channelId] || []).some(item => item.id === message.id)) return
+      notifyIncomingMessage(message, me)
+      set(state => ({ messages: { ...state.messages, [payload.channelId]: [...(state.messages[payload.channelId] || []), message] } }))
+    }
+  },
+
+  // Kendi gönderdiğimiz ve sunucunun onayladığı mesajı ekler (GIF gibi doğrudan gönderilenler)
+  receiveOwnChannelMessage: (channelId, message) => {
+    if (!channelId || !message?.id) return
+    set(state => (state.messages[channelId] || []).some(item => item.id === message.id) ? state : { messages: { ...state.messages, [channelId]: [...(state.messages[channelId] || []), message] } })
+  },
+  receiveOwnDirectMessage: (friendId, message) => {
+    if (!friendId || !message?.id) return
+    set(state => ({ directMessages: { ...state.directMessages, [friendId]: { ...(state.directMessages[friendId] || {}), messages: mergeDirectMessages(state.directMessages[friendId]?.messages, [message]) } } }))
+  },
+  // Görüldü: karşı taraf mesajları okuduğunda (dm:read olayı)
+  applyDirectMessageRead: payload => {
+    if (!payload?.userId || !payload.readAt) return
+    set(state => state.directMessages[payload.userId] ? { directMessages: { ...state.directMessages, [payload.userId]: { ...state.directMessages[payload.userId], peerReadAt: payload.readAt } } } : state)
+  },
+  // Sunucudan gelen mesaj güncellemesi (düzenleme, tepki, sabitleme, bot yanıtı)
+  applyMessageUpdate: payload => {
+    const message = payload?.message
+    if (payload?.kind === 'dm' && payload.userId && payload.message?.id) {
+      const peerId = String(payload.userId)
+      set(state => {
+        const conversation = state.directMessages[peerId] || {}
+        const list = conversation.messages || []
+        const next = list.some(item => item.id === payload.message.id) ? list.map(item => item.id === payload.message.id ? { ...item, ...payload.message, pending: false } : item) : [...list, payload.message]
+        return { directMessages: { ...state.directMessages, [peerId]: { ...conversation, messages: next } } }
+      })
+      return
+    }
+    if (payload?.kind !== 'channel' || !payload.channelId || !message?.id) return
+    set(state => {
+      const list = state.messages[payload.channelId] || []
+      if (!list.some(item => item.id === message.id)) return state
+      return { messages: { ...state.messages, [payload.channelId]: list.map(item => item.id === message.id ? { ...item, ...message, pending: false } : item) } }
+    })
+  },
+  applyMessageDelete: payload => {
+    const ids = new Set((payload?.messageIds || [payload?.messageId]).filter(Boolean).map(String))
+    if (payload?.kind === 'dm' && payload.userId && ids.size) {
+      const peerId = String(payload.userId)
+      set(state => state.directMessages[peerId] ? { directMessages: { ...state.directMessages, [peerId]: { ...state.directMessages[peerId], messages: (state.directMessages[peerId].messages || []).filter(item => !ids.has(String(item.id))) } } } : state)
+      return
+    }
+    if (!payload?.channelId || !ids.size) return
+    set(state => ({ messages: { ...state.messages, [payload.channelId]: (state.messages[payload.channelId] || []).filter(item => !ids.has(String(item.id))) } }))
+  },
+  // Yalnızca bu kullanıcının gördüğü bot yanıtları; saklanmaz, sayfa yenilenince kaybolur
+  receiveEphemeralMessage: payload => {
+    const message = payload?.message
+    if (payload?.kind === 'dm' && payload.userId && payload.message?.id) {
+      const peerId = String(payload.userId)
+      set(state => {
+        const conversation = state.directMessages[peerId] || {}
+        const list = conversation.messages || []
+        const next = list.some(item => item.id === payload.message.id) ? list.map(item => item.id === payload.message.id ? { ...item, ...payload.message, pending: false } : item) : [...list, payload.message]
+        return { directMessages: { ...state.directMessages, [peerId]: { ...conversation, messages: next } } }
+      })
+      return
+    }
+    if (!payload?.channelId || !message?.id) return
+    set(state => {
+      const list = state.messages[payload.channelId] || []
+      const next = list.some(item => item.id === message.id) ? list.map(item => item.id === message.id ? message : item) : [...list, message]
+      return { messages: { ...state.messages, [payload.channelId]: next } }
+    })
+  },
 
   openDirectMessage: (friend) => {
-    if (!friend?.id) return
+    if (!friend?.id || friend.id === get().me?.id) return
     set(state => ({ directMessages: {
       ...state.directMessages,
       [friend.id]: { ...(state.directMessages[friend.id] || {}), user: friend, messages: state.directMessages[friend.id]?.messages || [] },
     } }))
   },
   loadDirectMessages: async (friendId) => {
-    const token = localStorage.getItem('token')
-    if (!token || token === 'local-token') return
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId || friendId === accountId || !token || token === 'local-token') return
+    const key = `${accountId}:${friendId}`
+    const messagesAtRequestStart = new Set((get().directMessages[friendId]?.messages || []).map(message => message.id))
+    const version = (dmLoadVersions.get(key) || 0) + 1
+    dmLoadVersions.set(key, version)
     try {
-      const response = await fetch(`http://localhost:3001/users/@me/dms/${encodeURIComponent(friendId)}`, { headers: { Authorization: `Bearer ${token}` } })
+      const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}`), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       const result = await response.json()
-      if (!response.ok) return
-      set(state => ({ directMessages: {
-        ...state.directMessages,
-        [friendId]: { ...(state.directMessages[friendId] || {}), messages: result.messages || [] },
-      } }))
+      if (!response.ok) {
+        if (result.blocked && get().me?.id === accountId && getAuthToken() === token) set(state => ({ directMessages: { ...state.directMessages, [friendId]: { ...(state.directMessages[friendId] || {}), blocked: true } } }))
+        return
+      }
+      if (get().me?.id !== accountId || getAuthToken() !== token || dmLoadVersions.get(key) !== version) return
+      const peer = (result.messages || []).find(message => message.author?.id === friendId)?.author
+      notifyIncomingMessages(`dm:${friendId}`, result.messages, get().directMessages[friendId]?.messages, get().me)
+      set(state => {
+        const current = state.directMessages[friendId]
+        const arrivedDuringRequest = (current?.messages || []).filter(message => !messagesAtRequestStart.has(message.id))
+        const messages = mergeDirectMessages(result.messages, arrivedDuringRequest)
+        const directMessages = { ...state.directMessages }
+        if (!messages.length && !result.user) delete directMessages[friendId]
+        else directMessages[friendId] = { ...current, user: current?.user || result.user || peer, messages, blocked: Boolean(result.blocked), requestRequired: Boolean(result.requestRequired), requestPending: Boolean(result.requestPending), peerReadAt: result.peerReadAt || null }
+        return { directMessages }
+      })
     } catch {}
   },
-  sendDirectMessage: async (friendId, content) => {
+  loadChannelMessages: async (serverId, channelId) => {
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId || !token || token === 'local-token') return
+    const server = get().servers.find(item => String(item.id) === String(serverId))
+    if (!server || !(server.isRemoteSynced || server.customInviteCode || server.invites?.length)) return
+    const loadKey = `${accountId}:${serverId}:${channelId}`
+    const version = (channelLoadVersions.get(loadKey) || 0) + 1
+    channelLoadVersions.set(loadKey, version)
+    const messagesAtRequestStart = new Set((get().messages[channelId] || []).map(message => message.id))
+    try {
+      const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(serverId)}/channels/${encodeURIComponent(channelId)}/messages`), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      if (!response.ok) return
+      const result = await response.json()
+      if (get().me?.id !== accountId || getAuthToken() !== token || channelLoadVersions.get(loadKey) !== version) return
+      // Server channels are shared data: the backend history is authoritative.
+      // Merging per-account local history made each member see a different chat.
+      notifyIncomingMessages(`channel:${serverId}:${channelId}`, result.messages, get().messages[channelId], get().me)
+      set(state => {
+        const arrivedDuringRequest = (state.messages[channelId] || []).filter(message => !messagesAtRequestStart.has(message.id))
+        return { messages: { ...state.messages, [channelId]: mergeDirectMessages(result.messages, arrivedDuringRequest) } }
+      })
+    } catch {}
+  },
+  loadDirectMessageInbox: async () => {
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId || !token || token === 'local-token') return
+    try {
+      const response = await fetch(apiUrl('/users/@me/dms'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      if (!response.ok) return
+      const result = await response.json()
+      if (get().me?.id !== accountId || getAuthToken() !== token) return
+      const stateBeforeUpdate = get()
+      for (const item of result.conversations || []) {
+        notifyIncomingMessages(`dm:${item.userId}`, item.messages, stateBeforeUpdate.directMessages[item.userId]?.messages, stateBeforeUpdate.me)
+      }
+      set(state => {
+        const directMessages = { ...state.directMessages }
+        for (const item of result.conversations || []) {
+          const current = directMessages[item.userId]
+          const merged = mergeDirectMessages(current?.messages, item.messages)
+          const peer = item.user || (item.messages || []).find(message => message.author?.id === item.userId)?.author
+          const friend = state.friends.find(user => user.id === item.userId)
+          directMessages[item.userId] = { ...current, user: friend || current?.user || peer, messages: merged }
+        }
+        return { directMessages }
+      })
+    } catch {}
+  },
+  loadDirectMessageRequests: async () => {
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId || !token || token === 'local-token') return
+    try {
+      const response = await fetch(apiUrl('/users/@me/dm-requests'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      const result = await response.json()
+      if (response.ok && get().me?.id === accountId && getAuthToken() === token) set({ pendingDmRequests: result.requests || [] })
+    } catch {}
+  },
+  sendDirectMessageRequest: async (userId, content) => {
+    const token = getAuthToken()
+    if (!get().me?.id || !token || token === 'local-token') return { ok: false, message: 'Oturum açılmadığı için istek gönderilemedi.' }
+    try {
+      const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(userId)}/request`), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ content }) })
+      const result = await response.json()
+      if (!response.ok) return { ok: false, message: result.message || 'Mesaj isteği gönderilemedi.' }
+      set(state => ({ directMessages: { ...state.directMessages, [userId]: { ...(state.directMessages[userId] || {}), requestRequired: true, requestPending: true } } }))
+      return { ok: true, pending: true }
+    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj isteği gönderilemedi.' } }
+  },
+  decideDirectMessageRequest: async (requestId, action) => {
+    const token = getAuthToken()
+    if (!token || token === 'local-token') return { ok: false, message: 'Oturum açılmadığı için istek işlenemedi.' }
+    try {
+      const response = await fetch(apiUrl(`/users/@me/dm-requests/${encodeURIComponent(requestId)}/${action}`), { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+      const result = await response.json()
+      if (!response.ok) return { ok: false, message: result.message || 'Mesaj isteği işlenemedi.' }
+      set(state => ({ pendingDmRequests: state.pendingDmRequests.filter(item => item.id !== requestId) }))
+      return { ok: true, message: result.message }
+    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; istek işlenemedi.' } }
+  },
+  sendDirectMessage: async (friendId, content, mentionIds = [], attachments = [], replyTo = null) => {
     const text = String(content || '').trim()
-    if (!text) return { ok: false, message: 'Mesaj boş olamaz.' }
-    const token = localStorage.getItem('token')
+    if (!text && !attachments.length) return { ok: false, message: 'Mesaj boş olamaz.' }
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId) return { ok: false, message: 'Oturum açılmadığı için mesaj gönderilemedi.' }
+    if (friendId === accountId) return { ok: false, message: 'Kendi hesabına direkt mesaj gönderemezsin.' }
+    if (get().blocked.some(user => user.id === friendId) || get().directMessages[friendId]?.blocked) return { ok: false, message: 'Engeli kaldırmadan bu kullanıcıya mesaj gönderemezsin.' }
+    const localMessageId = `local-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`
     let message = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: localMessageId,
       author: get().me,
       content: text,
+      mentionIds,
+      attachments,
+      replyTo,
       timestamp: new Date().toISOString(),
     }
+    const appendMessage = item => set(state => ({ directMessages: {
+      ...state.directMessages,
+      [friendId]: { ...(state.directMessages[friendId] || {}), messages: mergeDirectMessages(state.directMessages[friendId]?.messages, [item]) },
+    } }))
+    const removeOptimisticMessage = () => set(state => ({ directMessages: {
+      ...state.directMessages,
+      [friendId]: { ...(state.directMessages[friendId] || {}), messages: (state.directMessages[friendId]?.messages || []).filter(item => item.id !== localMessageId) },
+    } }))
     if (token && token !== 'local-token') {
+      // Render the outgoing message immediately; persistence and network ACK
+      // can take longer because the server encrypts and writes the chat store.
+      appendMessage({ ...message, pending: true })
       try {
-        const response = await fetch(`http://localhost:3001/users/@me/dms/${encodeURIComponent(friendId)}`, {
+        const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ content: text }),
+          body: JSON.stringify({ content: text, mentionIds, attachments, replyTo }),
         })
         const result = await response.json()
-        if (!response.ok) return { ok: false, message: result.message || 'Mesaj gönderilemedi.' }
+        if (!response.ok) {
+          if (get().me?.id === accountId) removeOptimisticMessage()
+          return { ok: false, message: result.message || 'Mesaj gönderilemedi.' }
+        }
         message = result.message
-      } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj gönderilemedi.' } }
+      } catch {
+        if (get().me?.id === accountId) removeOptimisticMessage()
+        return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj gönderilemedi.' }
+      }
     }
-    set(state => ({ directMessages: {
-      ...state.directMessages,
-      [friendId]: { ...(state.directMessages[friendId] || {}), messages: [...(state.directMessages[friendId]?.messages || []), message] },
-    } }))
+    if (get().me?.id !== accountId || getAuthToken() !== token) return { ok: false, message: 'Hesap değiştiği için mesaj açık konuşmaya eklenmedi.' }
+    if (token && token !== 'local-token') {
+      set(state => ({ directMessages: {
+        ...state.directMessages,
+        [friendId]: { ...(state.directMessages[friendId] || {}), messages: mergeDirectMessages((state.directMessages[friendId]?.messages || []).filter(item => item.id !== localMessageId), [message]) },
+      } }))
+    } else appendMessage(message)
     return { ok: true }
   },
 
-  joinVoice: (channelId, channelName, serverId) => set({ inVoiceChannel: { channelId, channelName, serverId } }),
+  deleteDirectMessage: async (friendId, messageId) => {
+    const state = get()
+    const message = state.directMessages[friendId]?.messages?.find(item => item.id === messageId)
+    if (!message || message.author?.id !== state.me?.id) return { ok: false, message: 'Yalnızca kendi mesajını silebilirsin.' }
+    const token = getAuthToken()
+    if (token && token !== 'local-token') {
+      try {
+        const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}/messages/${encodeURIComponent(messageId)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) return { ok: false, message: result.message || 'Mesaj silinemedi.' }
+      } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj silinemedi.' } }
+    }
+    set(current => ({ directMessages: { ...current.directMessages, [friendId]: { ...current.directMessages[friendId], messages: (current.directMessages[friendId]?.messages || []).filter(item => item.id !== messageId) } } }))
+    return { ok: true }
+  },
+
+  editDirectMessage: async (friendId, messageId, content) => {
+    const text = String(content || '').trim()
+    if (!text) return { ok: false, message: 'Mesaj boş olamaz.' }
+    const lengthError = messageLengthError(text)
+    if (lengthError) return { ok: false, message: lengthError }
+    const state = get()
+    const message = state.directMessages[friendId]?.messages?.find(item => item.id === messageId)
+    if (!message || message.author?.id !== state.me?.id) return { ok: false, message: 'Yalnızca kendi mesajını düzenleyebilirsin.' }
+    const token = getAuthToken()
+    let updated = { ...message, content: text, edited: true }
+    if (token && token !== 'local-token') {
+      try {
+        const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}/messages/${encodeURIComponent(messageId)}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ content: text }) })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok || !result.message) return { ok: false, message: result.message || 'Mesaj düzenlenemedi.' }
+        updated = result.message
+      } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj düzenlenemedi.' } }
+    }
+    set(current => ({ directMessages: { ...current.directMessages, [friendId]: { ...current.directMessages[friendId], messages: (current.directMessages[friendId]?.messages || []).map(item => item.id === messageId ? updated : item) } } }))
+    return { ok: true }
+  },
+
+  joinVoice: (channelId, channelName, serverId) => {
+    const current = get()
+    const sameChannel = String(current.inVoiceChannel?.serverId || '') === String(serverId || '')
+      && String(current.inVoiceChannel?.channelId || '') === String(channelId || '')
+    if (sameChannel && ['joining', 'connecting', 'joined', 'reconnecting'].includes(current.voiceConnectionState)) return false
+    const voice = { channelId, channelName, serverId, startedAt: new Date().toISOString(), requestedAt: performance.now(), joinRequestId: crypto.randomUUID() }
+    if (!current.inVoiceChannel) playUiSound('voice-connect')
+    try {
+      const accountId = get().me?.id
+      if (accountId) {
+        const key = `duckie:voice-desired:${accountId}`
+        if (String(serverId) === 'dm') localStorage.removeItem(key)
+        else localStorage.setItem(key, JSON.stringify({ serverId: String(serverId), channelId: String(channelId) }))
+      }
+    } catch {}
+    set({ inVoiceChannel: voice, voiceParticipants: [], voiceConnectionState: 'joining', voiceMediaState: 'idle', voiceSessionId: null, voiceSessionRevision: 0, mediaError: '' })
+    return true
+  },
+  restoreDesiredVoice: () => {
+    const accountId = get().me?.id
+    if (!accountId || get().inVoiceChannel) return false
+    try {
+      const key = `duckie:voice-desired:${accountId}`
+      const desired = JSON.parse(localStorage.getItem(key) || 'null')
+      if (!desired?.serverId || !desired?.channelId) return false
+      const server = get().servers.find(item => String(item.id) === String(desired.serverId))
+      const channel = server?.channels?.find(item => String(item.id) === String(desired.channelId) && item.type === 'voice')
+      if (!server || !channel) {
+        localStorage.removeItem(key)
+        return false
+      }
+      const voice = { channelId: String(channel.id), channelName: channel.name, serverId: String(server.id), startedAt: new Date().toISOString(), requestedAt: performance.now(), joinRequestId: crypto.randomUUID() }
+      set({ inVoiceChannel: voice, voiceParticipants: [], voiceConnectionState: 'joining', voiceMediaState: 'idle', voiceSessionId: null, voiceSessionRevision: 0, mediaError: '' })
+      return true
+    } catch {
+      return false
+    }
+  },
   leaveVoice: () => {
+    const currentVoiceSessionId = get().voiceSessionId
+    const currentUserId = get().me?.id
+    try {
+      if (currentUserId) localStorage.removeItem(`duckie:voice-desired:${currentUserId}`)
+    } catch {}
+    if (currentUserId) get().removeVoicePresence(currentUserId, currentVoiceSessionId)
+    if (get().inVoiceChannel) playUiSound('voice-disconnect')
     get().cameraStream?.getTracks().forEach(track => track.stop())
     get().screenStream?.getTracks().forEach(track => track.stop())
-    set({ inVoiceChannel: null, cameraOn: false, streaming: false, cameraStream: null, screenStream: null, voiceParticipants: [], voiceViewOpen: false })
+    set({ inVoiceChannel: null, voiceConnectionState: 'idle', voiceMediaState: 'idle', voiceSessionId: null, voiceSessionRevision: 0, cameraOn: false, streaming: false, cameraStream: null, screenStream: null, voiceParticipants: [], voiceViewOpen: false, dmCall: null })
+    get().updateMe({ voice: null })
   },
 
   openModal: (name) => set({ modal: name }),
+  markMentionsRead: key => set(state => ({ mentionReads: { ...state.mentionReads, [key]: Date.now() } })),
   closeModal: () => set({ modal: null }),
 
   openServerSettings: (serverId) => set({ serverSettingsServerId: serverId }),
+  openServerContextMenu: (serverId, position = null) => set({ serverContextMenuId: serverId, serverContextMenuPosition: position }),
+  closeServerContextMenu: () => set({ serverContextMenuId: null, serverContextMenuPosition: null }),
   closeServerSettings: () => set({ serverSettingsServerId: null }),
 
   openProfileModal: (who) => set({ profileModal: who }),
@@ -210,11 +879,48 @@ const useStore = create((set, get) => ({
   openProfileEditor: () => set({ profileModal: null, profileEditorOpen: true }),
   closeProfileEditor: () => set({ profileEditorOpen: false }),
   setTheme: (themeId) => {
-    const theme = THEMES.find(item => item.id === themeId)
-    if (!theme) return
+    const accountId = get().me?.id
+    const theme = getThemeById(themeId, accountId)
+    if (!theme || theme.id !== themeId) return
     applyTheme(theme)
-    localStorage.setItem('cord-theme', theme.id)
+    saveTheme(theme.id, accountId)
     set({ themeId: theme.id })
+    get().updateMe({ uiTheme: theme.id, uiThemeColors: getCustomThemeValues(accountId) })
+  },
+  applyThemeFromServer: (themeId, customColors) => {
+    const accountId = get().me?.id
+    if (!accountId || typeof themeId !== 'string') return
+    applyCustomThemeValues(customColors, accountId)
+    const theme = getThemeById(themeId, accountId)
+    if (theme.id !== themeId) return
+    saveTheme(theme.id, accountId)
+    applyTheme(theme)
+    const me = { ...get().me, uiTheme: theme.id }
+    setAuthUser({ ...(getAuthUser() || {}), uiTheme: theme.id, uiThemeColors: customColors || getCustomThemeValues(accountId) })
+    set({ me: { ...me, uiThemeColors: customColors || me.uiThemeColors }, themeId: theme.id })
+  },
+  applyAccountUpdate: (profile) => {
+    if (!profile?.id || profile.id !== get().me?.id) return
+    if (profile.uiTheme) get().applyThemeFromServer(profile.uiTheme, profile.uiThemeColors)
+    const me = { ...get().me, ...profile }
+    setAuthUser({ ...(getAuthUser() || {}), ...profile })
+    set(state => ({ me, servers: mergeMeIntoServers(state.servers, me) }))
+  },
+  applyPresence: (presence) => {
+    if (!presence?.id) return
+    const mergeUser = user => user?.id === presence.id ? { ...user, ...presence } : user
+    set(state => ({
+      // Kendi durumun başkalarına "çevrimdışı" görünebilir (görünmez mod); yerel seçimi koru.
+      me: state.me?.id === presence.id ? { ...state.me, ...presence, status: state.me.status, statusUntil: state.me.statusUntil } : state.me,
+      friends: state.friends.map(mergeUser),
+      pendingIn: state.pendingIn.map(mergeUser),
+      pendingOut: state.pendingOut.map(mergeUser),
+      servers: state.servers.map(server => ({ ...server, members: (server.members || []).map(mergeUser) })),
+      directMessages: Object.fromEntries(Object.entries(state.directMessages).map(([id, conversation]) => [id, { ...conversation, user: mergeUser(conversation.user) }])),
+      voiceParticipants: state.voiceParticipants.map(participant => ({ ...participant, user: mergeUser(participant.user) })),
+      voicePresence: state.voicePresence.map(mergeUser),
+    }))
+    if (get().me?.id === presence.id) setAuthUser({ ...(getAuthUser() || {}), ...presence })
   },
   setPresence: (status, durationMs = null) => {
     if (presenceTimer) window.clearTimeout(presenceTimer)
@@ -233,8 +939,54 @@ const useStore = create((set, get) => ({
       users[me.id] = me
       localStorage.setItem('cord-users', JSON.stringify(users))
     } catch {}
-    const accountData = getAccountData(me.id)
-    set({ ...accountData, servers: mergeMeIntoServers(accountData.servers || [], me), me })
+    const accountData = getAccountData(me.id, me.socialResetAt)
+    const directMessages = Object.fromEntries(Object.entries(accountData.directMessages || {}).filter(([userId]) => userId !== me.id))
+    const theme = me.uiTheme ? getThemeById(me.uiTheme, me.id) : getSavedTheme(me.id)
+    if (me.uiTheme) saveTheme(theme.id, me.id)
+    if (me.uiThemeColors) applyCustomThemeValues(me.uiThemeColors, me.id)
+    const resolvedTheme = me.uiTheme ? getThemeById(me.uiTheme, me.id) : theme
+    activateWallpaper(me.id, resolvedTheme)
+    set({ ...accountData, mentionReads: accountData.mentionReads || {}, directMessages, contactSettings: { hiddenDmUserIds: [], personalizations: {} }, servers: mergeMeIntoServers(accountData.servers || [], me), me, themeId: resolvedTheme.id })
+    void get().loadContactSettings()
+  },
+
+  loadContactSettings: async () => {
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId || !token || token === 'local-token') return
+    try {
+      const response = await fetch(apiUrl('/users/@me/contact-settings'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      if (!response.ok) return
+      const settings = await response.json()
+      if (get().me?.id !== accountId || getAuthToken() !== token) return
+      set({ contactSettings: {
+        hiddenDmUserIds: Array.isArray(settings.hiddenDmUserIds) ? settings.hiddenDmUserIds.map(String) : [],
+        personalizations: settings.personalizations && typeof settings.personalizations === 'object' ? settings.personalizations : {},
+      } })
+    } catch {}
+  },
+
+  updateContactSettings: async (userId, updates) => {
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId || !userId || !token || token === 'local-token') return { ok: false, message: 'Bu ayar için çevrimiçi oturum gerekiyor.' }
+    try {
+      const response = await fetch(apiUrl(`/users/@me/contact-settings/${encodeURIComponent(userId)}`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(updates),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) return { ok: false, message: result.message || 'Kişi ayarı kaydedilemedi.' }
+      if (get().me?.id !== accountId || getAuthToken() !== token) return { ok: false, message: 'Hesap değişti; ayar uygulanmadı.' }
+      set(state => ({ contactSettings: {
+        hiddenDmUserIds: Array.isArray(result.hiddenDmUserIds) ? result.hiddenDmUserIds.map(String) : state.contactSettings.hiddenDmUserIds,
+        personalizations: result.personalization
+          ? { ...state.contactSettings.personalizations, [userId]: result.personalization }
+          : state.contactSettings.personalizations,
+      } }))
+      return { ok: true }
+    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; ayar kaydedilemedi.' } }
   },
 
   // Profil güncelle (localStorage + store)
@@ -251,20 +1003,16 @@ const useStore = create((set, get) => ({
       }
     })
     try {
-      const stored = JSON.parse(localStorage.getItem('user') || '{}')
-      const user = { ...stored, ...updates }
-      localStorage.setItem('user', JSON.stringify(user))
-      const users = JSON.parse(localStorage.getItem('cord-users') || '{}')
-      users[user.id] = user
-      localStorage.setItem('cord-users', JSON.stringify(users))
-      const token = localStorage.getItem('token')
+      const user = { ...(getAuthUser() || {}), ...updates }
+      setAuthUser(user)
+      const token = getAuthToken()
       const serverUpdates = Object.fromEntries(Object.entries(updates).filter(([key]) => [
-        'displayName', 'bio', 'pronouns', 'bannerColor', 'customStatus', 'status', 'statusUntil', 'avatar', 'avatarColor', 'avatarMediaKey', 'avatarMediaType', 'banner', 'bannerMediaKey', 'bannerMediaType', 'phoneNumber', 'mfaEnabled',
+        'displayName', 'bio', 'pronouns', 'bannerColor', 'customStatus', 'profileTheme', 'uiTheme', 'uiThemeColors', 'nameStyle', 'nameEffect', 'nameColor', 'profileEffect', 'avatarDecoration', 'nameplate', 'status', 'statusUntil', 'activity', 'activitySharingEnabled', 'shareActivityWhenOnline', 'voice', 'avatar', 'avatarColor', 'avatarMediaKey', 'avatarMediaType', 'banner', 'bannerMediaKey', 'bannerMediaType', 'mfaEnabled',
       ].includes(key)))
       if (typeof serverUpdates.avatar === 'string' && serverUpdates.avatar.startsWith('blob:')) delete serverUpdates.avatar
       if (typeof serverUpdates.banner === 'string' && serverUpdates.banner.startsWith('blob:')) delete serverUpdates.banner
       if (token && token !== 'local-token' && Object.keys(serverUpdates).length) {
-        fetch('http://localhost:3001/users/@me', {
+        fetch(apiUrl('/users/@me'), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(serverUpdates),
@@ -274,49 +1022,139 @@ const useStore = create((set, get) => ({
   },
 
   loadRelationships: async () => {
-    const token = localStorage.getItem('token')
-    if (!token || token === 'local-token') return
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!accountId || !token || token === 'local-token') return
+    const requestKey = `${accountId}:${token}`
+    const pendingRequest = relationshipLoads.get(requestKey)
+    if (pendingRequest) return pendingRequest
+
+    const version = ++relationshipLoadVersion
+    const request = (async () => {
+      try {
+        const response = await fetch(apiUrl('/users/@me/relationships'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+        if (!response.ok) return
+        const relationships = await response.json()
+        if (version !== relationshipLoadVersion || get().me?.id !== accountId || getAuthToken() !== token) return
+        const friends = relationships.friends || []
+        const friendsById = new Map(friends.map(friend => [friend.id, friend]))
+        set(state => ({
+          friends,
+          pendingIn: relationships.pendingIn || [],
+          pendingOut: relationships.pendingOut || [],
+          blocked: relationships.blocked || [],
+          directMessages: Object.fromEntries(Object.entries(state.directMessages).map(([id, conversation]) => [id, {
+            ...conversation,
+            user: friendsById.get(id) || conversation.user,
+          }])),
+        }))
+      } catch {}
+    })()
+    relationshipLoads.set(requestKey, request)
     try {
-      const response = await fetch('http://localhost:3001/users/@me/relationships', { headers: { Authorization: `Bearer ${token}` } })
+      await request
+    } finally {
+      if (relationshipLoads.get(requestKey) === request) relationshipLoads.delete(requestKey)
+    }
+  },
+
+  syncSocialReset: async () => {
+    const token = getAuthToken()
+    const accountId = get().me?.id
+    if (!token || token === 'local-token' || !accountId) return
+    try {
+      const response = await fetch(apiUrl('/users/@me'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       if (!response.ok) return
-      const relationships = await response.json()
-      set({ friends: relationships.friends || [], pendingIn: relationships.pendingIn || [], pendingOut: relationships.pendingOut || [] })
+      const remoteUser = await response.json()
+      if (get().me?.id !== accountId || getAuthToken() !== token) return
+      const current = get().me
+      const me = { ...current, ...remoteUser }
+      const socialDataWasReset = Boolean(remoteUser.socialResetAt) && Number(current?.socialResetAt) !== Number(remoteUser.socialResetAt)
+      setAuthUser(me)
+      if (remoteUser.uiTheme) get().applyThemeFromServer(remoteUser.uiTheme, remoteUser.uiThemeColors)
+      else if (!isDesktopRuntime() && get().themeId) {
+        me.uiTheme = get().themeId
+        me.uiThemeColors = getCustomThemeValues(accountId)
+        get().updateMe({ uiTheme: me.uiTheme, uiThemeColors: me.uiThemeColors })
+      }
+      if (!socialDataWasReset) {
+        set(state => ({ me, servers: mergeMeIntoServers(state.servers, me) }))
+        return
+      }
+      const theme = me.uiTheme ? getThemeById(me.uiTheme, me.id) : getSavedTheme(me.id)
+      activateWallpaper(me.id, theme)
+      set({ me, servers: [], messages: {}, friends: [], pendingIn: [], pendingOut: [], blocked: [], directMessages: {}, mentionReads: {}, contactSettings: { hiddenDmUserIds: [], personalizations: {} }, themeId: theme.id })
     } catch {}
   },
 
   loadJoinedServers: async () => {
-    const token = localStorage.getItem('token')
-    if (!token || token === 'local-token') return
+    const token = getAuthToken()
+    if (!token || token === 'local-token') return false
     try {
       const me = get().me
-      const mediaMetadata = Object.fromEntries(Object.entries({
-        avatarMediaKey: me?.avatarMediaKey,
-        avatarMediaType: me?.avatarMediaType,
-        bannerMediaKey: me?.bannerMediaKey,
-        bannerMediaType: me?.bannerMediaType,
-      }).filter(([, value]) => value !== undefined && value !== null))
-      if (Object.keys(mediaMetadata).length) {
-        await fetch('http://localhost:3001/users/@me', {
+      // Fetch and render the server list before migrating old local-only profile
+      // media. Uploading a large avatar/banner must not block app startup.
+      const response = await fetch(apiUrl('/users/@me/servers'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      if (!response.ok) return false
+      const result = await response.json()
+      set(state => {
+        const servers = mergeRemoteServerSnapshots(state.servers, result.servers || [], state.me)
+        return servers === state.servers ? state : { servers }
+      })
+
+      if (me?.id) void (async () => {
+        const mediaUpdates = {}
+        await Promise.all([
+          ['avatar', 'avatarMediaKey', 'avatar', 'avatarMediaType'],
+          ['banner', 'bannerMediaKey', 'banner', 'bannerMediaType'],
+        ].map(async ([kind, keyField, valueField, typeField]) => {
+          const key = me[keyField]
+          if (!key?.startsWith('cord-profile-media:')) return
+          try {
+            const blob = await loadProfileMedia(key)
+            if (!blob) return
+            const shared = await uploadSharedProfileMedia(blob, kind)
+            if (shared) Object.assign(mediaUpdates, { [valueField]: shared.url, [keyField]: null, [typeField]: shared.mediaType })
+          } catch {}
+        }))
+        if (!Object.keys(mediaUpdates).length || get().me?.id !== me.id || getAuthToken() !== token) return
+        const mediaResponse = await fetch(apiUrl('/users/@me'), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify(mediaMetadata),
+          body: JSON.stringify(mediaUpdates),
         })
-      }
-      const response = await fetch('http://localhost:3001/users/@me/servers', { headers: { Authorization: `Bearer ${token}` } })
-      if (!response.ok) return
-      const result = await response.json()
-      for (const server of result.servers || []) get().joinServer(server)
-    } catch {}
+        if (!mediaResponse.ok || get().me?.id !== me.id || getAuthToken() !== token) return
+        const updatedMe = { ...get().me, ...mediaUpdates }
+        setAuthUser({ ...(getAuthUser() || {}), ...mediaUpdates })
+        set(state => ({ me: updatedMe, servers: state.servers.map(server => ({ ...server, members: (server.members || []).map(member => member.id === updatedMe.id ? { ...member, ...mediaUpdates } : member) })) }))
+      })().catch(() => {})
+      return true
+    } catch { return false }
   },
 
   refreshJoinedServers: async () => {
-    const token = localStorage.getItem('token')
+    const token = getAuthToken()
     if (!token || token === 'local-token') return
     try {
-      const response = await fetch('http://localhost:3001/users/@me/servers', { headers: { Authorization: `Bearer ${token}` } })
+      const response = await fetch(apiUrl('/users/@me/servers'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       if (!response.ok) return
       const result = await response.json()
-      for (const server of result.servers || []) get().joinServer(server)
+      set(state => {
+        const servers = mergeRemoteServerSnapshots(state.servers, result.servers || [], state.me)
+        return servers === state.servers ? state : { servers }
+      })
+      // Eski sürümde yalnızca bu tarayıcıda oluşturulan sunucuları bir kez backend'e aktar.
+      const me = get().me
+      const localOnly = get().servers.filter(server => !server.isRemoteSynced && String(server.ownerId) === String(me?.id) && !server.isOfficial)
+      for (const server of localOnly) {
+        if (localServerMigrations.has(String(server.id))) continue
+        localServerMigrations.add(String(server.id))
+        const migrated = await createGuildInvite(server, server.customInviteCode || '')
+        if (migrated.ok) {
+          const fetched = await serverApi(`/api/servers/${encodeURIComponent(server.id)}`)
+          if (fetched.ok) get().joinServer(fetched.data.server)
+        }
+      }
     } catch {}
   },
 
@@ -330,113 +1168,222 @@ const useStore = create((set, get) => ({
       return { ok: false, msg: 'Bu kullanıcıya zaten istek gönderdin.' }
     if (blocked.some(f => f.username.toLowerCase() === tag))
       return { ok: false, msg: 'Bu kullanıcıyı engelledin.' }
-    const token = localStorage.getItem('token')
+    if (friendRequestInFlight.has(tag)) return { ok: false, msg: 'İstek gönderiliyor, lütfen bekle.' }
+    friendRequestInFlight.add(tag)
+    const token = getAuthToken()
     try {
-      const response = await fetch('http://localhost:3001/users/@me/friend-requests', {
+      const response = await fetch(apiUrl('/users/@me/friend-requests'), {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
         body: JSON.stringify({ username: tag }),
       })
       const result = await response.json()
-      if (!response.ok) return { ok: false, msg: result.message || 'Arkadaşlık isteği gönderilemedi.' }
+      if (!response.ok) {
+        if (response.status === 409) await get().loadRelationships()
+        return { ok: false, msg: result.message || 'Arkadaşlık isteği gönderilemedi.' }
+      }
       if (result.status === 'accepted') {
         set(state => ({ friends: [...state.friends.filter(item => item.id !== result.user.id), result.user], pendingIn: state.pendingIn.filter(item => item.id !== result.user.id), pendingOut: state.pendingOut.filter(item => item.id !== result.user.id) }))
       } else set(state => ({ pendingOut: [...state.pendingOut.filter(item => item.id !== result.user.id), result.user] }))
       return { ok: true, msg: result.message }
     } catch { return { ok: false, msg: 'Sunucuya ulaşılamadı; arkadaşlık isteği gönderilemedi.' } }
+    finally { friendRequestInFlight.delete(tag) }
+  },
+
+  cancelFriendRequest: async (id) => {
+    const token = getAuthToken()
+    try {
+      const response = await fetch(apiUrl(`/users/@me/friend-requests/${encodeURIComponent(id)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token || ''}` } })
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}))
+        if (response.status === 404) {
+          await get().loadRelationships()
+          if (!get().pendingOut.some(friend => friend.id === id)) return { ok: true }
+          return { ok: false, message: 'Sunucu bu iptal isteğini tanımadı. Sunucu sürecini yeniden başlatıp tekrar dene.' }
+        }
+        return { ok: false, message: result.message || `İstek iptal edilemedi (HTTP ${response.status}).` }
+      }
+      set(state => ({ pendingOut: state.pendingOut.filter(friend => friend.id !== id) }))
+      await get().loadRelationships()
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, message: `Sunucuya ulaşılamadı; istek iptal edilemedi. ${error?.message || ''}`.trim() }
+    }
   },
 
   acceptFriend: async (id) => {
     const req = get().pendingIn.find(f => f.id === id)
-    if (!req) return
-    const token = localStorage.getItem('token')
+    if (!req) return { ok: false, message: 'Arkadaşlık isteği bulunamadı.' }
+    const token = getAuthToken()
     try {
-      const response = await fetch(`http://localhost:3001/users/@me/friend-requests/${encodeURIComponent(id)}/accept`, { method: 'POST', headers: { Authorization: `Bearer ${token || ''}` } })
-      if (!response.ok) return
-    } catch { return }
-    set(s => ({ friends: [...s.friends, req], pendingIn: s.pendingIn.filter(f => f.id !== id) }))
+      const response = await fetch(apiUrl(`/users/@me/friend-requests/${encodeURIComponent(id)}/accept`), { method: 'POST', headers: { Authorization: `Bearer ${token || ''}` } })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) return { ok: false, message: result.message || 'Arkadaşlık isteği kabul edilemedi.' }
+      const acceptedUser = result.user ? { ...req, ...result.user } : req
+      set(state => ({
+        friends: [...state.friends.filter(friend => friend.id !== id), acceptedUser],
+        pendingIn: state.pendingIn.filter(friend => friend.id !== id),
+        directMessages: state.directMessages[id] ? { ...state.directMessages, [id]: { ...state.directMessages[id], user: acceptedUser } } : state.directMessages,
+      }))
+      await get().loadRelationships()
+      return { ok: true, user: acceptedUser }
+    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; istek kabul edilemedi.' } }
   },
 
   declineFriend: async (id) => {
     const request = get().pendingIn.find(friend => friend.id === id)
     if (!request) return
-    const token = localStorage.getItem('token')
+    const token = getAuthToken()
     try {
-      const response = await fetch(`http://localhost:3001/users/@me/friend-requests/${encodeURIComponent(id)}/decline`, { method: 'POST', headers: { Authorization: `Bearer ${token || ''}` } })
+      const response = await fetch(apiUrl(`/users/@me/friend-requests/${encodeURIComponent(id)}/decline`), { method: 'POST', headers: { Authorization: `Bearer ${token || ''}` } })
       if (!response.ok) return
       set(state => ({ pendingIn: state.pendingIn.filter(friend => friend.id !== id) }))
     } catch {}
   },
 
   removeFriend: async (id) => {
-    const token = localStorage.getItem('token')
+    const token = getAuthToken()
     try {
-      const response = await fetch(`http://localhost:3001/users/@me/friends/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token || ''}` } })
-      if (!response.ok) return
+      const response = await fetch(apiUrl(`/users/@me/friends/${encodeURIComponent(id)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token || ''}` } })
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}))
+        return { ok: false, message: result.message || 'Arkadaş kaldırılamadı.' }
+      }
       set(state => ({ friends: state.friends.filter(friend => friend.id !== id), pendingIn: state.pendingIn.filter(friend => friend.id !== id), pendingOut: state.pendingOut.filter(friend => friend.id !== id) }))
-    } catch {}
+      return { ok: true }
+    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; arkadaş kaldırılamadı.' } }
   },
 
-  blockUser: (id) => {
+  blockUser: async (id) => {
     const all = [...get().friends, ...get().pendingIn, ...get().pendingOut]
     const user = all.find(f => f.id === id) || get().servers.flatMap(server => server.members || []).find(member => member.id === id)
+    const token = getAuthToken()
+    try {
+      const response = await fetch(apiUrl(`/users/@me/blocked/${encodeURIComponent(id)}`), { method: 'POST', headers: { Authorization: `Bearer ${token || ''}` } })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) return { ok: false, message: result.message || 'Kullanıcı engellenemedi.' }
+    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; kullanıcı engellenemedi.' } }
     set(s => ({
       friends: s.friends.filter(f => f.id !== id),
       pendingIn: s.pendingIn.filter(f => f.id !== id),
       pendingOut: s.pendingOut.filter(f => f.id !== id),
       blocked: user ? [...s.blocked.filter(item => item.id !== id), user] : s.blocked,
+      directMessages: s.directMessages[id] ? { ...s.directMessages, [id]: { ...s.directMessages[id], blocked: true, messages: (s.directMessages[id].messages || []).map(message => message.author?.id === id ? { ...message, content: 'Engellediğin kullanıcıdan gelen mesaj gizlendi.', attachments: [], censored: true } : message) } } : s.directMessages,
     }))
+    return { ok: true }
   },
 
-  unblockUser: (id) => set(s => ({ blocked: s.blocked.filter(f => f.id !== id) })),
+  unblockUser: async id => {
+    const token = getAuthToken()
+    try {
+      const response = await fetch(apiUrl(`/users/@me/blocked/${encodeURIComponent(id)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token || ''}` } })
+      if (!response.ok) return { ok: false, message: 'Engel kaldırılamadı.' }
+    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; engel kaldırılamadı.' } }
+    set(s => ({ blocked: s.blocked.filter(f => f.id !== id), directMessages: s.directMessages[id] ? { ...s.directMessages, [id]: { ...s.directMessages[id], blocked: false } } : s.directMessages }))
+    await get().loadRelationships()
+    return { ok: true }
+  },
 
-  sendMessage: (channelId, text, attachments = [], replyTo = null) => {
+  sendMessage: async (channelId, text, attachments = [], replyTo = null, mentionIds = []) => {
     if (!text.trim() && attachments.length === 0) return
     const state = get()
     const { me } = state
-    const channel = state.servers.flatMap(server => server.channels.map(item => ({ ...item, server }))).find(item => item.id === channelId)
+    const channel = state.servers.flatMap(server => server.channels.map(item => ({ ...item, server }))).find(item => String(item.id) === String(channelId))
     if (channel) {
       const member = (channel.server.members || []).find(item => item.id === me?.id)
       if (member?.timeoutUntil && new Date(member.timeoutUntil).getTime() > Date.now()) return
     }
+    const clientMessageId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
     const msg = {
-      id: Date.now().toString(),
+      id: `local:${clientMessageId}`,
+      clientMessageId,
+      pending: true,
       author: me,
       content: text.trim(),
+      mentionIds,
       attachments,
       replyTo,
       reactions: [],
       pinned: false,
       timestamp: new Date(),
     }
+    const token = getAuthToken()
+    if (token && token !== 'local-token' && channel?.server && (channel.server.isRemoteSynced || channel.server.customInviteCode || channel.server.invites?.length)) {
+      set(s => ({ messages: { ...s.messages, [channelId]: [...(s.messages[channelId] || []), msg] } }))
+      try {
+        const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(channel.server.id)}/channels/${encodeURIComponent(channelId)}/messages`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ content: msg.content, mentionIds, clientMessageId, ...(replyTo?.id ? { replyTo: { messageId: replyTo.id } } : {}), attachments: attachments.map(({ id, name, size, type }) => ({ id, name, size, type })) }),
+        })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok || !result.message) {
+          set(s => ({ messages: { ...s.messages, [channelId]: (s.messages[channelId] || []).filter(item => item.clientMessageId !== clientMessageId) } }))
+          return { ok: false, message: result.message || 'Mesaj gönderilemedi.' }
+        }
+        set(s => ({ messages: { ...s.messages, [channelId]: (s.messages[channelId] || []).map(item => item.clientMessageId === clientMessageId ? { ...result.message, pending: false } : item) } }))
+      } catch {
+        set(s => ({ messages: { ...s.messages, [channelId]: (s.messages[channelId] || []).filter(item => item.clientMessageId !== clientMessageId) } }))
+        return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj gönderilemedi.' }
+      }
+      return { ok: true }
+    }
     set(s => ({ messages: { ...s.messages, [channelId]: [...(s.messages[channelId] || []), msg] } }))
+    return { ok: true }
   },
 
-  editMessage: (channelId, messageId, content) => set(state => ({
-    messages: {
-      ...state.messages,
-      [channelId]: (state.messages[channelId] || []).map(message => message.id === messageId
-        ? { ...message, content, edited: true }
-        : message),
-    },
-  })),
+  editMessage: async (channelId, messageId, content) => {
+    const previous = (get().messages[channelId] || []).find(message => message.id === messageId)
+    set(state => ({ messages: { ...state.messages, [channelId]: (state.messages[channelId] || []).map(message => message.id === messageId ? { ...message, content, edited: true } : message) } }))
+    const remote = remoteChannelRoute(get(), channelId)
+    if (!remote) return { ok: true }
+    const result = await remoteMessageCall(`${remote}/messages/${encodeURIComponent(messageId)}`, 'PATCH', { content })
+    if (!result.ok && previous) set(state => ({ messages: { ...state.messages, [channelId]: (state.messages[channelId] || []).map(message => message.id === messageId ? previous : message) } }))
+    return result
+  },
 
-  deleteMessage: (channelId, messageId) => set(state => ({
-    messages: {
-      ...state.messages,
-      [channelId]: (state.messages[channelId] || []).filter(message => message.id !== messageId),
-    },
-  })),
+  deleteMessage: async (channelId, messageId) => {
+    const state = get()
+    const message = (state.messages[channelId] || []).find(item => item.id === messageId)
+    if (!message) return { ok: false, message: 'Mesaj bulunamadı.' }
+    const channelEntry = state.servers.flatMap(server => (server.channels || []).map(channel => ({ server, channel }))).find(entry => String(entry.channel.id) === String(channelId))
+    const token = getAuthToken()
+    if (token && token !== 'local-token' && channelEntry?.server && (channelEntry.server.isRemoteSynced || channelEntry.server.customInviteCode || channelEntry.server.invites?.length)) {
+      try {
+        const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(channelEntry.server.id)}/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(messageId)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) return { ok: false, message: result.message || 'Mesaj silinemedi.' }
+      } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj silinemedi.' } }
+    }
+    set(current => ({ messages: { ...current.messages, [channelId]: (current.messages[channelId] || []).filter(item => item.id !== messageId) } }))
+    return { ok: true }
+  },
 
-  toggleMessagePin: (channelId, messageId) => set(state => ({
-    messages: {
-      ...state.messages,
-      [channelId]: (state.messages[channelId] || []).map(message => message.id === messageId
-        ? { ...message, pinned: !message.pinned }
-        : message),
-    },
-  })),
+  toggleMessagePin: async (channelId, messageId) => {
+    const message = (get().messages[channelId] || []).find(item => item.id === messageId)
+    if (!message) return { ok: false }
+    const pinned = !message.pinned
+    const remote = remoteChannelRoute(get(), channelId)
+    if (remote) {
+      const result = await remoteMessageCall(`${remote}/pins/${encodeURIComponent(messageId)}`, pinned ? 'PUT' : 'DELETE')
+      if (!result.ok) return result
+    }
+    set(state => ({ messages: { ...state.messages, [channelId]: (state.messages[channelId] || []).map(item => item.id === messageId ? { ...item, pinned } : item) } }))
+    return { ok: true }
+  },
 
-  toggleMessageReaction: (channelId, messageId, emoji, userId) => set(state => ({
+  toggleMessageReaction: (channelId, messageId, emoji, userId) => {
+    const message = (get().messages[channelId] || []).find(item => item.id === messageId)
+    const remote = remoteChannelRoute(get(), channelId)
+    if (remote && message && !message.ephemeral) {
+      const reacted = (message.reactions || []).some(reaction => reaction.emoji === emoji && reaction.userIds.includes(userId))
+      void remoteMessageCall(`${remote}/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}/@me`, reacted ? 'DELETE' : 'PUT').then(result => {
+        if (!result.ok) get().toggleLocalReaction(channelId, messageId, emoji, userId)
+      })
+    }
+    get().toggleLocalReaction(channelId, messageId, emoji, userId)
+  },
+
+  toggleLocalReaction: (channelId, messageId, emoji, userId) => set(state => ({
     messages: {
       ...state.messages,
       [channelId]: (state.messages[channelId] || []).map(message => {
@@ -470,154 +1417,192 @@ const useStore = create((set, get) => ({
     },
   })),
 
-  addServer: (name) => {
-    if (!name.trim()) return
-    const { me } = get()
-    const serverId = Date.now().toString()
-    const newServer = {
-      id: serverId,
-      ownerId: me?.id,
-      createdAt: Date.now(),
-      name: name.trim(),
-      letter: name.trim()[0].toUpperCase(),
-      color: '#5865f2',
-      description: '',
-      banner: '',
-      icon: '',
-      features: ['', '', '', '', ''],
-      tag: { text: '', icon: 'sword', color: '#9b7cff', enabled: false },
-      communityEnabled: false,
-      access: 'invite',
-      settings: { welcomeMessage: true, responseEncouragement: true, boostMessage: true, setupTips: true, activityNotifications: true, defaultNotifications: 'all', showMemberList: false, rulesEnabled: false, rules: [], autoMod: false },
-      roles: [
-        { id: `${serverId}-everyone`, name: '@everyone', color: '#9da3ae', style: 'solid', icon: '', permissions: ['viewChannels', 'sendMessages'] },
-      ],
-      memberTags: {},
-      invites: [],
-      emojis: [],
-      stickers: [],
-      voiceSounds: [],
-      integrations: [],
-      auditLog: [],
-      channels: [
-        { id: `${serverId}-genel`, name: 'genel', type: 'text' },
-        { id: `${serverId}-ses`, name: 'Genel', type: 'voice' },
-      ],
-      members: me ? [{ ...me, roleIds: [`${serverId}-everyone`] }] : [],
-    }
-    set(s => ({ servers: [...s.servers, newServer] }))
-    return newServer
+  addServer: async (name, options = {}) => {
+    if (!String(name || '').trim()) return null
+    const result = await serverApi('/api/servers', 'POST', { name: String(name).trim(), ...(options.icon ? { icon: options.icon } : {}) })
+    if (!result.ok) return { error: result.message }
+    return get().joinServer(result.data.server)
   },
 
-  updateServer: (serverId, updates, action = 'Sunucu ayarları güncellendi') => set(state => ({
-    servers: state.servers.map(server => server.id === serverId ? {
-      ...server,
-      ...updates,
-      auditLog: [{ id: `${Date.now()}-${Math.random()}`, action, actor: state.me?.displayName || state.me?.username || 'Kullanıcı', timestamp: Date.now() }, ...(server.auditLog || [])].slice(0, 100),
-    } : server),
-  })),
+  updateServer: async (serverId, updates, action = 'Sunucu ayarları güncellendi') => {
+    const currentServer = get().servers.find(server => String(server.id) === String(serverId))
+    if (!currentServer) return { ok: false, message: 'Sunucu bulunamadı.' }
+    // Resmi Duckie topluluğunun kanal ve izinleri sunucu tarafından yönetilir.
+    if (currentServer.isOfficial && ['channels', 'categories', 'roles'].some(field => Object.hasOwn(updates || {}, field))) return { ok: false, message: 'Resmi sunucunun yapısı değiştirilemez.' }
+    const normalizedUpdates = updates.roles
+      ? { ...updates, roles: updates.roles.map((role, position) => ({ ...role, position })) }
+      : updates
+    // Kişisel alanlar (notlar, yok sayılanlar) yalnızca bu cihazda tutulur.
+    const personalFields = ['memberNotes', 'ignoredMemberIds', 'mutedChannelIds', 'collapsedCategories']
+    const sharedUpdates = Object.fromEntries(Object.entries(normalizedUpdates).filter(([key]) => !personalFields.includes(key)))
+    set(state => ({
+      servers: state.servers.map(server => server.id === serverId ? { ...server, ...normalizedUpdates } : server),
+    }))
+    if (!Object.keys(sharedUpdates).length) return { ok: true }
+    const result = await serverApi(`/api/servers/${encodeURIComponent(serverId)}`, 'PATCH', { updates: sharedUpdates, action })
+    if (!result.ok) {
+      get().refreshJoinedServers()
+      return { ok: false, message: result.message }
+    }
+    get().joinServer(result.data.server)
+    return { ok: true }
+  },
 
   removeServer: (serverId) => set(state => ({ servers: state.servers.filter(server => server.id !== serverId) })),
 
-  claimServerTag: (serverId, claimed) => {
+  deleteServer: async serverId => {
+    const server = get().servers.find(item => item.id === serverId)
+    if (!server) return { ok: false, message: 'Sunucu bulunamadı.' }
+    const token = getAuthToken()
+    if (token && token !== 'local-token' && (server.isRemoteSynced || server.customInviteCode || server.invites?.length)) {
+      try {
+        const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(serverId)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          const codes = [...new Set([server.customInviteCode, ...(server.invites || []).map(invite => invite.code)].filter(Boolean))]
+          // Compatibility with an already-running server process that predates DELETE /api/servers/:id.
+          if (response.status === 404 && server.ownerId === get().me?.id && codes.length) {
+            for (const code of codes) {
+              const inviteResponse = await fetch(apiUrl(`/api/invites/${encodeURIComponent(code)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+              const inviteResult = await inviteResponse.json().catch(() => ({}))
+              if (!inviteResponse.ok) return { ok: false, message: inviteResult.message || `Sunucu daveti silinemedi (${inviteResponse.status}).` }
+            }
+          } else {
+            const detail = result.message || (response.status === 404 ? 'Sunucu API kaydı bulunamadı; backend sürecini yeniden başlat.' : `Sunucu silinemedi (${response.status}).`)
+            return { ok: false, message: detail }
+          }
+        }
+      } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; sunucu silinemedi.' } }
+    }
+    set(state => ({ servers: state.servers.filter(item => item.id !== serverId), serverContextMenuId: null, serverContextMenuPosition: null }))
+    return { ok: true }
+  },
+
+  leaveServer: async serverId => {
+    const server = get().servers.find(item => item.id === serverId)
+    const me = get().me
+    if (!server || !me || server.ownerId === me.id) return { ok: false, message: 'Sunucu sahibi sunucudan ayrılamaz.' }
+    const result = await updateRemoteServerMember(serverId, me.id, 'leave')
+    if (!result.ok) return result
+    set(state => ({ servers: state.servers.filter(item => item.id !== serverId) }))
+    return { ok: true }
+  },
+
+  claimServerTag: async (serverId, claimed) => {
     const me = get().me
     if (!me) return
+    const result = await updateRemoteServerMember(serverId, me.id, 'tag', { claimed })
+    if (!result.ok) return result
     set(state => ({ servers: state.servers.map(server => server.id === serverId ? {
       ...server,
       memberTags: { ...(server.memberTags || {}), [me.id]: claimed },
       members: (server.members || []).map(member => member.id === me.id ? { ...member, serverTagClaimed: claimed } : member),
     } : server) }))
+    return { ok: true }
   },
 
-  setMemberRole: (serverId, userId, roleId, enabled) => set(state => ({
-    servers: state.servers.map(server => server.id === serverId ? {
-      ...server,
-      members: (server.members || []).map(member => member.id !== userId ? member : {
-        ...member,
-        roleIds: enabled ? [...new Set([...(member.roleIds || []), roleId])] : (member.roleIds || []).filter(id => id !== roleId),
+  setMemberRole: async (serverId, userId, roleId, enabled) => {
+    const result = await updateRemoteServerMember(serverId, userId, 'role', { roleId, enabled })
+    if (!result.ok) return result
+    set(state => ({
+      servers: state.servers.map(server => server.id === serverId ? {
+        ...server,
+        members: (server.members || []).map(member => member.id !== userId ? member : {
+          ...member,
+          roleIds: enabled ? [...new Set([...(member.roleIds || []), roleId])] : (member.roleIds || []).filter(id => id !== roleId),
+        }),
+      } : server),
+    }))
+    return result
+  },
+
+  timeoutServerMember: async (serverId, userId, durationMs) => {
+    const result = await updateRemoteServerMember(serverId, userId, 'timeout', { durationMs })
+    if (!result.ok) return result
+    set(state => ({
+      servers: state.servers.map(server => server.id !== serverId ? server : {
+        ...server,
+        members: (server.members || []).map(member => member.id === userId ? { ...member, timeoutUntil: durationMs ? Date.now() + durationMs : null } : member),
       }),
-    } : server),
-  })),
+    }))
+    return result
+  },
 
-  timeoutServerMember: (serverId, userId, durationMs) => set(state => ({
-    servers: state.servers.map(server => server.id !== serverId ? server : {
-      ...server,
-      members: (server.members || []).map(member => member.id === userId ? { ...member, timeoutUntil: Date.now() + durationMs } : member),
-    }),
-  })),
-
-  kickServerMember: (serverId, userId) => set(state => ({
-    servers: state.servers.map(server => server.id !== serverId ? server : {
+  kickServerMember: async (serverId, userId) => {
+    const result = await updateRemoteServerMember(serverId, userId, 'kick')
+    if (!result.ok) return result
+    set(state => ({ servers: state.servers.map(server => server.id !== serverId ? server : {
       ...server,
       members: (server.members || []).filter(member => member.id !== userId),
-    }),
-  })),
+    }) }))
+    return result
+  },
 
-  banServerMember: (serverId, userId) => set(state => ({
-    servers: state.servers.map(server => server.id !== serverId ? server : {
+  banServerMember: async (serverId, userId) => {
+    const result = await updateRemoteServerMember(serverId, userId, 'ban')
+    if (!result.ok) return result
+    set(state => ({ servers: state.servers.map(server => server.id !== serverId ? server : {
       ...server,
       bans: [...new Set([...(server.bans || []), userId])],
       members: (server.members || []).filter(member => member.id !== userId),
-    }),
-  })),
-
-  addChannel: (serverId, details) => {
-    const channel = {
-      id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      name: details.name.trim(),
-      type: details.type,
-      topic: '',
-      slowMode: 'off',
-      visibility: 'default',
-    }
-    set(state => ({
-      servers: state.servers.map(server => server.id === serverId
-        ? { ...server, channels: [...server.channels, channel] }
-        : server),
-    }))
-    return channel
+    }) }))
+    return result
   },
 
-  updateChannel: (serverId, channelId, updates) => set(state => ({
-    servers: state.servers.map(server => server.id === serverId
-      ? { ...server, channels: server.channels.map(channel => channel.id === channelId ? { ...channel, ...updates } : channel) }
-      : server),
-  })),
+  addChannel: async (serverId, details) => {
+    const result = await serverApi(`/api/servers/${encodeURIComponent(serverId)}/channels`, 'POST', {
+      name: String(details?.name || '').trim(),
+      type: details?.type || 'text',
+      categoryId: details?.categoryId || '',
+      topic: details?.topic || '',
+    })
+    if (!result.ok) return { error: result.message }
+    get().joinServer(result.data.server)
+    return result.data.channel
+  },
 
-  removeChannel: (serverId, channelId) => set(state => ({
-    servers: state.servers.map(server => server.id === serverId
-      ? { ...server, channels: server.channels.filter(channel => channel.id !== channelId) }
-      : server),
-  })),
+  updateChannel: async (serverId, channelId, updates) => {
+    set(state => ({
+      servers: state.servers.map(server => server.id === serverId
+        ? { ...server, channels: server.channels.map(channel => channel.id === channelId ? { ...channel, ...updates } : channel) }
+        : server),
+    }))
+    const result = await serverApi(`/api/servers/${encodeURIComponent(serverId)}/channels/${encodeURIComponent(channelId)}`, 'PATCH', updates)
+    if (!result.ok) {
+      get().refreshJoinedServers()
+      return { ok: false, message: result.message }
+    }
+    get().joinServer(result.data.server)
+    return { ok: true }
+  },
+
+  removeChannel: async (serverId, channelId) => {
+    const previous = get().servers
+    set(state => ({
+      servers: state.servers.map(server => server.id === serverId
+        ? { ...server, channels: server.channels.filter(channel => channel.id !== channelId) }
+        : server),
+    }))
+    const result = await serverApi(`/api/servers/${encodeURIComponent(serverId)}/channels/${encodeURIComponent(channelId)}`, 'DELETE')
+    if (!result.ok) {
+      set({ servers: previous })
+      return { ok: false, message: result.message }
+    }
+    get().joinServer(result.data.server)
+    return { ok: true }
+  },
 
   joinServer: (server) => {
     const { me } = get()
     if (!server?.id || !me) return null
-    if ((server.bans || []).includes(me.id)) return null
-    let joinedServer
+    if ((server.bans || []).some(id => String(id) === String(me.id))) return null
+    const existing = get().servers.find(item => String(item.id) === String(server.id))
+    if (existing?.isRemoteSynced && server.updatedAt && existing.updatedAt === server.updatedAt && Boolean(existing.isOfficial) === Boolean(server.isOfficial)) return existing
+    const joinedServer = buildJoinedServer(normalizeRemoteServerSnapshot(server), existing, me)
     set(state => {
-      const existing = state.servers.find(item => item.id === server.id)
-      const mergedMembers = new Map((server.members || []).map(member => [member.id, member]))
-      for (const member of existing?.members || []) mergedMembers.set(member.id, { ...mergedMembers.get(member.id), ...member })
-      const source = existing ? { ...server, ...existing, members: [...mergedMembers.values()] } : server
-      const ownerId = source.ownerId || source.members?.[0]?.id
-      const roles = (source.roles || []).filter(role => role.name !== 'Sunucu Sahibi' && role.id !== `${server.id}-owner`).map(role => ({ ...role, permissions: normalizeRolePermissions(role.permissions) }))
-      if (!roles.some(role => role.name === '@everyone')) roles.unshift({ id: `${server.id}-everyone`, name: '@everyone', color: '#9da3ae', style: 'solid', permissions: ['view', 'send'] })
-      const everyoneId = roles.find(role => role.name === '@everyone')?.id || `${server.id}-everyone`
-      const currentMembership = source.members?.find(member => member.id === me.id)
-      const preservedRoleIds = (currentMembership?.roleIds || []).filter(id => roles.some(role => role.id === id))
-      const joinedMe = { ...me, ...(currentMembership || {}), roleIds: preservedRoleIds.length ? preservedRoleIds : [everyoneId] }
-      joinedServer = {
-        ...source,
-        ownerId,
-        roles,
-        settings: source.settings || { welcomeMessage: true, responseEncouragement: true, boostMessage: true, setupTips: true, activityNotifications: true, defaultNotifications: 'all', rulesEnabled: false, rules: [], autoMod: false },
-        tag: source.tag || { text: '', icon: 'sword', color: '#9b7cff', enabled: false },
-        members: [...(source.members || []).filter(member => member.id !== me.id), joinedMe],
-      }
       return {
         servers: existing
-          ? state.servers.map(item => item.id === server.id ? joinedServer : item)
+          ? state.servers.map(item => String(item.id) === String(server.id) ? joinedServer : item)
           : [...state.servers, joinedServer],
       }
     })
@@ -625,15 +1610,48 @@ const useStore = create((set, get) => ({
   },
 
   logout: async () => {
-    const token = localStorage.getItem('token')
+    const token = getAuthToken()
+    const accountId = get().me?.id
     if (token && token !== 'local-token') {
-      await fetch('http://localhost:3001/auth/logout', {
+      await fetch(apiUrl('/auth/logout'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {})
     }
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
+    if (accountId) forgetDeviceAccount(accountId)
+    deactivateWallpaper()
+    clearAuthSession()
+    window.location.href = '/login'
+  },
+
+  // Bu cihazda kayıtlı başka bir hesaba geç (oturum kapatılmaz).
+  switchDeviceAccount: async userId => {
+    const target = String(userId || '')
+    if (!target || target === String(get().me?.id)) return { ok: false, message: 'Bu hesap zaten açık.' }
+    const token = deviceAccountToken(target)
+    if (!token) return { ok: false, message: 'Bu hesap bu cihazda kayıtlı değil.' }
+    try {
+      const response = await fetch(apiUrl('/users/@me'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) forgetDeviceAccount(target)
+        return { ok: false, message: response.status === 401 ? 'Bu hesabın oturumu sona ermiş; yeniden giriş yapman gerekiyor.' : (result.message || 'Hesaba geçilemedi.') }
+      }
+      if (get().inVoiceChannel) get().leaveVoice()
+      deactivateWallpaper()
+      setAuthSession(token, result.user || result)
+      window.location.href = '/friends'
+      return { ok: true }
+    } catch {
+      return { ok: false, message: 'Duckie sunucusuna ulaşılamadı.' }
+    }
+  },
+
+  addDeviceAccount: () => {
+    beginAddingDeviceAccount()
+    if (get().inVoiceChannel) get().leaveVoice()
+    deactivateWallpaper()
+    clearAuthSession()
     window.location.href = '/login'
   },
 }))
@@ -641,14 +1659,18 @@ const useStore = create((set, get) => ({
 useStore.subscribe((state) => {
   if (!state.me?.id) return
   try {
+    const token = getAuthToken()
+    const remoteAccount = Boolean(token && token !== 'local-token')
     localStorage.setItem(`cord-account:${state.me.id}`, JSON.stringify({
       servers: state.servers,
-      messages: state.messages,
+      messages: remoteAccount ? {} : state.messages,
       friends: state.friends,
       pendingIn: state.pendingIn,
       pendingOut: state.pendingOut,
       blocked: state.blocked,
-      directMessages: state.directMessages,
+      directMessages: remoteAccount ? {} : state.directMessages,
+      mentionReads: state.mentionReads,
+      socialResetAt: state.me.socialResetAt || 0,
     }))
   } catch {}
 })
@@ -667,5 +1689,7 @@ if (initialMe && (initialMe.avatarMediaKey || initialMe.bannerMediaKey)) {
     })
   }).catch(() => {})
 }
+
+if (initialMe?.id) void useStore.getState().loadContactSettings()
 
 export default useStore

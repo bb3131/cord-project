@@ -1,11 +1,12 @@
 {
-  "name": "cord-server",
+  "name": "duckie-server",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "node src/index.js",
-    "start": "node src/index.js"
+    "dev": "node --use-env-proxy src/index.js",
+    "start": "node --use-env-proxy src/index.js",
+    "test": "node --test"
   },
   "dependencies": {
     "cors": "^2.8.5",

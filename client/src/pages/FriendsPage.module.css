@@ -34,6 +34,12 @@
 .addForm button { min-height: 36px; padding: 0 13px; border: 0; border-radius: 5px; background: #5865f2; color: #fff; cursor: pointer; font-size: 12px; font-weight: 600; }
 .notice { margin: 12px 0; color: #b5bac1; font-size: 13px; }
 .requests { margin-top: 28px; }
+.dmRequest { margin: 14px 0; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--panel-bg); }
+.dmRequest > .friendRow { border-bottom: 0; }
+.dmRequestBody { margin: 10px 0 14px 46px; padding: 11px 13px; border-radius: 9px; background: var(--field-bg); color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dmRequestActions { display: flex; justify-content: flex-end; gap: 8px; }
+.dmRequestActions button { min-height: 34px; padding: 0 13px; border: 0; border-radius: 6px; background: var(--accent-strong); color: #fff; cursor: pointer; }
+.dmRequestActions .secondary { background: var(--panel-hover); color: var(--text-secondary); }
 .page { background: var(--app-bg); color: var(--text-primary); }
 .header { border-color: var(--border-subtle); }
 .heading, .tab { color: var(--text-secondary); }
@@ -51,7 +57,7 @@
 .clickableFriend { cursor: pointer; }
 .clickableFriend:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: -2px; }
 .rowActions { position: relative; }
-.friendMenu { position: absolute; z-index: 30; top: calc(100% + 5px); right: 0; width: 180px; padding: 5px; border: 1px solid var(--border-subtle); border-radius: 7px; background: var(--panel-raised); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+.friendMenu { position: absolute; z-index: 30; top: calc(100% + 5px); right: 0; width: 180px; padding: 5px; border: 1px solid var(--border-subtle); border-radius: 7px; background: var(--panel-raised); box-shadow: 0 8px 24px rgba(0,0,0,.28); }
 .friendMenu button { display: block; width: 100%; min-height: 34px; padding: 7px 9px; border: 0; border-radius: 4px; background: transparent; color: var(--text-primary); text-align: left; font-size: 12px; }
 .friendMenu button:hover { background: var(--panel-hover); }
 .friendMenu button:last-child { color: #f06b72; }
@@ -63,3 +69,47 @@
   .content { padding: 16px 12px; }
   .addForm { align-items: stretch; flex-direction: column; }
 }
+
+/* Glass System main view: the existing tabs, requests and real store rows stay intact. */
+.page { display: grid; grid-template-columns: minmax(0,1fr) 255px; grid-template-rows: auto minmax(0,1fr); background: transparent; }
+.header { background: rgba(13,18,25,.46); }
+.content { max-width: 900px; margin: 0 auto; padding: 34px 38px 42px; }
+.header { grid-column: 1 / -1; }
+.content { grid-column: 1; }
+.heading h1 { letter-spacing: -.04em; }
+.friendRow { min-height: 70px; }
+.addForm, .search { background: rgba(5,9,14,.4); }
+.activityPanel { width: 255px; flex: 0 0 255px; padding: 28px 18px; border-left: 1px solid var(--border-subtle); background: rgba(10,15,21,.3); overflow-y: auto; }
+.activityHeading { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 15px; border-bottom: 1px solid var(--border-subtle); }
+.activityHeading h2 { margin: 0; font-size: 15px; letter-spacing: -.04em; }
+.activityHeading span { color: var(--text-muted); font: 9px 'DM Mono',monospace; }
+.activityIntro { color: var(--text-muted); font-size: 10px; line-height: 1.55; margin: 16px 0; }
+.activityStat { display: flex; align-items: baseline; gap: 8px; padding: 13px; border:1px solid transparent; border-radius: 11px; background: rgba(255,255,255,.025); margin-bottom: 12px; }
+.activityStat strong { color: var(--accent-bright); font-size: 23px; }
+.activityStat span { color: var(--text-muted); font: 9px 'DM Mono',monospace; }
+.activityFriend { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); text-align: left; }
+.activityFriend:hover { color: var(--accent-bright); }
+.activityIdentity { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.activityFriend strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.activityFriend small { color: var(--text-muted); font: 9px 'DM Mono',monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activityFriend i { color: #73d9a0; font-style: normal; font-size: 9px; }
+.activityLabel { color: var(--text-muted); font: 9px 'DM Mono',monospace; letter-spacing: .12em; margin: 19px 0 6px; }
+.activityVoice { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: 10px; padding: 7px 0; }
+.activityVoice>span { color: var(--accent); }.activityVoice small { margin-left: auto; color: #73d9a0; font: 9px 'DM Mono',monospace; }
+.activityFoot { margin-top: 23px; padding-top: 14px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font: 9px 'DM Mono',monospace; line-height: 1.6; }
+.externalFriends{margin-top:22px}.externalFriends h3{margin:0;padding:0 8px 8px;border-bottom:1px solid var(--border-subtle);color:var(--text-muted);font:9px 'DM Mono',monospace;letter-spacing:.12em}.federationTag{flex:0 0 auto;padding:4px 6px;border:1px solid color-mix(in srgb,#62c99b 38%,var(--border-subtle));border-radius:6px;background:rgba(98,201,155,.1);color:#8ce0ba;font:8px 'DM Mono',monospace;font-weight:800;letter-spacing:.05em}
+.header{flex-wrap:wrap;gap:8px 24px;padding-top:9px;padding-bottom:9px;background:color-mix(in srgb,var(--sidebar-bg) 75%,transparent)}
+.workspaceModes{display:flex;align-items:center;gap:3px;width:100%;padding-bottom:7px;border-bottom:1px solid var(--border-subtle)}
+.workspaceModes button{min-height:31px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--text-muted);font-size:12px;font-weight:650;cursor:pointer}
+.workspaceModes button:hover{background:var(--panel-hover);color:var(--text-primary)}
+.workspaceModes button span{margin-right:7px}
+.workspaceModes .modeActive{background:var(--accent-soft);color:var(--accent-bright)}
+.workspaceModes .modeActive{border:1px solid color-mix(in srgb,var(--accent-bright) 42%,transparent);background:color-mix(in srgb,var(--accent-strong) 28%,var(--panel-bg));color:#fff}
+.content{width:100%;max-width:none;margin:0;padding:26px 30px 36px}
+.friendList,.search{width:100%}
+@media (max-width: 640px) { .content { padding: 22px 14px; } }
+@media (max-width: 980px) { .page { display: flex; flex-direction: column; } .activityPanel { display: none; } }
+.cancelRequest{display:grid;width:32px;height:32px;place-items:center;border:1px solid color-mix(in srgb,#f06472 35%,var(--border-subtle));border-radius:9px;background:rgba(240,80,100,.08);color:#ff7b87;font-size:20px;line-height:1;cursor:pointer;transition:transform .16s,background .16s,border-color .16s}.cancelRequest:hover{transform:rotate(90deg);border-color:#f06472;background:rgba(240,80,100,.18)}
+@media(max-width:640px){.header{gap:8px 12px;padding-right:12px;padding-left:12px}.content{padding:20px 14px 28px}.workspaceModes button{padding:0 9px;font-size:11px}}
+
+.modeActive{outline:2px solid var(--accent-bright);outline-offset:1px}

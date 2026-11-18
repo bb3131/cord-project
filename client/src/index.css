@@ -1,44 +1,55 @@
 * { box-sizing: border-box; }
 :root {
-	color-scheme: dark;
-	--app-bg: #17111f;
-	--app-bg-deep: #110d18;
-	--sidebar-bg: #21172f;
-	--panel-bg: #2b203b;
-	--panel-raised: #38284e;
-	--panel-hover: #49335f;
-	--field-bg: #1b1426;
-	--border-subtle: #4b3863;
-	--border-strong: #684d88;
-	--accent: #a77cff;
-	--accent-strong: #8c5bea;
-	--accent-bright: #c9adff;
-	--accent-soft: rgba(167, 124, 255, .2);
-	--accent-glow: rgba(167, 124, 255, .38);
-	--text-primary: #f5f0ff;
-	--text-secondary: #c9bddb;
-	--text-muted: #a294b8;
-	font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-	color: var(--text-primary);
-	background: var(--app-bg);
-	font-synthesis: none;
+  color-scheme: dark;
+  --app-bg: #0b0f14;
+  --app-bg-deep: #080b10;
+  --sidebar-bg: rgba(15, 21, 29, .86);
+  --panel-bg: rgba(22, 29, 39, .82);
+  --panel-raised: #1e2937;
+  --panel-hover: rgba(139, 183, 255, .13);
+  --field-bg: rgba(5, 9, 14, .46);
+  --border-subtle: rgba(190, 211, 235, .14);
+  --border-strong: rgba(139, 183, 255, .42);
+  --accent: #8ce3dc;
+  --accent-strong: #7895ff;
+  --accent-bright: #d6f36a;
+  --accent-soft: rgba(140, 227, 220, .15);
+  --accent-glow: rgba(120, 149, 255, .28);
+  --text-primary: #eaf0f7;
+  --text-secondary: #b2bfce;
+  --text-muted: #8795a8;
+  --shell-gradient: radial-gradient(900px 650px at 52% -16%, rgba(74, 113, 164, .28), transparent 60%), radial-gradient(650px 500px at 92% 100%, rgba(111, 68, 112, .18), transparent 60%), #0b0f14;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--text-primary);
+  background: var(--app-bg);
+  font-synthesis: none;
 }
 html, body, #root { width: 100%; height: 100%; margin: 0; }
 body { overflow: hidden; background: var(--shell-gradient); }
+html:has([data-public-page]), body:has([data-public-page]), #root:has([data-public-page]) { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+body:has([data-public-page]) { background: #090a12; }
+:root[data-duckie-desktop='true'] #root { display: flex; flex-direction: column; overflow: hidden; }
+.duckie-app-viewport { width: 100%; min-width: 0; height: 100%; }
+.duckie-desktop-viewport { min-height: 0; flex: 1 1 auto; overflow: hidden; }
+.cord-wallpaper-layer { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; background: var(--app-bg); }
+.cord-wallpaper-layer::after { position: absolute; inset: 0; content: ''; background: linear-gradient(135deg,color-mix(in srgb,var(--accent) 5%,transparent),transparent 55%); }
+.cord-wallpaper-media { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(1.06); }
+:root[data-wallpaper='true'] .layout { background: transparent !important; }
+#root { position: relative; z-index: 1; background: transparent; }
 button, input, textarea, select { font: inherit; }
-button { cursor: pointer; transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .2s ease, transform .18s cubic-bezier(.2,.8,.2,1); }
-button:hover { transform: translateY(-1px); }
-button:active { transform: translateY(0) scale(.97); }
+button { cursor: pointer; transition: color .18s ease, background-color .18s ease, border-color .2s ease, box-shadow .2s ease; }
+/* Keep app controls in place: hover/press feedback must not move the layout. */
+[data-stable-layout] :is(button, a, [role='button']):is(:hover, :active),
+[data-stable-layout] [class*='voiceMini']:is(:hover, :active) { transform: none !important; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
-input, textarea, select { accent-color: var(--accent); transition: border-color .18s ease, box-shadow .2s ease, background-color .18s ease; }
+input, textarea, select { accent-color: var(--accent); }
 input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
-::selection { background: rgba(154, 118, 246, .36); color: #fff; }
-::-webkit-scrollbar { width: 9px; height: 9px; }
-::-webkit-scrollbar-track { background: var(--app-bg-deep); }
-::-webkit-scrollbar-thumb { border: 2px solid var(--app-bg-deep); border-radius: 8px; background: #514263; }
-::-webkit-scrollbar-thumb:hover { background: #715a93; }
-.layout > main > * { animation: view-arrive .24s cubic-bezier(.2,.8,.2,1) both; }
-@keyframes view-arrive { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) {
-	*, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-}
+::selection { background: var(--accent-soft); color: #fff; }
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { border-radius: 8px; background: rgba(139,183,255,.2); }
+::-webkit-scrollbar-thumb:hover { background: rgba(139,183,255,.4); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+.app-transition{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:color-mix(in srgb,var(--accent) 22%,var(--app-bg));animation:transition-in .2s ease both}.app-transition img{width:138px;height:138px;object-fit:contain;border-radius:0;filter:drop-shadow(0 12px 32px color-mix(in srgb,var(--accent) 45%,transparent));image-rendering:auto}.app-transition strong{margin-top:8px;color:var(--text-primary);font-size:18px;letter-spacing:.01em}.app-transition>span{color:var(--text-muted);font-size:12px}.app-transition i{width:180px;height:3px;margin-top:8px;overflow:hidden;border-radius:8px;background:var(--border-subtle)}.app-transition i:after{display:block;width:45%;height:100%;border-radius:inherit;background:var(--accent);content:'';animation:transition-progress .8s ease-in-out infinite alternate}@keyframes transition-in{from{opacity:0}to{opacity:1}}@keyframes transition-progress{from{transform:translateX(-20%)}to{transform:translateX(145%)}}
+
+.cord-wallpaper-source { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; opacity: .001; pointer-events: none; z-index: -1; }

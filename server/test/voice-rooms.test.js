@@ -1,0 +1,89 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { VoiceRooms, cleanRtcSignal, sdpSendsAudio, serverRoomKey } from '../src/voiceRooms.js'
+
+const createRooms = () => {
+  const events = []
+  let now = 1_000
+  const rooms = new VoiceRooms({ push: (userId, event, data) => events.push({ userId: String(userId), event, data }), now: () => now })
+  return { rooms, events, advance: ms => { now += ms } }
+}
+const user = id => ({ id, username: `u${id}`, displayName: `Kullanıcı ${id}` })
+
+test('katılım diğer üyelere voice-join gönderir ve mevcut üyeleri döndürür', () => {
+  const { rooms, events } = createRooms()
+  const key = serverRoomKey('s1', 'c1')
+  rooms.join({ key, user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  const second = rooms.join({ key, user: user('2'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  assert.deepEqual(second.peers.map(peer => peer.id), ['1'])
+  assert.ok(events.some(item => item.userId === '1' && item.event === 'voice-join' && item.data.participant.id === '2'))
+})
+
+test('kullanıcı başka kanala geçince eski kanaldan çıkar', () => {
+  const { rooms } = createRooms()
+  rooms.join({ key: serverRoomKey('s1', 'a'), user: user('1'), serverId: 's1', channelId: 'a', canSpeak: true })
+  rooms.join({ key: serverRoomKey('s1', 'b'), user: user('1'), serverId: 's1', channelId: 'b', canSpeak: true })
+  assert.equal(rooms.roomOf('1'), serverRoomKey('s1', 'b'))
+  assert.equal(rooms.rooms.has(serverRoomKey('s1', 'a')), false)
+})
+
+test('sinyal yalnızca aynı odadaki hedefe iletilir', () => {
+  const { rooms, events } = createRooms()
+  const key = serverRoomKey('s1', 'c1')
+  rooms.join({ key, user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  rooms.join({ key, user: user('2'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  rooms.signal(key, '1', { targetId: '2', candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0', sdpMLineIndex: 0 } })
+  assert.ok(events.some(item => item.userId === '2' && item.event === 'voice-signal' && item.data.fromId === '1'))
+  assert.throws(() => rooms.signal(key, '1', { targetId: '3', candidate: { candidate: 'x' } }), /katılımcı bulunamadı/)
+})
+
+test('konuşma izni olmayan ses gönderen SDP reddedilir', () => {
+  const { rooms } = createRooms()
+  const key = serverRoomKey('s1', 'c1')
+  rooms.join({ key, user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: false })
+  rooms.join({ key, user: user('2'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  const sdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\n'
+  assert.equal(sdpSendsAudio(sdp), true)
+  assert.throws(() => rooms.signal(key, '1', { targetId: '2', description: { type: 'offer', sdp } }), /konuşma iznin yok/)
+})
+
+test('kalp atışı gelmeyen üye 45 saniye sonra düşer', () => {
+  const { rooms, advance } = createRooms()
+  const key = serverRoomKey('s1', 'c1')
+  rooms.join({ key, user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  advance(46_000)
+  rooms.sweep()
+  assert.equal(rooms.roomOf('1'), null)
+})
+
+test('DM araması kabul edilince iki taraf da arama odasına girer, bitince çıkar', () => {
+  const { rooms, events } = createRooms()
+  const call = rooms.startCall({ caller: user('1'), recipient: user('2') })
+  assert.ok(events.some(item => item.userId === '2' && item.event === 'dm-call-incoming'))
+  rooms.acceptCall(call.id, user('2'), active => {
+    for (const id of [active.callerId, active.recipientId]) rooms.join({ key: `voice:dm:${active.pair}`, user: user(id), serverId: 'dm', channelId: active.pair, canSpeak: true })
+  })
+  assert.equal(rooms.roomOf('1'), 'voice:dm:1-2')
+  assert.ok(events.some(item => item.userId === '1' && item.event === 'dm-call-accepted'))
+  rooms.finishCall(call, 'ended', '1')
+  assert.equal(rooms.roomOf('1'), null)
+  assert.ok(events.some(item => item.userId === '2' && item.event === 'dm-call-ended'))
+})
+
+test('geçersiz sinyaller reddedilir, boş aday yok sayılır', () => {
+  assert.equal(cleanRtcSignal({ candidate: { candidate: '' } }), null)
+  assert.throws(() => cleanRtcSignal({ description: { type: 'bogus', sdp: 'x' } }))
+})
+
+test('soketi açık ama kalp atışı göndermeyen hayalet üye odadan düşer', () => {
+  let now = 1_000
+  const rooms = new VoiceRooms({ push: () => {}, now: () => now, isConnected: () => true })
+  const key = serverRoomKey('s1', 'c1')
+  rooms.join({ key, user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  now += 60_000
+  rooms.sweep()
+  assert.ok(rooms.participant(key, '1'), 'bağlı üye kısa gecikmede kalmalı')
+  now += 120_000
+  rooms.sweep()
+  assert.equal(rooms.participant(key, '1'), null, 'uzun süre kalp atışı olmayan üye düşmeli')
+})

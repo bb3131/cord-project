@@ -1,2 +1,31 @@
-.layout { display: flex; width: 100%; height: 100%; background: var(--shell-gradient); color: var(--text-primary); }
-.main { min-width: 0; flex: 1; height: 100%; }
+.layout { display: flex; gap: 0; width: 100%; height: 100%; padding: 0; overflow: hidden; background: var(--shell-gradient); color: var(--text-primary); }
+.main { min-width: 0; flex: 1; height: 100%; overflow: hidden; border: 0; border-radius: 0; background: var(--app-bg); box-shadow: none; }
+.routeStage { width: 100%; height: 100%; min-width: 0; }
+@media (max-width: 760px) { .layout { gap: 0; padding: 0; } .main { border: 0; border-radius: 0; } }
+
+.homeLayout{display:grid;grid-template-columns:256px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100dvh;gap:0;padding:0;position:relative;overflow:hidden}
+.homeLayout>.main{grid-column:2;grid-row:1;width:100%;height:calc(100dvh - 78px);min-width:0;align-self:start;overflow:hidden}
+@media(max-width:760px){.homeLayout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100dvh}.homeLayout>.main{grid-column:1;grid-row:1;height:calc(100dvh - 70px)}}
+:global(html[data-duckie-desktop='true']) .layout{height:100%;padding:0}
+:global(html[data-duckie-desktop='true']) .main{height:calc(100% - 78px)}
+:global(html[data-duckie-desktop='true']) .homeLayout>.main{height:100%}
+:global(html:not([data-duckie-desktop='true'])) .layout{position:relative;box-sizing:border-box;height:100dvh;padding:0}
+:global(html:not([data-duckie-desktop='true'])) .main{height:calc(100dvh - 78px)}
+.homeLayout{box-sizing:border-box;padding:0;grid-template-rows:minmax(0,1fr)}.homeLayout>.main{height:100%}
+@media(max-width:760px){:global(html:not([data-duckie-desktop='true'])) .main{height:calc(100dvh - 70px)}.homeLayout{padding:0}.homeLayout>.main{height:100%}}
+:global(html[data-duckie-desktop='true']) .homeLayout{height:100%;padding-bottom:0}
+
+/* Shared UI3 visual system: same React routes and live state on web and Tauri. */
+.ui3Layout{--ui3-accent:var(--accent);--ui3-accent-strong:var(--accent-strong,var(--accent));--ui3-accent-bright:var(--accent-bright,var(--accent));--text-primary:#edf0f5;--text-secondary:#b7bfcb;--text-muted:#89919f;position:relative;background:var(--shell-gradient,var(--app-bg));font-family:'DM Sans',Inter,ui-sans-serif,system-ui,sans-serif;color:var(--text-primary)}
+.ui3Layout>.main{background:var(--app-bg)}
+.homeLayout.ui3Layout{grid-template-columns:256px minmax(0,1fr)}
+:global(html[data-duckie-desktop='true']) .layout.ui3Layout{background:var(--app-bg)}
+:global(html[data-ui3-theme='light']) .ui3Layout{--app-bg:#f3f4f7;--app-bg-deep:#e9ebf0;--sidebar-bg:#fff;--panel-bg:#fff;--panel-raised:#f7f8fb;--panel-hover:#eceef4;--field-bg:#f5f6f9;--border-subtle:#dfe2e9;--border-strong:#c9ced8;--text-primary:#20232b;--text-secondary:#535c6a;--text-muted:#747d8b;--accent:#7965df;--accent-strong:#6550cf;--accent-bright:#6550cf;--accent-soft:rgba(121,101,223,.12);--accent-glow:rgba(121,101,223,.2);--ui3-accent:#7965df;--ui3-accent-strong:#6550cf;--ui3-accent-bright:#6550cf;--shell-gradient:#f3f4f7}
+
+/* Telefonda kenar çubuğu gizli: içerik tüm genişliği kullansın (.ui3Layout kuralı bunu eziyordu) */
+@media(max-width:760px){.homeLayout.ui3Layout{grid-template-columns:minmax(0,1fr)}}
+
+/* Alt sunucu menüsü (dock) sayfanın en altında sabit durur; sayfa içeriği ve yazma alanı onun
+   üstünde biter, ikisi üst üste binmez. Dock yüksekliği 62px + 8px boşluk (+ 8px pay). */
+.ui3Layout>.main{height:calc(100% - 78px)!important;align-self:start}
+@media(max-width:760px){.ui3Layout>.main{height:calc(100% - 72px)!important}}

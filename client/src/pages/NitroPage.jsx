@@ -1,1 +1,5 @@
-export default function NitroPage(){return <div style={{padding:24}}><h1>Cord Plus</h1><p style={{color:'#b5bac1'}}>Premium özellikler yakında burada.</p></div>}
+import FeatureLandingPage from '../components/FeatureLandingPage'
+
+export default function NitroPage() {
+  return <FeatureLandingPage eyebrow="Duckie Plus" title="Daha fazlası, birlikte" description="Gelişmiş profil seçenekleri ve topluluklara özel ayrıcalıklar Duckie Plus ile burada buluşacak." icon="∞" />
+}

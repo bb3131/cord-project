@@ -30,8 +30,9 @@ export default function ServerInviteEmbed({ code }) {
       const inviteServer = await joinGuildInvite(code)
       const joined = joinServer(inviteServer)
       if (!joined) throw new Error('Bu daveti kullanarak sunucuya katılamazsın.')
-      const channel = joined.channels.find(item => item.type === 'text') || joined.channels[0]
-      if (channel) navigate(`/servers/${joined.id}/channels/${channel.id}`)
+      const channel = (joined.channels || []).find(item => item.type === 'text') || joined.channels?.[0]
+      if (!channel) throw new Error('Sunucuya katıldın ancak açılabilecek kanal bulunamadı.')
+      navigate(`/servers/${joined.id}/channels/${channel.id}`)
     } catch (joinError) { setError(joinError.message || 'Sunucuya katılınamadı.'); setJoining(false) }
   }
 

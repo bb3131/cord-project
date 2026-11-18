@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   padding: 8px;
-  background: linear-gradient(145deg, #211a2d, #191522);
+  background: #211a2d;
   border-top: 1px solid rgba(183,157,255,.1);
   gap: 4px;
   min-height: 52px;
@@ -18,7 +18,7 @@
   cursor: pointer;
   transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
 }
-.user:hover { background: var(--panel-hover); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0,0,0,.16); }
+.user:hover { background: var(--panel-hover);  }
 .info { flex: 1; min-width: 0; }
 .displayName {
   font-size: 14px;
@@ -44,6 +44,36 @@
   align-items: center; justify-content: center;
   transition: background 0.15s, color 0.15s;
 }
-.btn:hover { background: var(--accent-soft); color: var(--accent-bright); box-shadow: 0 0 14px rgba(154,118,246,.16); }
+.btn:hover { background: var(--accent-soft); color: var(--accent-bright); }
 .btn.active { color: #ed4245; }
 .btn.active:hover { background: #35373c; }
+
+.panel { background: rgba(9,13,19,.65); border-top-color: var(--border-subtle); border-radius: 0 0 17px 17px; padding: 9px 10px; }
+.user { border-radius: 8px; }
+.user:hover { background: var(--panel-hover); box-shadow: none; }
+.displayName { font-size: 12px; }
+.username { font: 9px 'DM Mono', monospace; }
+.btn { width: 28px; height: 28px; border-radius: 7px; }
+.btn:hover { background: var(--accent-soft); color: var(--accent-bright); box-shadow: none; }
+.railPanel{position:relative;display:flex;flex:0 0 auto;flex-direction:column;align-items:center;gap:12px;min-height:0;margin-top:auto;padding:0 0 8px;border:0;border-radius:0;background:transparent}.railSettings,.railUser{display:grid;width:40px;height:40px;place-items:center;padding:0;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--text-secondary);cursor:pointer}.railSettings:hover,.railUser:hover{border-color:var(--border-subtle);background:var(--panel-hover);color:var(--text-primary)}.railUser{overflow:visible}.railUserWrap{position:relative;flex:0 0 auto}.statusMenu{position:absolute;z-index:100;bottom:0;left:48px;width:196px;padding:5px;border:1px solid var(--border-subtle);border-radius:10px;background:#171c27;box-shadow: 0 8px 24px rgba(0,0,0,.28)}.statusOption{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:6px 9px;border:0;border-radius:7px;background:transparent;color:var(--text-primary);text-align:left;font-size:11px;cursor:pointer}.statusOption:hover{background:var(--panel-hover)}.statusOption b{margin-left:auto;color:var(--accent-bright)}.presenceIcon{width:15px;text-align:center;font-size:13px}.presence_online{color:#23a559}.presence_idle{color:#f0b232}.presence_dnd{color:#ed4245}.presence_invisible{color:#747f8d}.railPanel .statusMenu{bottom:0;left:48px}
+.homeProfileCard{position:relative;isolation:isolate;display:flex;width:100%;min-width:0;max-width:100%;height:68px;min-height:68px;max-height:68px;box-sizing:border-box;flex:0 0 68px;flex-direction:column;align-items:stretch;justify-content:center;gap:9px;overflow:hidden;clip-path:inset(0 round 11px);contain:strict;text-align:left;color:var(--text-primary);cursor:pointer;transition:border-color .16s,background .16s,transform .16s}.homeProfileCard:hover{border-color:transparent;background:var(--panel-raised)}.homeProfileNameplate{position:absolute;z-index:0;inset:0;display:block;width:100%;height:100%;max-width:100%;overflow:hidden;clip-path:inset(0 round 10px);contain:strict;border-radius:inherit;background:transparent;pointer-events:none}.homeProfileNameplate>span{position:absolute!important;z-index:0!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;flex:none!important;overflow:hidden!important;clip-path:inset(0 round 10px)!important;border-radius:inherit;pointer-events:none}.homeProfileIdentity{position:relative;z-index:2;display:flex;min-width:0;max-width:100%;align-items:center;gap:10px}.homeProfileIdentity>span:last-child{display:grid;min-width:0;gap:3px}.homeProfileIdentity strong,.homeProfileIdentity small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.homeProfileIdentity strong{font-size:12px}.homeProfileIdentity small{color:var(--text-muted);font:10px 'DM Mono',monospace}
+.homeProfileCardPlated,.homeProfileCardPlated:hover{background:transparent!important}
+.homeProfileCardPlated{position:relative!important;isolation:isolate!important;overflow:hidden!important;contain:paint!important;clip-path:inset(0 round 11px)!important}
+.homeProfileCardPlated>.homeProfileNameplate{position:absolute!important;z-index:0!important;inset:0!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;overflow:hidden!important;contain:paint!important;clip-path:inset(0 round 10px)!important;pointer-events:none!important}
+.homeProfileCardPlated>.homeProfileNameplate>span{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;box-sizing:border-box!important;overflow:hidden!important;padding:0!important;border:0!important;border-radius:inherit!important;clip-path:inset(0 round 10px)!important;pointer-events:none!important}
+.homeProfileCardPlated>.homeProfileNameplate>span>video{position:absolute!important;inset:0 0 0 auto!important;width:40%!important;height:100%!important;min-width:0!important;max-width:40%!important;max-height:100%!important;aspect-ratio:auto!important;object-fit:cover!important;object-position:right center!important;pointer-events:none!important}
+
+/* İsim plakası, DM listesindeki gibi kartın tamamına yayılan arka plan olarak görünür. */
+.homeProfileCardPlated>.homeProfileNameplate>span>video{inset:0!important;width:100%!important;max-width:100%!important;object-fit:cover!important;object-position:right center!important}
+.homeProfileCardPlated>.homeProfileIdentity{position:relative;z-index:2}
+
+/* Kenar çubuğundaki kart: profil düğmesi + ses düğmeleri yan yana */
+.homeCardRow{display:flex;align-items:center;gap:4px;min-width:0}
+.homeCardRow>[data-home-card]{flex:1;min-width:0}
+.homeCardRow .actions{flex:0 0 auto}
+
+/* Mikrofon / kulaklık kapatılınca simge kırmızı ve kısa bir animasyonla değişir */
+.btn[aria-pressed="true"]{color:#f23f43}
+.btn[aria-pressed="true"] svg{animation:mute-pop .24s cubic-bezier(.2,.9,.3,1.4) both}
+@keyframes mute-pop{0%{transform:scale(.6) rotate(-14deg);opacity:.4}100%{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.btn[aria-pressed="true"] svg{animation:none}}

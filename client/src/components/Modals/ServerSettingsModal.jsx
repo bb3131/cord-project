@@ -4,12 +4,15 @@ import useStore from '../../store/useStore'
 import Avatar from '../Avatar/Avatar'
 import ServerTagIcon, { SERVER_TAG_ICONS } from '../ServerTagIcon'
 import ServerOwnerCrown from '../ServerOwnerCrown'
-import { registerGuildInvite, createGuildInvite, releaseGuildInvite } from '../../utils/guildInvites'
+import { registerGuildInvite, createGuildInvite, releaseGuildInvite, inviteUrl, isValidInviteCode, normalizeInviteCode } from '../../utils/guildInvites'
+import { apiUrl } from '../../utils/api'
+import { AppStore } from '../Platform/PlatformParts'
+import { getAuthToken } from '../../utils/authSession'
 import styles from './ServerSettingsModal.module.css'
 
 const NAV = [
-  { heading: 'SUNUCU', items: [['profile', 'Sunucu Profili'], ['tag', 'Sunucu Etiketi'], ['join', 'Katılım'], ['boosts', 'Takviye Avantajları']] },
-  { heading: 'İFADE', items: [['emojis', 'Emoji'], ['stickers', 'Çıkartmalar'], ['voice', 'Ses Paneli']] },
+  { heading: 'SUNUCU', items: [['profile', 'Sunucu Profili'], ['tag', 'Sunucu Etiketi'], ['join', 'Katılım'], ['boosts', 'Özel Davet Bağlantısı']] },
+  { heading: 'İFADE', items: [['stickers', 'Çıkartmalar'], ['voice', 'Ses Paneli']] },
   { heading: 'KİŞİLER', items: [['members', 'Üyeler'], ['roles', 'Roller'], ['invites', 'Davetler'], ['access', 'Erişim']] },
   { heading: 'UYGULAMALAR', items: [['integrations', 'Entegrasyonlar'], ['directory', 'Uygulama Dizini']] },
   { heading: 'MODERASYON', items: [['safety', 'Güvenlik Kurulumu'], ['audit', 'Denetim Kaydı'], ['rules', 'Yasaklar'], ['automod', 'AutoMod']] },
@@ -25,18 +28,25 @@ const BANNERS = [
 ]
 const ROLE_COLORS = ['#ed4245', '#f0b232', '#43b581', '#00b0f4', '#5865f2', '#eb459e', '#9b59b6', '#1abc9c', '#e67e22', '#95a5a6', '#34495e', '#ffffff']
 const ROLE_STYLES = [['solid', 'Katı'], ['gradient', 'Gradyan'], ['holographic', 'Holografik']]
+const everyoneLast = roles => {
+  const ordered = [...(roles || [])]
+  const index = ordered.findIndex(item => item.name === '@everyone')
+  if (index >= 0 && index !== ordered.length - 1) ordered.push(...ordered.splice(index, 1))
+  return ordered
+}
 
 export default function ServerSettingsModal({ server, onClose }) {
   const [section, setSection] = useState('profile')
-  const [selectedRoleId, setSelectedRoleId] = useState(server.roles?.at(-1)?.id || '')
+  const [selectedRoleId, setSelectedRoleId] = useState(server.roles?.find(item => item.name !== '@everyone')?.id || server.roles?.find(item => item.name === '@everyone')?.id || '')
   const [deleteText, setDeleteText] = useState('')
   const [inviteMaxUses, setInviteMaxUses] = useState('Sınırsız')
   const [inviteDuration, setInviteDuration] = useState('7d')
   const [notice, setNotice] = useState('')
+  const [inviteShareLink, setInviteShareLink] = useState('')
   const fileRef = useRef(null)
   const navigate = useNavigate()
   const updateServer = useStore(state => state.updateServer)
-  const removeServer = useStore(state => state.removeServer)
+  const deleteServerRequest = useStore(state => state.deleteServer)
   const claimServerTag = useStore(state => state.claimServerTag)
   const setMemberRole = useStore(state => state.setMemberRole)
   const refreshJoinedServers = useStore(state => state.refreshJoinedServers)
@@ -52,6 +62,11 @@ export default function ServerSettingsModal({ server, onClose }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  useEffect(() => {
+    const ordered = everyoneLast(server.roles)
+    setSelectedRoleId(current => ordered.some(item => item.id === current) ? current : ordered[0]?.id || '')
+  }, [server.id])
+
   const save = (updates, label) => updateServer(server.id, updates, label)
   const saveSettings = updates => save({ settings: { ...settings, ...updates } }, 'Sunucu katılım ayarları güncellendi')
   const flash = text => { setNotice(text); window.setTimeout(() => setNotice(''), 2500) }
@@ -64,21 +79,44 @@ export default function ServerSettingsModal({ server, onClose }) {
   }
   const updateRole = updates => {
     if (!role) return
-    save({ roles: (server.roles || []).map(item => item.id === role.id ? { ...item, ...updates } : item) }, 'Rol ayarları güncellendi')
+    save({ roles: everyoneLast((server.roles || []).map(item => item.id === role.id ? { ...item, ...updates } : item)) }, 'Rol ayarları güncellendi')
+  }
+  const moveRole = (roleId, direction) => {
+    const next = everyoneLast(server.roles)
+    const index = next.findIndex(item => item.id === roleId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= next.length || next[index]?.name === '@everyone' || next[target]?.name === '@everyone') return
+    ;[next[index], next[target]] = [next[target], next[index]]
+    save({ roles: next }, 'Rol sırası güncellendi')
+  }
+  const moveRoleTo = (roleId, targetRoleId, position) => {
+    const next = everyoneLast(server.roles)
+    const sourceIndex = next.findIndex(item => item.id === roleId)
+    const targetIndex = next.findIndex(item => item.id === targetRoleId)
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex || next[sourceIndex]?.name === '@everyone' || next[targetIndex]?.name === '@everyone') return
+    const [moving] = next.splice(sourceIndex, 1)
+    const adjustedTargetIndex = next.findIndex(item => item.id === targetRoleId)
+    const insertIndex = adjustedTargetIndex + (position === 'after' ? 1 : 0)
+    next.splice(insertIndex, 0, moving)
+    save({ roles: next }, 'Rol sırası güncellendi')
   }
   const addRole = () => {
     const created = { id: crypto.randomUUID(), name: 'Yeni Rol', color: '#9b7cff', style: 'solid', icon: '', permissions: [] }
-    save({ roles: [...(server.roles || []), created] }, 'Rol oluşturuldu')
+    const next = everyoneLast(server.roles)
+    const everyoneIndex = next.findIndex(item => item.name === '@everyone')
+    next.splice(everyoneIndex < 0 ? next.length : everyoneIndex, 0, created)
+    save({ roles: next }, 'Rol oluşturuldu')
     setSelectedRoleId(created.id)
   }
   const deleteRole = roleId => {
     if (server.roles?.find(item => item.id === roleId)?.name === '@everyone') { flash('Varsayılan rol silinemez.'); return }
-    save({ roles: server.roles.filter(item => item.id !== roleId), members: members.map(member => ({ ...member, roleIds: (member.roleIds || []).filter(id => id !== roleId) })) }, 'Rol silindi')
-    setSelectedRoleId(server.roles.find(item => item.id !== roleId)?.id || '')
+    const next = everyoneLast(server.roles.filter(item => item.id !== roleId))
+    save({ roles: next, members: members.map(member => ({ ...member, roleIds: (member.roleIds || []).filter(id => id !== roleId) })) }, 'Rol silindi')
+    setSelectedRoleId(next.find(item => item.name !== '@everyone')?.id || next[0]?.id || '')
   }
   const addUpload = (kind, file, limit) => upload(file, data => {
     const list = server[kind] || []
-    save({ [kind]: [...list, { id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), type: file.type, data, createdAt: Date.now() }] }, kind === 'emojis' ? 'Özel emoji yüklendi' : kind === 'stickers' ? 'Çıkartma yüklendi' : 'Ses paneli dosyası eklendi')
+    save({ [kind]: [...list, { id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), type: file.type, data, createdAt: Date.now() }] }, kind === 'stickers' ? 'Çıkartma yüklendi' : 'Ses paneli dosyası eklendi')
   }, limit)
   const addInvite = async () => {
     const code = crypto.randomUUID().replaceAll('-', '').slice(0, 12)
@@ -88,12 +126,14 @@ export default function ServerSettingsModal({ server, onClose }) {
     const link = await createGuildInvite(next, code)
     if (!link.ok) { flash(link.error); return }
     save({ invites: next.invites }, 'Davet bağlantısı oluşturuldu')
+    setInviteShareLink(link.url)
     try { await navigator.clipboard.writeText(link.url); flash('Davet bağlantısı oluşturuldu ve kopyalandı.') }
-    catch { window.prompt('Davet bağlantısını kopyala', link.url) }
+    catch { flash('Davet bağlantısı oluşturuldu. Aşağıdaki alandan seçip kopyalayabilirsin.') }
   }
-  const deleteServer = () => {
+  const deleteServer = async () => {
     if (deleteText !== server.name) return
-    removeServer(server.id)
+    const result = await deleteServerRequest(server.id)
+    if (!result?.ok) { flash(result?.message || 'Sunucu silinemedi.'); return }
     onClose()
     navigate('/friends')
   }
@@ -122,7 +162,7 @@ export default function ServerSettingsModal({ server, onClose }) {
               <Divider />
               <Field label="Afiş"><div className={styles.bannerGrid}>{BANNERS.map((banner, index) => <button key={banner} aria-label={`Afiş ${index + 1}`} className={`${styles.bannerSwatch} ${server.banner === banner ? styles.swatchActive : ''}`} style={{ background: banner }} onClick={() => changeText('banner', banner, 'Sunucu afişi güncellendi')} />)}</div><input className={styles.hidden} id="server-banner-upload" type="file" accept="image/*" onChange={event => handleAsset('banner', event)} /><label className={styles.uploadLink} htmlFor="server-banner-upload">Görsel afiş yükle</label></Field>
               <Divider />
-              <Field label="Özellikler"><p className={styles.muted}>Sunucunun ilgi alanlarını ve kişiliğini anlat. En fazla 5 özellik.</p><div className={styles.featureGrid}>{Array.from({ length: 5 }, (_, index) => <input key={index} className={styles.input} placeholder="✨ Özellik" maxLength={24} defaultValue={server.features?.[index] || ''} onBlur={event => { const features = [...(server.features || ['', '', '', '', ''])]; features[index] = event.target.value; changeText('features', features, 'Sunucu özellikleri güncellendi') }} />)}</div></Field>
+              <Field label="Özellikler"><p className={styles.muted}>Sunucunun ilgi alanlarını ve kişiliğini anlat. En fazla 5 özellik.</p><div className={styles.featureGrid}>{Array.from({ length: 5 }, (_, index) => <input key={index} className={styles.input} placeholder="Özellik" maxLength={24} defaultValue={server.features?.[index] || ''} onBlur={event => { const features = [...(server.features || ['', '', '', '', ''])]; features[index] = event.target.value; changeText('features', features, 'Sunucu özellikleri güncellendi') }} />)}</div></Field>
               <Divider />
               <Field label="Açıklama"><textarea className={styles.textarea} defaultValue={server.description || ''} maxLength={300} placeholder="Sunucunu tanıt..." onBlur={event => changeText('description', event.target.value, 'Sunucu açıklaması güncellendi')} /></Field>
             </div><ServerPreview server={server} /></div>
@@ -130,15 +170,14 @@ export default function ServerSettingsModal({ server, onClose }) {
           {section === 'tag' && <TagSettings server={server} me={me} save={save} claimServerTag={claimServerTag} />}
           {section === 'join' && <JoinSettings server={server} settings={settings} saveSettings={saveSettings} />}
           {section === 'boosts' && <BoostSettings server={server} save={save} flash={flash} />}
-          {section === 'emojis' && <UploadLibrary title="Emoji" description="Sunucunda kullanılabilecek özel emojileri yükle." items={server.emojis || []} accept="image/png,image/gif,image/jpeg,image/webp" onUpload={file => addUpload('emojis', file, 256 * 1024)} onRemove={id => save({ emojis: server.emojis.filter(item => item.id !== id) }, 'Özel emoji silindi')} empty="Henüz özel emoji yok" />}
           {section === 'stickers' && <UploadLibrary title="Çıkartmalar" description="Sunucuna özel çıkartmalar yükle ve sohbetlerde kullan." items={server.stickers || []} accept="image/png,image/gif,image/jpeg,image/webp" onUpload={file => addUpload('stickers', file, 512 * 1024)} onRemove={id => save({ stickers: server.stickers.filter(item => item.id !== id) }, 'Çıkartma silindi')} empty="Henüz çıkartma yok" />}
           {section === 'voice' && <UploadLibrary title="Ses Paneli" description="Bu sunucudaki herkesin kullanabileceği kısa sesler ekle." items={server.voiceSounds || []} accept="audio/*" onUpload={file => addUpload('voiceSounds', file, 1024 * 1024)} onRemove={id => save({ voiceSounds: server.voiceSounds.filter(item => item.id !== id) }, 'Ses paneli öğesi kaldırıldı')} empty="Ses yok" />}
           {section === 'members' && <MembersPage server={server} roles={server.roles || []} setMemberRole={setMemberRole} />}
-          {section === 'roles' && <RolesPage server={server} role={role} setSelectedRoleId={setSelectedRoleId} addRole={addRole} updateRole={updateRole} deleteRole={deleteRole} fileRef={fileRef} upload={upload} flash={flash} />}
-          {section === 'invites' && <InvitesPage server={server} invites={invites} inviteMaxUses={inviteMaxUses} setInviteMaxUses={setInviteMaxUses} inviteDuration={inviteDuration} setInviteDuration={setInviteDuration} addInvite={addInvite} save={save} />}
+          {section === 'roles' && <RolesPage server={server} role={role} setSelectedRoleId={setSelectedRoleId} addRole={addRole} updateRole={updateRole} moveRole={moveRole} moveRoleTo={moveRoleTo} deleteRole={deleteRole} fileRef={fileRef} upload={upload} flash={flash} />}
+          {section === 'invites' && <InvitesPage server={server} invites={invites} inviteMaxUses={inviteMaxUses} setInviteMaxUses={setInviteMaxUses} inviteDuration={inviteDuration} setInviteDuration={setInviteDuration} addInvite={addInvite} save={save} inviteShareLink={inviteShareLink} />}
           {section === 'access' && <AccessPage server={server} save={save} settings={settings} saveSettings={saveSettings} />}
           {section === 'integrations' && <IntegrationsPage server={server} save={save} />}
-          {section === 'directory' && <><PageTitle title="Uygulama Dizini" description="Bu demo sunucuda uygulama dizini bağlantısı bulunmuyor." /><EmptyState title="Henüz bir uygulama yok" text="Sunucuna uygulama eklemek için daha sonra tekrar kontrol et." /></>}
+          {section === 'directory' && <DirectoryPage server={server} />}
           {section === 'safety' && <SafetyPage server={server} save={save} />}
           {section === 'audit' && <AuditPage server={server} />}
           {section === 'rules' && <RulesPage settings={settings} saveSettings={saveSettings} />}
@@ -162,7 +201,7 @@ function ServerPreview({ server }) {
   return <aside className={styles.previewCard}>
     <div className={styles.previewBanner} style={{ background: server.banner?.startsWith('linear-gradient') ? server.banner : undefined, backgroundImage: server.banner?.startsWith('data:') ? `url(${server.banner})` : undefined }} />
     <div className={styles.previewIcon} style={{ backgroundColor: server.color }}>{server.icon ? <img src={server.icon} alt="" /> : server.name?.[0]?.toUpperCase()}</div>
-    <strong>{server.name}</strong><span className={styles.muted}>🟢 {server.members?.length || 1} Üye</span><span className={styles.muted}>Oluşturulma: {new Intl.DateTimeFormat('tr-TR', { month: 'short', year: 'numeric' }).format(server.createdAt || Date.now())}</span>
+    <strong>{server.name}</strong><span className={styles.muted}>{server.members?.length || 1} Üye</span><span className={styles.muted}>Oluşturulma: {new Intl.DateTimeFormat('tr-TR', { month: 'short', year: 'numeric' }).format(server.createdAt || Date.now())}</span>
   </aside>
 }
 
@@ -173,7 +212,13 @@ function TagSettings({ server, me, save, claimServerTag }) {
   const [color, setColor] = useState(tag.color || '#9b7cff')
   const [enabled, setEnabled] = useState(Boolean(tag.enabled))
   const [error, setError] = useState('')
-  const apply = updates => save({ tag: { ...tag, text, icon, color, enabled, ...updates } }, 'Sunucu etiketi güncellendi')
+  const apply = updates => {
+    const nextEnabled = updates.enabled ?? enabled
+    const needsInvite = nextEnabled && !server.customInviteCode
+    const code = needsInvite ? (globalThis.crypto?.randomUUID?.().replaceAll('-', '').slice(0, 12) || `duckie${Date.now().toString(36)}`) : server.customInviteCode
+    const inviteUpdates = needsInvite ? { customInviteCode: code, invites: [...(server.invites || []), { code, createdAt: Date.now(), expiresAt: null, maxUses: null, uses: 0, createdBy: me?.username }] } : {}
+    save({ tag: { ...tag, text, icon, color, enabled, ...updates }, ...inviteUpdates }, 'Sunucu etiketi güncellendi')
+  }
   const saveTag = () => {
     if (!/^[\p{L}\p{N}_-]{1,4}$/u.test(text)) { setError('Etiket 1–4 harf, sayı, tire veya alt çizgi içerebilir.'); return }
     setError('')
@@ -185,7 +230,7 @@ function TagSettings({ server, me, save, claimServerTag }) {
     <PageTitle title="Sunucu Etiketi" description="Üyelerin adlarının yanında gösterilecek sunucu etiketini ve rozetini düzenle." />
     <div className={styles.tagPreview}><Avatar user={me} size={42} /><strong>{me?.displayName || me?.username}</strong><span className={styles.tagBadge} style={{ color, borderColor: `${color}66`, background: `${color}24` }}><ServerTagIcon icon={icon} size={18} />{tag.text || text || 'ETİKET'}</span></div>
     <div className={styles.narrow}>
-      <Field label="Etiket"><input className={styles.input} value={text} maxLength={4} placeholder="CORD" onChange={event => setText(event.target.value.toUpperCase())} onBlur={() => /^[\p{L}\p{N}_-]{1,4}$/u.test(text) && apply({ text: text.toUpperCase() })} /><p className={styles.muted}>En fazla 4 harf veya sayı kullanabilirsin.</p></Field>
+      <Field label="Etiket"><input className={styles.input} value={text} maxLength={4} placeholder="DUCKIE" onChange={event => setText(event.target.value.toUpperCase())} onBlur={() => /^[\p{L}\p{N}_-]{1,4}$/u.test(text) && apply({ text: text.toUpperCase() })} /><p className={styles.muted}>En fazla 4 harf veya sayı kullanabilirsin.</p></Field>
       <Field label="Rozet"><div className={styles.iconGrid}>{SERVER_TAG_ICONS.map(item => <button type="button" key={item} title={item} aria-label={`${item} rozeti`} className={`${styles.iconChoice} ${icon === item ? styles.choiceActive : ''}`} onClick={() => { setIcon(item); apply({ icon: item }) }}><ServerTagIcon icon={item} size={36} /></button>)}</div></Field>
       <Field label="Etiket rengi"><div className={styles.colorGrid}>{ROLE_COLORS.map(value => <button key={value} className={styles.colorChoice} style={{ background: value }} aria-label={value} onClick={() => { setColor(value); apply({ color: value }) }} />)}</div><input className={styles.colorInput} type="color" value={color} onChange={event => { setColor(event.target.value); apply({ color: event.target.value }) }} /></Field>
       <SettingToggle title="Üyelerin bu etiketi almasına izin ver" description="Etiketi alan üyelerin sunucudaki adlarının yanında görünür." checked={enabled} onChange={value => { setEnabled(value); apply({ enabled: value }) }} />
@@ -208,8 +253,8 @@ function BoostSettings({ server, save, flash }) {
     })
   }, [server.id, server.customInviteCode])
   const saveCode = async () => {
-    const normalized = code.trim().toLowerCase()
-    if (!/^[a-z0-9-]{3,24}$/.test(normalized)) { setError('Bağlantı en az 3 karakter olmalı; harf, sayı ve tire kullan.'); return }
+    const normalized = normalizeInviteCode(code)
+    if (!isValidInviteCode(normalized)) { setError('Bağlantı 3–24 harf, sayı veya tire içermeli ve uygulama adresleriyle çakışmamalı.'); return }
     const invite = { code: normalized, createdAt: Date.now(), expiresAt: null, maxUses: null, uses: 0, createdBy: 'Sunucu bağlantısı' }
     const invites = [...(server.invites || []).filter(item => item.code !== server.customInviteCode && item.code !== normalized), invite]
     const updatedServer = { ...server, customInviteCode: normalized, invites }
@@ -225,9 +270,9 @@ function BoostSettings({ server, save, flash }) {
     if (!result.ok) { setError(result.error); return }
     setLink(result.url)
     try { await navigator.clipboard.writeText(result.url); flash('Özel sunucu bağlantısı kopyalandı.') }
-    catch { window.prompt('Özel sunucu davet bağlantısı', result.url) }
+    catch { setError('Bağlantı kopyalanamadı. Davet adresini alanından seçip kopyalayabilirsin.') }
   }
-  return <><PageTitle title="Takviye Avantajları" description="Sunucunun takviye seviyesini ve açılan avantajları görüntüle." /><div className={styles.boostCard}><span className={styles.boostIcon}>✦</span><h2>Sunucu Seviyesi 0</h2><p>Bu sunucuda henüz takviye yok.</p><div className={styles.progress}><span /></div><small>Seviye 1 için 2 takviye gerekiyor</small><div className={styles.benefits}><span>✓ Rol ve izinler</span><span>✓ Varsayılan sunucu ayarları</span><span>× Özel sunucu simgesi</span><span>✓ Özel davet bağlantısı</span></div></div><section className={styles.vanityInvite}><h2>Özel Davet Bağlantısı</h2><p>En az 3 karakterli, bu sunucuya özel ve başka sunucular tarafından alınmamış bir bağlantı belirle.</p><div><span>cord.gg/</span><input className={styles.input} value={code} minLength={3} maxLength={24} placeholder="sunucu-adi" onChange={event => { setCode(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); setError('') }} /><button className={styles.primary} onClick={saveCode}>Kaydet</button></div>{server.customInviteCode && <button className={styles.subtle} onClick={copyLink}>Bağlantıyı Kopyala</button>}{(link || server.customInviteCode) && <small>{link || `https://cord.gg/${server.customInviteCode}`}</small>}{error && <p className={styles.error}>{error}</p>}</section></>
+  return <><PageTitle title="Özel Davet Bağlantısı" description="Sunucuna özel, akılda kalıcı bir davet adresi oluştur." /><section className={styles.vanityInvite}><h2>Özel Davet Bağlantısı</h2><p>duckie.com.tr/ sonrası için 3–24 karakterlik sunucuya özel bir kod belirle. Harf, sayı ve tire kullanabilirsin.</p><div><span>duckie.com.tr/</span><input className={styles.input} value={code} minLength={3} maxLength={24} placeholder="özeldavet" onChange={event => { setCode(event.target.value.normalize('NFC').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}-]/gu, '')); setError('') }} /><button className={styles.primary} onClick={saveCode}>Kaydet</button></div>{server.customInviteCode && <button className={styles.subtle} onClick={copyLink}>Bağlantıyı Kopyala</button>}{(link || server.customInviteCode) && <small>{link || inviteUrl(server.customInviteCode)}</small>}{error && <p className={styles.error}>{error}</p>}</section></>
 }
 
 function JoinSettings({ server, settings, saveSettings }) {
@@ -249,18 +294,53 @@ function EmptyState({ title, text }) { return <div className={styles.emptyState}
 function MembersPage({ server, roles, setMemberRole }) {
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
-  const members = (server.members || []).filter(member => `${member.displayName || ''} ${member.username || ''}`.toLowerCase().includes(query.toLowerCase()) && (!roleFilter || member.roleIds?.includes(roleFilter)))
+  const voiceParticipants = useStore(state => state.voiceParticipants)
+  const inVoiceChannel = useStore(state => state.inVoiceChannel)
+  const allMembers = new Map((server.members || []).map(member => [member.id, member]))
+  if (inVoiceChannel?.serverId === server.id) {
+    for (const participant of voiceParticipants) if (participant.user?.id) allMembers.set(participant.user.id, { ...participant.user, ...(allMembers.get(participant.user.id) || {}) })
+  }
+  const members = [...allMembers.values()].filter(member => `${member.displayName || ''} ${member.username || ''}`.toLowerCase().includes(query.toLowerCase()) && (!roleFilter || member.roleIds?.includes(roleFilter)))
   return <><PageTitle title="Sunucu Üyeleri" description="Sunucundaki üyeleri görüntüle ve rollerini yönet." /><div className={styles.memberTools}><input className={styles.input} value={query} onChange={event => setQuery(event.target.value)} placeholder="Kullanıcı adı veya ID'ye göre ara" /><select className={styles.input} value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="">Tüm roller</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select><span>{members.length} üye</span></div><div className={styles.memberTable}>{members.map(member => <div className={styles.memberRow} key={member.id}><Avatar user={member} size={34} showStatus /><div className={styles.memberIdentity}><strong>{member.displayName || member.username}{member.id === server.ownerId && <ServerOwnerCrown />}</strong><small>{member.username}</small></div><select value="" className={styles.input} onChange={event => event.target.value && setMemberRole(server.id, member.id, event.target.value, !(member.roleIds || []).includes(event.target.value))}><option value="">Rol ata/kaldır</option>{roles.map(role => <option key={role.id} value={role.id}>{(member.roleIds || []).includes(role.id) ? '✓ ' : '+ '}{role.name}</option>)}</select></div>)}</div>{!members.length && <EmptyState title="Üye bulunamadı" text="Aramanı değiştirmeyi dene." />}</>
 }
 
-function RolesPage({ server, role, setSelectedRoleId, addRole, updateRole, deleteRole, fileRef, upload, flash }) {
+function RolesPage({ server, role, setSelectedRoleId, addRole, updateRole, moveRole, moveRoleTo, deleteRole, fileRef, upload, flash }) {
   const [tab, setTab] = useState('view')
   const [permissionSearch, setPermissionSearch] = useState('')
-  const roles = server.roles || []
+  const [draggedRoleId, setDraggedRoleId] = useState('')
+  const [dropTarget, setDropTarget] = useState(null)
+  const roles = everyoneLast(server.roles)
   if (!roles.length) return <><PageTitle title="Roller" /><button className={styles.primary} onClick={addRole}>Rol Oluştur</button></>
-  return <div className={styles.rolesLayout}><aside className={styles.roleList}><div className={styles.roleListHead}><button onClick={() => setTab('view')}>← Geri</button><button onClick={addRole}>+</button></div>{roles.map(item => <button key={item.id} className={`${styles.rolePick} ${role?.id === item.id ? styles.roleSelected : ''}`} onClick={() => { setSelectedRoleId(item.id); setTab('view') }}><span style={{ background: item.color }} />{item.name}</button>)}</aside><div className={styles.roleEditor}><PageTitle title={`Rolü Düzenle — ${role?.name || ''}`} /><div className={styles.roleTabs}>{[['view', 'Görünüm'], ['permissions', 'İzinler'], ['links', 'Bağlantılar'], ['members', `Üyeleri Yönet (${server.members?.filter(member => member.roleIds?.includes(role?.id)).length || 0})`]].map(([id, label]) => <button key={id} className={tab === id ? styles.selectedRoleTab : ''} onClick={() => setTab(id)}>{label}</button>)}</div>{tab === 'view' && <>
+  return <div className={styles.rolesLayout}><aside className={styles.roleList}><div className={styles.roleListHead}><button onClick={() => setTab('view')}>← Geri</button><button onClick={addRole}>+</button></div>{roles.map((item, index) => {
+    const dropPosition = dropTarget?.roleId === item.id ? dropTarget.position : ''
+    const className = [styles.rolePickRow, draggedRoleId === item.id ? styles.roleDragging : '', dropPosition === 'before' ? styles.roleDropBefore : '', dropPosition === 'after' ? styles.roleDropAfter : ''].filter(Boolean).join(' ')
+    return <div key={item.id} className={className} draggable={item.name !== '@everyone'} onDragStart={event => {
+      if (item.name === '@everyone') { event.preventDefault(); return }
+      event.dataTransfer.effectAllowed = 'move'
+      event.dataTransfer.setData('text/plain', item.id)
+      setDraggedRoleId(item.id)
+    }} onDragOver={event => {
+      if (!draggedRoleId || draggedRoleId === item.id || item.name === '@everyone') return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      const bounds = event.currentTarget.getBoundingClientRect()
+      setDropTarget({ roleId: item.id, position: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after' })
+    }} onDrop={event => {
+      event.preventDefault()
+      const roleId = event.dataTransfer.getData('text/plain') || draggedRoleId
+      if (item.name === '@everyone') { setDraggedRoleId(''); setDropTarget(null); return }
+      const bounds = event.currentTarget.getBoundingClientRect()
+      const position = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after'
+      moveRoleTo(roleId, item.id, position)
+      setDraggedRoleId('')
+      setDropTarget(null)
+    }} onDragEnd={() => { setDraggedRoleId(''); setDropTarget(null) }}>
+      <button className={`${styles.rolePick} ${role?.id === item.id ? styles.roleSelected : ''}`} onClick={() => { setSelectedRoleId(item.id); setTab('view') }}><span style={{ background: item.color }} />{item.name}</button><div className={styles.roleOrder}><button type="button" aria-label={`${item.name} rolünü yukarı taşı`} disabled={item.name === '@everyone' || index === 0} onClick={() => moveRole(item.id, -1)}>↑</button><button type="button" aria-label={`${item.name} rolünü aşağı taşı`} disabled={item.name === '@everyone' || index >= roles.length - 2} onClick={() => moveRole(item.id, 1)}>↓</button></div>
+    </div>
+  })}</aside><div className={styles.roleEditor}><PageTitle title={`Rolü Düzenle — ${role?.name || ''}`} /><div className={styles.roleTabs}>{[['view', 'Görünüm'], ['permissions', 'İzinler'], ['links', 'Bağlantılar'], ['members', `Üyeleri Yönet (${server.members?.filter(member => member.roleIds?.includes(role?.id)).length || 0})`]].map(([id, label]) => <button key={id} className={tab === id ? styles.selectedRoleTab : ''} onClick={() => setTab(id)}>{label}</button>)}</div>{tab === 'view' && <>
     <Field label="Rol adı"><input className={styles.input} value={role?.name || ''} onChange={event => updateRole({ name: event.target.value })} /></Field>
-    <Divider /><Field label="Rol Stili"><div className={styles.roleStyles}>{ROLE_STYLES.map(([id, label]) => <button className={`${styles.roleStyle} ${role?.style === id ? styles.choiceActive : ''}`} key={id} onClick={() => updateRole({ style: id })}><span className={`${styles.rolePreview} ${styles[`role_${id}`]}`} style={{ '--role-color': role?.color }}>Wumpus<span> kayalar cidden eski</span></span>{label}</button>)}</div></Field>
+    <SettingToggle title="Bu role sahip üyeleri ayrı göster" description="Üye listesinde bu rol için ayrı bir grup oluşturur. Rol sırası, grupların sırasını belirler." checked={Boolean(role?.separateMembers)} onChange={checked => updateRole({ separateMembers: checked })} />
+    <Divider /><Field label="Rol Stili"><div className={styles.roleStyles}>{ROLE_STYLES.map(([id, label]) => <button className={`${styles.roleStyle} ${role?.style === id ? styles.choiceActive : ''}`} key={id} onClick={() => updateRole({ style: id })}><span className={`${styles.rolePreview} ${styles[`role_${id}`]}`} style={{ '--role-color': role?.color }}><span className={styles.rolePreviewAvatar}>{server.icon ? <img src={server.icon} alt="" /> : (server.letter || server.name || 'C').slice(0, 1)}</span><span className={styles.rolePreviewCopy}><strong>Duckie üyesi</strong><small>Topluluğa hoş geldin</small></span></span>{label}</button>)}</div></Field>
     <Field label="Rol rengi"><div className={styles.colorGrid}>{ROLE_COLORS.map(color => <button key={color} className={styles.colorChoice} style={{ background: color }} onClick={() => updateRole({ color })} />)}</div><input className={styles.colorInput} type="color" value={role?.color || '#9b7cff'} onChange={event => updateRole({ color: event.target.value })} /></Field>
     <Field label="Rol simgesi"><input ref={fileRef} type="file" accept="image/*" className={styles.hidden} onChange={event => upload(event.target.files?.[0], icon => updateRole({ icon }), 256 * 1024)} /><button className={styles.primary} onClick={() => fileRef.current?.click()}>Görsel Seç</button>{role?.icon && <><img className={styles.roleIcon} src={role.icon} alt="Rol simgesi" /><button className={styles.subtle} onClick={() => updateRole({ icon: '' })}>Simgeyi Kaldır</button></>}</Field>
   </>}{tab === 'permissions' && <>
@@ -278,8 +358,8 @@ const PERMISSION_GROUPS = [
     ['viewChannels', 'Kanalları Görüntüle', 'Varsayılan olarak üyelerin kanalları görüntüleyebilmesini sağlar (özel kanallar hariç).'],
     ['manageChannels', 'Kanalları Yönet', 'Üyelere kanal oluşturma, düzenleme ve silme izni verir.'],
     ['manageRoles', 'Rolleri Yönet', 'Üyelere yeni roller oluşturma ve kendi rollerinden düşük rolleri düzenleme izni verir.'],
-    ['createExpressions', 'İfadeler Oluştur', 'Üyelerin bu sunucuya özel emoji, çıkartma ve ses ekleyebilmesini sağlar.'],
-    ['manageExpressions', 'İfadeleri Yönet', 'Üyelerin bu sunucuya özel emoji, çıkartma ve sesleri düzenleyip kaldırmasını sağlar.'],
+    ['createExpressions', 'İfadeler Oluştur', 'Üyelerin bu sunucuya özel çıkartma ve ses ekleyebilmesini sağlar.'],
+    ['manageExpressions', 'İfadeleri Yönet', 'Üyelerin bu sunucuya özel çıkartma ve sesleri düzenleyip kaldırmasını sağlar.'],
     ['viewAuditLog', 'Denetim Kaydını Görüntüle', 'Üyelerin sunucuda yapılan değişiklikleri takip edebilmesini sağlar.'],
     ['manageWebhooks', "Webhook'ları Yönet", 'Üyelere bu sunucuya mesaj paylaşabilen webhook oluşturma, düzenleme ve silme izni verir.'],
     ['manageServer', 'Sunucuyu Yönet', 'Sunucu adını, bölgesini, davetlerini ve temel ayarlarını değiştirme izni verir.'],
@@ -300,7 +380,6 @@ const PERMISSION_GROUPS = [
     ['embedLinks', 'Bağlantı Yerleştir', 'Mesajlardaki bağlantıların gömülü önizlemesini gösterir.'],
     ['attachFiles', 'Dosya Ekle', 'Üyelerin metin kanallarına dosya yükleyebilmesini sağlar.'],
     ['addReactions', 'Tepki Ekle', 'Üyelerin mesajlara tepki eklemesini sağlar.'],
-    ['useExternalEmojis', 'Harici Emoji Kullan', 'Üyelerin başka sunuculardan emoji kullanmasına izin verir.'],
     ['useExternalStickers', 'Harici Çıkartmalar Kullan', 'Üyelerin başka sunuculardan çıkartma kullanmasına izin verir.'],
     ['mentionEveryone', '@everyone, @here kullan ve Tüm Rollerden bahset', 'Üyelerin herkesten veya kanalda çevrimiçi olanlardan bahsetmesini sağlar.'],
     ['manageMessages', 'Mesajları Yönet', 'Üyelerin diğer üyelerin mesajlarını silmesini veya sabitlemesini sağlar.'],
@@ -339,19 +418,72 @@ const PERMISSION_GROUPS = [
 ]
 function updateMember(serverId, userId, roleId, enabled) { useStore.getState().setMemberRole(serverId, userId, roleId, enabled) }
 
-function InvitesPage({ server, invites, inviteMaxUses, setInviteMaxUses, inviteDuration, setInviteDuration, addInvite, save }) {
-  return <><PageTitle title="Davetler" description="Herkesin katılmak için kullanabileceği bir davet bağlantısı oluştur veya arkadaşlarını davet et." /><div className={styles.inviteControls}><label>Süre<select className={styles.input} value={inviteDuration} onChange={event => setInviteDuration(event.target.value)}><option value="7d">7 gün</option><option value="1d">1 gün</option><option value="1h">1 saat</option><option value="never">Süresiz</option></select></label><label>Maksimum kullanım<select className={styles.input} value={inviteMaxUses} onChange={event => setInviteMaxUses(event.target.value)}>{['Sınırsız', '1', '5', '10', '25', '100'].map(item => <option key={item}>{item}</option>)}</select></label><button className={styles.primary} onClick={addInvite}>Davet Bağlantısı Oluştur</button></div><div className={styles.inviteList}>{invites.length ? invites.map(invite => <div className={styles.inviteRow} key={invite.code}><code>{invite.code}</code><span>{invite.createdBy || 'Sen'}</span><span>{invite.uses || 0}/{invite.maxUses || '∞'} kullanım</span><span>{invite.expiresAt ? `${new Date(invite.expiresAt).toLocaleDateString('tr-TR')} tarihinde sona eriyor` : 'Süresiz'}</span><button className={styles.dangerText} onClick={() => save({ invites: invites.filter(item => item.code !== invite.code) }, 'Davet bağlantısı iptal edildi')}>İptal Et</button></div>) : <EmptyState title="Aktif davet bağlantısı yok" text="Bir davet bağlantısı oluşturup paylaş." />}</div></>
+function InvitesPage({ server, invites, inviteMaxUses, setInviteMaxUses, inviteDuration, setInviteDuration, addInvite, save, inviteShareLink }) {
+  return <><PageTitle title="Davetler" description="Herkesin katılmak için kullanabileceği bir davet bağlantısı oluştur veya arkadaşlarını davet et." /><div className={styles.inviteControls}><label>Süre<select className={styles.input} value={inviteDuration} onChange={event => setInviteDuration(event.target.value)}><option value="7d">7 gün</option><option value="1d">1 gün</option><option value="1h">1 saat</option><option value="never">Süresiz</option></select></label><label>Maksimum kullanım<select className={styles.input} value={inviteMaxUses} onChange={event => setInviteMaxUses(event.target.value)}>{['Sınırsız', '1', '5', '10', '25', '100'].map(item => <option key={item}>{item}</option>)}</select></label><button className={styles.primary} onClick={addInvite}>Davet Bağlantısı Oluştur</button></div>{inviteShareLink && <label className={styles.inviteShareLink}>Oluşturulan davet bağlantısı<input className={styles.input} readOnly value={inviteShareLink} onFocus={event => event.currentTarget.select()} /></label>}<div className={styles.inviteList}>{invites.length ? invites.map(invite => <div className={styles.inviteRow} key={invite.code}><code>{invite.code}</code><span>{invite.createdBy || 'Sen'}</span><span>{invite.uses || 0}/{invite.maxUses || '∞'} kullanım</span><span>{invite.expiresAt ? `${new Date(invite.expiresAt).toLocaleDateString('tr-TR')} tarihinde sona eriyor` : 'Süresiz'}</span><button className={styles.dangerText} onClick={() => save({ invites: invites.filter(item => item.code !== invite.code) }, 'Davet bağlantısı iptal edildi')}>İptal Et</button></div>) : <EmptyState title="Aktif davet bağlantısı yok" text="Bir davet bağlantısı oluşturup paylaş." />}</div></>
 }
 
 function AccessPage({ server, save, settings, saveSettings }) {
   const access = server.access || 'invite'
-  return <><PageTitle title="Erişim" description="İnsanların sunucuna nasıl katılabileceğini seç." /><div className={styles.accessCards}>{[['invite', '♙', 'Yalnızca Davet', 'İnsanlar bir davetle sunucuna doğrudan katılabilir.'], ['application', '✉', 'Başvur ve Katıl', 'İnsanlar katılmak için bir başvuru göndermeli ve onaylanmalı.'], ['discoverable', '◎', 'Keşfedilebilir', 'Sunucunu dizinde görünür yap.']].map(([id, icon, title, description]) => <button key={id} className={`${styles.accessCard} ${access === id ? styles.accessSelected : ''}`} onClick={() => save({ access: id, communityEnabled: id !== 'invite' }, 'Sunucu erişimi güncellendi')}><span>{icon}</span><strong>{title}</strong><small>{description}</small></button>)}</div><Divider /><SettingToggle title="Sunucu Kuralları" description="Üyeler, sunucuda sohbet edebilmek için önce kuralları kabul etmelidir." checked={Boolean(settings.rulesEnabled)} onChange={value => saveSettings({ rulesEnabled: value })} /><RulesEditor rules={settings.rules || []} onChange={rules => saveSettings({ rules })} /></>
+  return <><PageTitle title="Erişim" description="İnsanların sunucuna nasıl katılabileceğini seç." /><div className={styles.accessCards}>{[['invite', '+', 'Yalnızca Davet', 'İnsanlar bir davetle sunucuna doğrudan katılabilir.'], ['application', 'A', 'Başvur ve Katıl', 'İnsanlar katılmak için bir başvuru göndermeli ve onaylanmalı.'], ['discoverable', '◎', 'Keşfedilebilir', 'Sunucunu dizinde görünür yap.']].map(([id, icon, title, description]) => <button key={id} className={`${styles.accessCard} ${access === id ? styles.accessSelected : ''}`} onClick={() => save({ access: id, communityEnabled: id !== 'invite' }, 'Sunucu erişimi güncellendi')}><span>{icon}</span><strong>{title}</strong><small>{description}</small></button>)}</div><Divider /><SettingToggle title="Sunucu Kuralları" description="Üyeler, sunucuda sohbet edebilmek için önce kuralları kabul etmelidir." checked={Boolean(settings.rulesEnabled)} onChange={value => saveSettings({ rulesEnabled: value })} /><RulesEditor rules={settings.rules || []} onChange={rules => saveSettings({ rules })} /></>
 }
 function RulesEditor({ rules, onChange }) { const [value, setValue] = useState(''); return <div className={styles.rulesBox}><h3>KURALLAR</h3>{rules.map((rule, index) => <div className={styles.ruleItem} key={`${index}-${rule}`}>{rule}<button onClick={() => onChange(rules.filter((_, i) => i !== index))}>×</button></div>)}<form className={styles.addRule} onSubmit={event => { event.preventDefault(); if (value.trim()) { onChange([...rules, value.trim()]); setValue('') } }}><input className={styles.input} value={value} onChange={event => setValue(event.target.value)} placeholder="Bir kural gir" /><button type="submit">+ Bir kural ekle</button></form><div className={styles.ruleExamples}>{['Nezaket kurallarına uy ve saygılı ol', 'Spam veya kendi reklamını yapmak yasaktır', 'Yaş sınırlı içerikler yasaktır'].map(item => <button key={item} onClick={() => onChange([...rules, item])}>{item}</button>)}</div></div> }
 
-function IntegrationsPage({ server, save }) { const [name, setName] = useState(''); const integrations = server.integrations || []; return <><PageTitle title="Entegrasyonlar" description="Sunucunu webhook ve bağlı uygulamalarla özelleştir." /><div className={styles.integrationCard}><div><strong>Webhook'lar</strong><small>{integrations.length} webhook</small></div><form onSubmit={event => { event.preventDefault(); if (!name.trim()) return; save({ integrations: [...integrations, { id: crypto.randomUUID(), name: name.trim(), createdAt: Date.now(), url: `https://hooks.cord.local/${crypto.randomUUID()}` }] }, 'Webhook oluşturuldu'); setName('') }}><input className={styles.input} value={name} onChange={event => setName(event.target.value)} placeholder="Webhook adı" /><button className={styles.primary}>Webhook Oluştur</button></form></div>{integrations.map(item => <div className={styles.integrationRow} key={item.id}><span>{item.name}</span><code>{item.url}</code><button className={styles.dangerText} onClick={() => save({ integrations: integrations.filter(entry => entry.id !== item.id) }, 'Webhook silindi')}>Sil</button></div>)}<Divider /><div className={styles.integrationCard}><div><strong>Kanallar Takip Edildi</strong><small>0 kanal</small></div><span className={styles.muted}>Bağlantı kurmak için uygulama seç</span></div><EmptyState title="Henüz bir uygulama yok" text="Uygulamalar sunucuna bağlandığında burada listelenir." /></> }
+function IntegrationsPage({ server, save }) {
+  // Gerçek webhook'lar: anahtar yalnızca oluşturulunca bir kez gösterilir (sunucu: botPlatform.js)
+  const textChannels = (server.channels || []).filter(channel => channel.type === 'text')
+  const [webhooks, setWebhooks] = useState([])
+  const [name, setName] = useState('')
+  const [channelId, setChannelId] = useState(textChannels[0]?.id || '')
+  const [created, setCreated] = useState(null)
+  const [error, setError] = useState('')
+  const call = async (path, method = 'GET', body) => {
+    const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(server.id)}/webhooks${path}`), { method, headers: { Authorization: `Bearer ${getAuthToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+    const result = response.status === 204 ? {} : await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(result.message || 'İşlem tamamlanamadı.')
+    return result
+  }
+  const load = () => call('').then(result => setWebhooks(result.webhooks || [])).catch(reason => setError(reason.message))
+  useEffect(() => { load() }, [server.id])
+  const create = async event => {
+    event.preventDefault()
+    if (!name.trim() || !channelId) return
+    setError('')
+    try { const result = await call('', 'POST', { name: name.trim(), channelId }); setCreated(result.webhook); setName(''); load() } catch (reason) { setError(reason.message) }
+  }
+  const remove = async id => { setError(''); try { await call(`/${id}`, 'DELETE'); if (created?.id === id) setCreated(null); load() } catch (reason) { setError(reason.message) } }
+  return <><PageTitle title="Entegrasyonlar" description="Sunucunu webhook ve bağlı uygulamalarla özelleştir." /><SettingToggle title="Bot davetine izin ver" description="Açıkken sunucuyu yönetebilen üyeler bu sunucuya bot ekleyebilir. Kapalıyken hiçbir bot davet edilemez." checked={Boolean(server.allowBotInvites)} onChange={value => save({ allowBotInvites: value }, value ? 'Bot daveti açıldı' : 'Bot daveti kapatıldı')} /><Divider />
+    <div className={styles.integrationCard}><div><strong>Webhook'lar</strong><small>{webhooks.length} webhook · Dış servisler bu adrese mesaj gönderir</small></div>
+      <form onSubmit={create}><input className={styles.input} value={name} onChange={event => setName(event.target.value)} placeholder="Webhook adı" maxLength={80} /><select className={styles.input} value={channelId} onChange={event => setChannelId(event.target.value)} aria-label="Webhook kanalı">{textChannels.map(channel => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}</select><button className={styles.primary}>Webhook Oluştur</button></form></div>
+    {error && <p className={styles.dangerText} role="alert">{error}</p>}
+    {created && <div className={styles.integrationRow}><span>{created.name} adresi (yalnızca şimdi gösterilir)</span><code>{created.url}</code><button className={styles.primary} onClick={() => navigator.clipboard?.writeText(created.url).catch(() => {})}>Kopyala</button></div>}
+    {webhooks.map(item => <div className={styles.integrationRow} key={item.id}><span>{item.name}</span><code>#{textChannels.find(channel => String(channel.id) === String(item.channelId))?.name || 'silinmiş kanal'}</code><button className={styles.dangerText} onClick={() => remove(item.id)}>Sil</button></div>)}
+    <Divider /><InstalledApps server={server} /></> }
 
-function SafetyPage({ server, save }) { return <><PageTitle title="Güvenlik Kurulumu" description="Sunucu üyeleri için temel güvenlik ve moderasyon ayarları." /><SettingToggle title="Topluluk kurallarını kabul etmeyi zorunlu kıl" description="Kuralları kabul etmeyen üyeler mesaj gönderemez." checked={Boolean(server.settings?.rulesEnabled)} onChange={value => save({ settings: { ...server.settings, rulesEnabled: value } }, 'Güvenlik ayarları güncellendi')} /><SettingSelect label="Doğrulama seviyesi" value={server.settings?.verification || 'low'} onChange={value => save({ settings: { ...server.settings, verification: value } }, 'Doğrulama seviyesi güncellendi')} options={['low', 'medium', 'high', 'highest'].map((item, index) => [item, ['Yok', 'Düşük', 'Orta', 'Yüksek'][index]])} /><SettingToggle title="Şüpheli dosya bağlantılarını engelle" checked={server.settings?.blockSuspicious !== false} onChange={value => save({ settings: { ...server.settings, blockSuspicious: value } }, 'Dosya güvenliği ayarı güncellendi')} /><div className={styles.checkGrid}><span>✓ Roller ve izinler</span><span>✓ Varsayılan sunucu ayarları</span><span>× Üyeler veya botlar</span><span>× Sunucu simgesi ve takviye avantajları</span></div></> }
+// Sunucudaki botlar
+function InstalledApps({ server }) {
+  const bots = (server.members || []).filter(member => member.isBot)
+  return <div className={styles.integrationCard}><div><strong>Bağlı uygulamalar</strong><small>{bots.length} bot</small></div>{bots.length ? <div>{bots.map(bot => <div key={bot.id} className={styles.integrationRow}><span>{bot.displayName || bot.username}</span><code>@{bot.username}</code></div>)}</div> : <span className={styles.muted}>Uygulama Dizini'nden veya bir davet bağlantısıyla bot ekleyebilirsin.</span>}</div>
+}
+
+// Herkese açık botların listesi
+function DirectoryPage({ server }) {
+  const [query, setQuery] = useState('')
+  const [apps, setApps] = useState(null)
+  const [storeApp, setStoreApp] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetch(apiUrl(`/api/applications/directory?q=${encodeURIComponent(query)}`), { headers: { Authorization: `Bearer ${getAuthToken()}` }, cache: 'no-store' }).then(response => response.json()).then(result => setApps(result.applications || [])).catch(() => setApps([]))
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [query])
+  return <><PageTitle title="Uygulama Dizini" description="Herkese açık botları keşfet ve sunucuna ekle." />{storeApp && <AppStore appId={storeApp} onClose={() => setStoreApp('')} />}
+    <input className={styles.input} value={query} onChange={event => setQuery(event.target.value)} placeholder="Uygulama ara" aria-label="Uygulama ara" />
+    {!server.allowBotInvites && <p className={styles.muted}>Bu sunucuda bot daveti kapalı. Eklemeden önce Güvenlik Kurulumu bölümünden aç.</p>}
+    {apps === null ? <p className={styles.muted}>Yükleniyor…</p> : !apps.length ? <EmptyState title="Uygulama bulunamadı" text="Geliştiriciler botlarını herkese açtığında burada listelenir." /> : apps.map(app => <div key={app.id} className={styles.integrationRow}><span><strong>{app.name}</strong> · {app.serverCount} sunucu{app.description ? ` · ${app.description}` : ''}</span><code>{app.tags.join(', ')}</code><span style={{ display: 'flex', gap: 6 }}><button type="button" className={styles.primary} onClick={() => setStoreApp(app.id)}>Mağaza</button><a className={styles.primary} href={`/oauth2/authorize?client_id=${encodeURIComponent(app.id)}&scope=bot`}>Sunucuya ekle</a></span></div>)}
+  </>
+}
+
+function SafetyPage({ server, save }) { return <><PageTitle title="Güvenlik Kurulumu" description="Sunucu üyeleri için temel güvenlik ve moderasyon ayarları." /><SettingToggle title="Bot davetine izin ver" description="Açıkken sunucuyu yönetebilen üyeler bu sunucuya bot ekleyebilir. Kapalıyken hiçbir bot davet edilemez." checked={Boolean(server.allowBotInvites)} onChange={value => save({ allowBotInvites: value }, value ? 'Bot daveti açıldı' : 'Bot daveti kapatıldı')} /><SettingToggle title="Topluluk kurallarını kabul etmeyi zorunlu kıl" description="Kuralları kabul etmeyen üyeler mesaj gönderemez." checked={Boolean(server.settings?.rulesEnabled)} onChange={value => save({ settings: { ...server.settings, rulesEnabled: value } }, 'Güvenlik ayarları güncellendi')} /><SettingSelect label="Doğrulama seviyesi" value={server.settings?.verification || 'low'} onChange={value => save({ settings: { ...server.settings, verification: value } }, 'Doğrulama seviyesi güncellendi')} options={['low', 'medium', 'high', 'highest'].map((item, index) => [item, ['Yok', 'Düşük', 'Orta', 'Yüksek'][index]])} /><SettingToggle title="Şüpheli dosya bağlantılarını engelle" checked={server.settings?.blockSuspicious !== false} onChange={value => save({ settings: { ...server.settings, blockSuspicious: value } }, 'Dosya güvenliği ayarı güncellendi')} /><div className={styles.checkGrid}><span>✓ Roller ve izinler</span><span>✓ Varsayılan sunucu ayarları</span><span>× Üyeler veya botlar</span><span>× Sunucu simgesi ve takviye avantajları</span></div></> }
 
 function AuditPage({ server }) { const entries = server.auditLog || []; return <><PageTitle title="Denetim Kaydı" description="Bu sunucuda yapılan ayar değişikliklerini görüntüle." /><div className={styles.filters}><label>Kullanıcıya göre filtrele<select><option>Tüm Kullanıcılar</option>{[...new Set(entries.map(item => item.actor))].map(item => <option key={item}>{item}</option>)}</select></label><label>Eyleme göre filtrele<select><option>Tüm Eylemler</option>{[...new Set(entries.map(item => item.action))].map(item => <option key={item}>{item}</option>)}</select></label></div>{entries.length ? entries.map(entry => <div className={styles.auditRow} key={entry.id}><strong>{entry.actor}</strong><span>{entry.action}</span><time>{new Date(entry.timestamp).toLocaleString('tr-TR')}</time></div>) : <EmptyState title="Henüz kayıt yok" text="Sunucu ayarları değiştikçe denetim kayıtları burada görünür." />}</> }
 

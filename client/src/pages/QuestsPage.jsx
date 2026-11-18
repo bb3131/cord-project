@@ -1,1 +1,5 @@
-export default function QuestsPage(){return <div style={{padding:24}}><h1>Görevler</h1><p style={{color:'#b5bac1'}}>Topluluk görevleri yakında burada.</p></div>}
+import FeatureLandingPage from '../components/FeatureLandingPage'
+
+export default function QuestsPage() {
+  return <FeatureLandingPage eyebrow="Topluluk etkinlikleri" title="Görevler" description="Duckie topluluklarıyla birlikte tamamlayabileceğin etkinlikler ve kazanımlar burada görünecek." icon="✧" />
+}

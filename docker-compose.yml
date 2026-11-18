@@ -1,0 +1,61 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      APP_ORIGIN: https://${DOMAIN:?Set DOMAIN in the root .env}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-https://${DOMAIN},http://tauri.localhost,tauri://localhost}
+      AUTH_DATA_FILE: /app/server/data/accounts.json
+      MEDIA_TEMP_DIRECTORY: /tmp
+    volumes:
+      - ./server/data:/app/server/data
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in the root .env}
+      INVITE_DOMAIN: ${INVITE_DOMAIN:-duckie.gg}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./downloads:/srv/downloads:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,55 @@
+name: Duckie Windows installer
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify updater signing is configured
+        shell: pwsh
+        run: |
+          $config = Get-Content client/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($config.plugins.updater.pubkey -like 'REPLACE_*') {
+            throw 'Set the generated Tauri updater public key in client/src-tauri/tauri.conf.json before publishing a desktop release.'
+          }
+
+      - name: Build, sign and publish Duckie setup
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: client
+          tauriScript: npm run tauri
+          args: --bundles nsis
+          tagName: ${{ github.ref_name }}
+          releaseName: Duckie ${{ github.ref_name }}
+          releaseBody: "Duckie Windows uygulama kurulumu ve otomatik güncelleme dosyaları."
+          releaseDraft: false
+          prerelease: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          releaseAssetNamePattern: Duckie-Setup.exe

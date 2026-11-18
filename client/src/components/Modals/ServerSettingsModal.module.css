@@ -16,11 +16,11 @@
 .close { position: fixed; z-index: 2; top: 28px; right: 30px; width: 42px; height: 42px; border: 2px solid #949ba4; border-radius: 50%; background: transparent; color: #c5c7ce; cursor: pointer; font-size: 28px; line-height: 1; }
 .close:hover { border-color: #fff; color: #fff; }
 .close small { position: absolute; top: 43px; left: 0; width: 100%; color: #949ba4; font-size: 10px; }
-.toast { position: fixed; z-index: 8; top: 20px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border: 1px solid #45464d; border-radius: 6px; background: #292a30; color: #73d9a0; box-shadow: 0 8px 25px #0008; font-size: 13px; }
+.toast { position: fixed; z-index: 8; top: 20px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border: 1px solid #45464d; border-radius: 6px; background: #292a30; color: #73d9a0; box-shadow: 0 8px 24px rgba(0,0,0,.28); font-size: 13px; }
 .profileLayout { display: grid; grid-template-columns: minmax(350px, 560px) 300px; gap: 40px; align-items: start; }
 .formColumn { max-width: 560px; }
 .previewCard { position: sticky; top: 24px; overflow: hidden; padding: 0 15px 15px; border: 1px solid #393a40; border-radius: 14px; background: #292a30; }
-.previewBanner { height: 118px; margin: 0 -15px; background: linear-gradient(145deg,#141414,#46464b); background-size: cover; background-position: center; }
+.previewBanner { height: 118px; margin: 0 -15px; background: #141414; background-size: cover; background-position: center; }
 .previewIcon { width: 70px; height: 70px; display: grid; place-items: center; margin-top: -36px; border: 4px solid #292a30; border-radius: 20px; color: #fff; font-size: 25px; font-weight: 700; }
 .previewIcon img { width: 100%; height: 100%; border-radius: 16px; object-fit: cover; }
 .previewCard > strong, .previewCard > span { display: block; margin-top: 6px; font-size: 12px; }
@@ -85,7 +85,7 @@
 .radioOptions { display: flex; flex-direction: column; gap: 12px; color: #c9cbd1; font-size: 13px; }
 .radioOptions label { display: flex; align-items: center; gap: 10px; }
 .radioOptions input { accent-color: #5865f2; }
-.boostCard, .communityCard, .templateCard, .dangerCard { max-width: 780px; padding: 26px; border: 1px solid #35363c; border-radius: 10px; background: #202126; }
+.boostCard, .communityCard, .templateCard, .dangerCard { max-width: 780px; padding: 26px; border:1px solid transparent; border-radius: 10px; background: #202126; }
 .boostCard { text-align: center; }
 .boostIcon { color: #f0b232; font-size: 38px; }
 .boostCard h2, .communityCard h2, .templateCard h2 { margin: 6px 0; font-size: 18px; }
@@ -128,6 +128,7 @@
 .rolePick { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; margin: 2px 0; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; color: #e1e2e6; cursor: pointer; text-align: left; font-size: 12px; }
 .rolePick:hover, .roleSelected { background: #303136; }
 .rolePick span { width: 11px; height: 11px; border-radius: 50%; }
+.rolePickRow{position:relative;display:flex;align-items:center;gap:2px;border-radius:5px}.rolePickRow[draggable="true"]{cursor:grab}.rolePickRow[draggable="true"]:active{cursor:grabbing}.rolePickRow .rolePick{flex:1;min-width:0}.roleOrder{display:flex;flex-direction:column}.roleOrder button{width:21px;height:16px;padding:0;border:0;border-radius:3px;background:transparent;color:var(--text-muted);font-size:10px;line-height:1;cursor:pointer}.roleOrder button:hover:not(:disabled){background:var(--panel-hover);color:var(--text-primary)}.roleOrder button:disabled{opacity:.25;cursor:default}.roleDragging{opacity:.4}.roleDropBefore::before,.roleDropAfter::after{position:absolute;z-index:2;right:4px;left:4px;height:2px;border-radius:2px;background:var(--accent-bright);content:"";pointer-events:none}.roleDropBefore::before{top:-2px}.roleDropAfter::after{bottom:-2px}
 .roleEditor { padding: 38px 26px 64px 0; }
 .roleEditor .pageTitle { margin-bottom: 15px; }
 .roleTabs { display: flex; gap: 24px; margin-bottom: 20px; border-bottom: 1px solid #35363c; }
@@ -148,7 +149,7 @@
 .inviteRow code, .integrationRow code { color: #949ba4; }
 .inviteRow span:first-of-type { flex: 1; }
 .accessCards { display: grid; max-width: 800px; grid-template-columns: repeat(3,1fr); gap: 9px; margin: 22px 0; padding: 9px; border-radius: 9px; background: #17181c; }
-.accessCard { display: flex; min-height: 132px; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #c9cbd1; cursor: pointer; text-align: center; }
+.accessCard { display: flex; min-height: 132px; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 12px; border:1px solid transparent; border-radius: 8px; background: transparent; color: #c9cbd1; cursor: pointer; text-align: center; }
 .accessCard > span { font-size: 23px; }
 .accessCard strong { font-size: 13px; }
 .accessCard small { max-width: 180px; color: #949ba4; font-size: 10px; line-height: 1.4; }
@@ -190,7 +191,7 @@
 .pageTitle h1, .field, .settingToggle strong, .permissionGroup h2 { color: var(--text-primary); }
 .navGroup, .divider, .permissionGroup .settingToggle, .roleTabs, .inviteRow, .integrationRow, .auditRow { border-color: var(--border-subtle); }
 .previewCard, .boostCard, .communityCard, .templateCard, .vanityInvite, .memberTable,
-.roleList, .roleEditor, .iconChoice, .colorInput, .integrationCard, .library, .accessCards,
+.roleList, .iconChoice, .colorInput, .integrationCard, .library, .accessCards,
 .rulesBox, .tagPreview, .roleStyle { border-color: var(--border-subtle); background-color: var(--panel-bg); color: var(--text-primary); }
 .previewIcon { border-color: var(--panel-bg); }
 .input, .textarea, .settingSelect select, .inviteControls select, .filters select, .permissionSearch { border-color: var(--border-subtle); background: var(--field-bg); color: var(--text-primary); }
@@ -221,4 +222,47 @@
   .memberRow select { width: 100%; }
   .accessCards { grid-template-columns: 1fr; }
   .inviteRow { flex-wrap: wrap; }
+}
+.overlay { background: color-mix(in srgb,var(--app-bg-deep) 92%,transparent); }
+.sidebar { border-color: var(--border-subtle); background: var(--sidebar-bg); }
+.navGroup { border-color: var(--border-subtle); }
+.navHeading, .sidebarTitle, .pageTitle p, .muted, .sectionHeading p, .settingToggle p, .boostCard p, .communityCard p, .templateCard p, .dangerCard p, .vanityInvite p, .vanityInvite > div, .vanityInvite > small, .emptyState, .memberTools span { color: var(--text-muted); }
+.navItem { color: var(--text-secondary); }
+.navItem:hover, .subtle:hover { background: var(--panel-hover); color: var(--text-primary); }
+.navActive { background: var(--accent-soft); color: var(--text-primary); }
+.main, .roleEditor { color: var(--text-primary); }
+.pageTitle h1, .field, .settingToggle strong, .permissionGroup .settingToggle p { color: var(--text-primary); }
+.close { border-color: var(--border-strong); color: var(--text-secondary); }
+.close:hover { border-color: var(--accent-bright); color: var(--accent-bright); }
+.toast, .previewCard, .tagPreview, .boostCard, .communityCard, .templateCard, .dangerCard, .vanityInvite, .library { border-color: var(--border-subtle); background: var(--panel-raised); }
+.previewIcon { border-color: var(--panel-bg); }
+.input, .textarea, .settingSelect select, .inviteControls select, .filters select, .permissionSearch, .permissionSearch input, .colorInput, .iconChoice { border-color: var(--border-subtle); background: var(--field-bg); color: var(--text-primary); }
+.input:focus, .textarea:focus, select:focus, .permissionSearch:focus-within { border-color: var(--accent-bright); box-shadow: 0 0 0 3px var(--accent-soft); }
+.divider, .permissionGroup .settingToggle, .roleList { border-color: var(--border-subtle); }
+.primary, .toggleOn { background: var(--accent-strong); color: var(--text-primary); }
+.primary:hover { background: color-mix(in srgb,var(--accent-strong) 84%,white); }
+.subtle, .tagPreview, .assetCard { border: 1px solid var(--border-subtle); background: var(--panel-bg); color: var(--text-secondary); }
+.iconChoice:hover, .choiceActive { border-color: var(--accent-bright) !important; box-shadow: 0 0 0 1px var(--accent-bright); }
+.emptyState > div { color: var(--accent-bright); }
+.progress { background: var(--panel-hover); }
+.progress span { background: var(--accent-bright); }
+.rolesLayout { grid-template-columns: 210px minmax(0,700px); gap: 18px; }
+.roleList { border:1px solid transparent; border-radius: 14px; background: var(--panel-bg); }
+.roleEditor { min-width: 0; max-width: 700px; padding: 38px 18px 64px 0; border: 0; background: transparent; }
+.roleTabs { gap: clamp(14px,2vw,24px); overflow-x: auto; }
+.roleStyles { grid-template-columns: repeat(3,minmax(100px,145px)); }
+.roleStyle { min-width: 0; border-color: var(--border-subtle); border-radius: 12px; background: var(--panel-raised); }
+.rolePreview { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-bottom: 9px; }
+.rolePreview .rolePreviewAvatar { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 50%; background: var(--panel-hover); color: var(--text-primary); font-size: 12px; }
+.rolePreview .rolePreviewAvatar img { width: 100%; height: 100%; object-fit: cover; }
+.rolePreview .rolePreviewCopy { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.rolePreview .rolePreviewCopy strong { overflow: hidden; color: var(--role-color); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.rolePreview .rolePreviewCopy small { overflow: hidden; color: var(--text-muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.roleStyle.choiceActive { border-color: var(--accent-bright); box-shadow: 0 0 0 2px var(--accent-soft); }
+.roleEditor .field, .roleEditor .divider { max-width: 520px; }
+@media (max-width: 940px) { .roleEditor { max-width: none; padding-right: 10px; } }
+@media (max-width: 620px) {
+  .roleEditor { padding: 20px 14px; }
+  .rolesLayout { margin: -24px -14px -40px; }
+  .roleList { max-height: 145px; border-right: 0; border-radius: 0; border-bottom: 1px solid var(--border-subtle); }
 }

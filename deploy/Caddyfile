@@ -1,0 +1,17 @@
+{$DOMAIN}, {$INVITE_DOMAIN} {
+	encode zstd gzip
+
+	@backend path /api/* /auth/* /users/* /socket.io/* /oauth/authorize /oauth/authorize/* /oauth/token /oauth/revoke /v1/* /userinfo /.well-known/oauth-authorization-server
+	reverse_proxy @backend api:3001
+
+	handle_path /downloads/* {
+		root * /srv/downloads
+		header Content-Type application/octet-stream
+		header Content-Disposition "attachment; filename=Duckie-Setup.exe"
+		file_server
+	}
+
+	root * /srv
+	try_files {path} /index.html
+	file_server
+}

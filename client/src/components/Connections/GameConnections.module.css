@@ -1,0 +1,52 @@
+.wrap{margin-top:34px}
+.wrap h2{margin:0 0 6px}
+.hint{margin:0 0 6px;color:var(--text-muted);font-size:13px;line-height:1.5}
+.error{margin:10px 0 0;padding:9px 11px;border-radius:8px;background:#ed424522;color:#ff9c9e;font-size:13px}
+.item{margin-top:12px;padding:14px 16px;border-radius:12px;background:color-mix(in srgb,var(--panel-bg) 80%,transparent)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.brand{display:flex;min-width:0;align-items:center;gap:12px}
+.brand>div{display:grid;min-width:0;gap:3px}
+.brand strong{font-size:14px}
+.brand small{display:flex;align-items:center;gap:8px;overflow:hidden;color:var(--text-muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.brand em{font-style:normal;font-size:10px;font-weight:700;color:var(--text-muted)}
+.brand em.verified{color:#7fd99a}
+.mark{display:grid;flex:0 0 42px;width:42px;height:42px;place-items:center;border-radius:11px;color:#fff;font-size:18px;font-weight:800}
+.button,.buttonPrimary{min-height:36px;padding:0 13px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--panel-hover,#2a2633);color:var(--text-primary);font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer}
+.buttonPrimary{border-color:var(--accent);background:var(--accent);color:#10131b}
+.button:hover,.buttonPrimary:hover{filter:brightness(1.1)}
+.wrap button:disabled{opacity:.5;cursor:not-allowed}
+.wrap button:focus-visible,.wrap input:focus-visible{outline:2px solid var(--accent-bright,#9b8cff);outline-offset:1px}
+.options{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle)}
+.options label{display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:13px;cursor:pointer}
+.options input{width:16px;height:16px;accent-color:var(--accent)}
+.form{display:flex;gap:8px;margin-top:12px}
+.form input{flex:1;min-width:0;padding:9px 11px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--field-bg,#14121a);color:var(--text-primary);font:inherit;font-size:13px}
+.verify{display:grid;gap:8px;margin-top:12px;color:var(--text-secondary);font-size:13px}
+.verify p{margin:0}
+.verify a{color:var(--accent-bright,#9b8cff)}
+.code{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--field-bg,#14121a)}
+.code code{flex:1;font-family:ui-monospace,Consolas,monospace;font-size:14px}
+.verify .buttonPrimary{justify-self:start}
+
+/* Profil kartındaki bağlantı listesi */
+.profileList{display:grid;gap:6px;margin-top:10px}
+.profileList h4{margin:0 0 2px;color:var(--text-muted);font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.profileItem{display:flex;align-items:center;gap:9px;min-width:0;padding:7px 8px;border-radius:9px;background:color-mix(in srgb,var(--panel-bg) 70%,transparent)}
+.profileItem .mark{flex-basis:28px;width:28px;height:28px;border-radius:7px;font-size:13px}
+.profileItem>div{display:grid;flex:1;min-width:0}
+.profileItem strong{overflow:hidden;font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
+.profileItem small{color:var(--text-muted);font-size:10.5px}
+.profileItem a{color:inherit;text-decoration:none}
+.profileItem a:hover{text-decoration:underline}
+.profileItem .buttonPrimary{min-height:28px;padding:0 10px;font-size:11.5px}
+
+/* Bağlanabilir hesaplar: logolu kutucuklar */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 10px;border:1px solid var(--border-subtle);border-radius:12px;background:color-mix(in srgb,var(--panel-bg) 80%,transparent);color:var(--text-primary);font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
+.tile:hover:not(:disabled){border-color:var(--accent);background:var(--panel-hover)}
+.tile span{font-size:14px;font-weight:700}
+.tile small{color:var(--text-muted);font-size:11.5px}
+.tile:focus-visible{outline:2px solid var(--accent-bright,#9b8cff);outline-offset:2px}
+.mark svg{width:60%;height:60%}
+.markSmall{flex-basis:28px!important;width:28px!important;height:28px!important;border-radius:7px!important}
+.success{margin:10px 0 0;padding:9px 11px;border-radius:8px;background:#3ba55c22;color:#7fd99a;font-size:13px}

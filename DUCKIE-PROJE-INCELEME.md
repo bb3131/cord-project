@@ -1,11 +1,11 @@
-# Cord Proje İncelemesi
+# Duckie Proje İncelemesi
 
 **İnceleme tarihi:** 2 Ekim 2026  
-**Kapsam:** Yerel `cord/client` kopyası, kaynak dosyaları ve mevcut proje izleri
+**Kapsam:** Yerel `Duckie/client` kopyası, kaynak dosyaları ve mevcut proje izleri
 
 ## Yönetici özeti
 
-Cord hâlâ kurulabilir/çalıştırılabilir bir ürün halinde değil; ancak önceki incelemeye göre istemci iskeleti belirgin biçimde ilerlemiş. Sunucu sohbet ekranı, sidebar parçaları, profil modalı, ses kontrol çubuğu ve Zustand store eklenmiş.
+Duckie hâlâ kurulabilir/çalıştırılabilir bir ürün halinde değil; ancak önceki incelemeye göre istemci iskeleti belirgin biçimde ilerlemiş. Sunucu sohbet ekranı, sidebar parçaları, profil modalı, ses kontrol çubuğu ve Zustand store eklenmiş.
 
 Güncel yerel kopyada 16 kaynak dosyası ve önceki inceleme raporu var. Buna rağmen `package.json`, `index.html`, `index.css`, Vite yapılandırması, backend kaynakları, veritabanı şeması, migration, WebSocket katmanı ve Git deposu/remote'u hâlâ görünmüyor.
 
@@ -133,12 +133,12 @@ Discord benzeri deneyimin temelini oluşturan aşağıdakiler henüz yok:
 
 ## Discord benzeri ilk sürüm için önerilen kapsam
 
-İlk aşamada amaç Discord'un markasını, logolarını veya özel görsellerini kopyalamak değil; kullanıcıların alışık olduğu bilgi mimarisini Cord kimliğiyle yeniden kurmak olmalı.
+İlk aşamada amaç Discord'un markasını, logolarını veya özel görsellerini kopyalamak değil; kullanıcıların alışık olduğu bilgi mimarisini Duckie kimliğiyle yeniden kurmak olmalı.
 
 ### İlk ekranın yapısı
 
 1. **Sunucu rail'i**
-   - Cord ana sayfası
+   - Duckie ana sayfası
    - Sunucu ikonları
    - Sunucu ekle/join akışı
    - Aktif sunucu göstergesi
@@ -352,7 +352,7 @@ Gerekli adımlar:
 
 ## Sonuç
 
-Cord için fikir ve hedef yönü doğru, ancak mevcut dosya durumu ürünün henüz başlangıç aşamasında olduğunu gösteriyor. En doğru yaklaşım:
+Duckie için fikir ve hedef yönü doğru, ancak mevcut dosya durumu ürünün henüz başlangıç aşamasında olduğunu gösteriyor. En doğru yaklaşım:
 
 > Önce sağlam ve çalışan bir Discord-benzeri arayüzü mock veriyle kurmak, sonra backend/auth/veritabanı eklemek, ardından WebSocket ile gerçek zamanlı hale getirmek; ses, oyun, animasyon ve ölçeklemeyi bu çekirdeğin üzerine koymak.
 

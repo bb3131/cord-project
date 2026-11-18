@@ -1,29 +1,51 @@
-import { useNavigate } from 'react-router-dom'
 import useStore from '../../store/useStore'
 import Avatar from '../Avatar/Avatar'
+import { Nameplate, useNameplates } from '../CosmeticEffects'
 import styles from './UserPanel.module.css'
 
-export default function UserPanel() {
+export default function UserPanel({ rail = false, homeCard = false }) {
+  const nameplates = useNameplates()
   const me = useStore(s => s.me)
   const muted = useStore(s => s.muted)
   const deafened = useStore(s => s.deafened)
   const isSpeaking = useStore(s => s.isSpeaking)
   const toggleMute = useStore(s => s.toggleMute)
   const toggleDeaf = useStore(s => s.toggleDeaf)
+  const openProfileEditor = useStore(s => s.openProfileEditor)
   const openProfileModal = useStore(s => s.openProfileModal)
-  const logout = useStore(s => s.logout)
-  const navigate = useNavigate()
+  const equippedNameplate = nameplates.some(plate => plate.id === me?.nameplate)
 
   if (!me) return null
 
+  const actions = <div className={styles.actions}>
+    <button type="button" className={`${styles.btn} ${muted ? styles.active : ''}`} onClick={toggleMute} title={muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} aria-label={muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} aria-pressed={muted}>{muted ? <MicOffIcon /> : <MicIcon />}</button>
+    <button type="button" className={`${styles.btn} ${deafened ? styles.active : ''}`} onClick={toggleDeaf} title={deafened ? 'Kulaklığı aç' : 'Kulaklığı kapat'} aria-label={deafened ? 'Kulaklığı aç' : 'Kulaklığı kapat'} aria-pressed={deafened}>{deafened ? <HeadphoneOffIcon /> : <HeadphoneIcon />}</button>
+    <button type="button" className={styles.btn} onClick={openProfileEditor} title="Profili düzenle" aria-label="Profili düzenle"><SettingsIcon /></button>
+  </div>
+
+  // Kenar çubuğundaki kartın tamamı isim plakasıdır; ses düğmeleri kartın içinde değil.
+  if (homeCard) return <button data-home-card="true" className={`${styles.homeProfileCard} ${equippedNameplate ? styles.homeProfileCardPlated : ''}`} data-nameplate={equippedNameplate ? 'true' : undefined} type="button" onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); openProfileModal({ userId: me.id, anchor: { left: rect.left, top: rect.top, placement: 'above' } }) }} title="Profili ve çevrimiçi durumunu aç">
+    {equippedNameplate && <span className={styles.homeProfileNameplate} aria-hidden="true"><Nameplate nameplate={me.nameplate} wide backgroundOnly label={me.displayName || me.username} /></span>}
+    <span className={styles.homeProfileIdentity}><Avatar user={me} size={42} showStatus speaking={isSpeaking} /><span><strong>{me.displayName || me.username}</strong><small>@{me.username}</small></span></span>
+  </button>
+
+  if (rail) return <div className={`${styles.panel} ${styles.railPanel}`}>
+    <button className={styles.railSettings} type="button" onClick={openProfileEditor} title="Profili düzenle" aria-label="Profili düzenle"><SettingsIcon /></button>
+    <div className={styles.railUserWrap}>
+      <button className={styles.railUser} type="button" onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); openProfileModal({ userId: me.id, anchor: { left: rect.left, top: rect.top, placement: 'above' } }) }} title="Profili ve çevrimiçi durumunu aç" aria-label="Profili ve çevrimiçi durumunu aç"><Avatar user={me} size={40} showStatus /></button>
+    </div>
+  </div>
+
   return (
     <div className={styles.panel}>
-      <div className={styles.user} onClick={() => openProfileModal('self')} title="Profilini görüntüle">
+      <div className={styles.railUserWrap}>
+        <button className={styles.user} type="button" onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); openProfileModal({ userId: me.id, anchor: { left: rect.left, top: rect.top, placement: 'above' } }) }} title="Profilini aç" aria-expanded={false}>
         <Avatar user={me} size={32} showStatus speaking={isSpeaking} />
-        <div className={styles.info}>
-          <div className={styles.displayName}>{me.displayName}</div>
-          <div className={styles.username}>#{me.username}</div>
-        </div>
+        <span className={styles.info}>
+          <span className={styles.displayName}>{me.displayName}</span>
+          <span className={styles.username}>#{me.username}</span>
+        </span>
+        </button>
       </div>
       <div className={styles.actions}>
         <button
@@ -42,8 +64,8 @@ export default function UserPanel() {
         </button>
         <button
           className={styles.btn}
-          onClick={() => navigate('/settings')}
-          title="Kullanıcı Ayarları"
+          onClick={openProfileEditor}
+          title="Profili düzenle"
         >
           <SettingsIcon />
         </button>
@@ -73,7 +95,9 @@ const HeadphoneOffIcon = () => (
   </svg>
 )
 const SettingsIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+    <circle cx="15" cy="7" r="2" fill="var(--sidebar-bg)" />
+    <circle cx="9" cy="17" r="2" fill="var(--sidebar-bg)" />
   </svg>
 )

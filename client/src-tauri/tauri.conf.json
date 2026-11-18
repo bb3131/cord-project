@@ -1,0 +1,70 @@
+{
+    "$schema":  "https://schema.tauri.app/config/2",
+    "productName":  "Duckie",
+    "version":  "1.0.13",
+    "identifier":  "com.duckie.desktop",
+    "build":  {
+                  "beforeDevCommand":  "npm run dev",
+                  "devUrl":  "http://localhost:5173",
+                  "beforeBuildCommand":  "npm run build",
+                  "frontendDist":  "../dist"
+              },
+    "app":  {
+                "windows":  [
+                                {
+                                    "label":  "main",
+                                    "title":  "Duckie",
+                                    "width":  1280,
+                                    "height":  820,
+                                    "minWidth":  860,
+                                    "minHeight":  600,
+                                    "center":  true,
+                                    "resizable":  false,
+                                    "maximizable":  true,
+                                    "decorations":  false
+                                }
+                            ],
+                "security":  {
+                                 "csp":  "default-src 'self' asset: http://asset.localhost; img-src 'self' asset: http://asset.localhost data: blob: https:; media-src 'self' asset: http://asset.localhost data: blob: https:; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src https:; font-src 'self' data: https:; connect-src 'self' http://tauri.localhost asset: http://asset.localhost ipc: http://ipc.localhost https://duckie.com.tr wss://duckie.com.tr wss://voice.duckie.com.tr wss://*.livekit.cloud https://*.livekit.cloud http://localhost:3001 ws://localhost:3001"
+                             }
+            },
+    "bundle":  {
+                   "active":  true,
+                   "targets":  [
+                                   "nsis"
+                               ],
+                   "category":  "SocialNetworking",
+                   "shortDescription":  "ArkadaÅŸlarÄ±nla sohbet et ve topluluÄŸunu kur",
+                   "longDescription":  "Duckie; mesajlaÅŸma, sesli sohbet ve topluluklar iÃ§in bir iletiÅŸim uygulamasÄ±dÄ±r.",
+                   "icon":  [
+                                "icons/icon.ico"
+                            ],
+                   "createUpdaterArtifacts":  true,
+                   "windows":  {
+                                   "webviewInstallMode":  {
+                                                              "type":  "downloadBootstrapper"
+                                                          },
+                                   "nsis":  {
+                                                "installMode":  "currentUser",
+                                                "languages":  [
+                                                                  "Turkish",
+                                                                  "English"
+                                                              ],
+                                                "installerIcon":  "icons/icon.ico",
+                                                "headerImage":  "icons/installer-header.bmp",
+                                                "sidebarImage":  "icons/installer-sidebar.bmp"
+                                            }
+                               }
+               },
+    "plugins":  {
+                    "updater":  {
+                                    "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ4NDlFNTVDNUU3MEY5MDYKUldRRytYQmVYT1ZKMkNOM0NORnY0dE5TNWNvZytNbDVFcUNQT2tLN2c1ZUpMSGRyeG5BRldQT08K",
+                                    "endpoints":  [
+                                                      "https://duckie.com.tr/updates/delta/latest.json"
+                                                  ],
+                                    "windows":  {
+                                                    "installMode":  "quiet"
+                                                }
+                                }
+                }
+}

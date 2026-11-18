@@ -1,0 +1,40 @@
+{
+  "name": "duckie.js",
+  "version": "1.0.0",
+  "description": "Duckie Bot API için resmi Node.js kütüphanesi: Gateway, REST, önbellek, builder'lar, collector'lar, sharding ve ses.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./embedded": "./src/embedded.js",
+    "./voice": "./src/voice.js",
+    "./sharding": "./src/sharding.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.7.5"
+  },
+  "peerDependencies": {
+    "werift": ">=0.19.0"
+  },
+  "peerDependenciesMeta": {
+    "werift": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "duckie",
+    "bot",
+    "api",
+    "gateway"
+  ],
+  "license": "MIT",
+  "homepage": "https://duckie.com.tr/developers"
+}

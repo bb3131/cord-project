@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useStore from '../../store/useStore'
+import { invitePath, isValidInviteCode, normalizeInviteCode } from '../../utils/guildInvites'
 import styles from './CreateServerModal.module.css'
 
 export default function CreateServerModal() {
@@ -12,10 +13,15 @@ export default function CreateServerModal() {
   const [invite, setInvite] = useState('')
   const [error, setError] = useState('')
 
-  const submitCreate = event => {
+  const [creating, setCreating] = useState(false)
+  const submitCreate = async event => {
     event.preventDefault()
-    const server = add(name)
-    if (server) {
+    if (creating) return
+    setCreating(true)
+    const server = await add(name)
+    setCreating(false)
+    if (server?.error) { setError(server.error); return }
+    if (server?.channels?.length) {
       close()
       navigate(`/servers/${server.id}/channels/${server.channels[0].id}`)
     }
@@ -23,19 +29,10 @@ export default function CreateServerModal() {
 
   const submitJoin = event => {
     event.preventDefault()
-    const value = invite.trim()
-    if (value.length < 3) { setError('Davet bağlantısını veya en az 3 karakterli kodu gir.'); return }
-    if (/^https?:\/\//i.test(value)) {
-      try {
-        const url = new URL(value)
-        if (!url.pathname.startsWith('/join')) throw new Error('Bu bağlantı bir sunucu daveti değil.')
-        close()
-        navigate(`${url.pathname}${url.search}`)
-      } catch (joinError) { setError(joinError.message) }
-      return
-    }
+    const code = normalizeInviteCode(invite)
+    if (!isValidInviteCode(code)) { setError('duckie.gg/kod bağlantısını veya 3–24 harf, sayı ya da tire içeren bir kod gir.'); return }
     close()
-    navigate(`/join/${encodeURIComponent(value.toLowerCase())}`)
+    navigate(invitePath(code))
   }
 
   return <div className={styles.overlay} onClick={close}><div className={styles.modal} onClick={event => event.stopPropagation()}>
@@ -49,7 +46,8 @@ export default function CreateServerModal() {
     </> : step === 'create' ? <form onSubmit={submitCreate}>
       <h2>Bir sunucu oluştur</h2><p>Topluluğun için en az 3 karakterli bir isim seç.</p>
       <input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder="Sunucu adı" minLength={3} maxLength={40} required />
-      <div className={styles.actions}><button type="button" onClick={() => setStep('choice')}>Geri</button><button className={styles.primary} type="submit" disabled={name.trim().length < 3}>Oluştur</button></div>
+      {error && <div className={styles.error} role="alert">{error}</div>}
+      <div className={styles.actions}><button type="button" onClick={() => setStep('choice')}>Geri</button><button className={styles.primary} type="submit" disabled={creating || name.trim().length < 3}>{creating ? 'Oluşturuluyor…' : 'Oluştur'}</button></div>
     </form> : <form onSubmit={submitJoin}>
       <h2>Bir sunucuya katıl</h2><p>Bir sunucu davet bağlantısı veya özel kod gir.</p>
       <input autoFocus value={invite} onChange={event => { setInvite(event.target.value); setError('') }} placeholder="Davet bağlantısı veya kod" required />

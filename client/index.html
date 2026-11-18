@@ -3,10 +3,43 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#313338" />
-    <title>Cord</title>
+    <meta name="theme-color" content="#101820" />
+    <meta name="description" content="Duckie — toplulukların, oyunların ve sohbetlerin buluştuğu yer." />
+    <link rel="icon" type="image/png" href="/assets/duckie-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
+    <title>Duckie — birlikte daha yakın</title>
   </head>
   <body>
+    <div id="duckie-boot" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:99999;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#163a36 0%,#0c151c 45%,#080c12 100%);color:#f3fff9;font:600 14px Inter,system-ui,sans-serif">
+      <div style="display:grid;justify-items:center;gap:13px;padding:24px">
+        <img src="/assets/duckie-loading.gif" alt="" style="width:138px;height:138px;object-fit:contain;filter:drop-shadow(0 12px 32px #32d5a655)" />
+        <strong style="font-size:20px;letter-spacing:.04em">Duckie</strong>
+        <span style="color:#91aaa4;font-size:12px">Topluluğun hazırlanıyor…</span>
+        <i style="display:block;width:160px;height:3px;overflow:hidden;border-radius:3px;background:#24352f"><b style="display:block;width:40%;height:100%;border-radius:inherit;background:#68e0b8;animation:boot-progress 1s ease-in-out infinite alternate"></b></i>
+      </div>
+    </div>
+    <script>
+      window.__duckieBootTimer = window.setTimeout(() => {
+        const boot = document.getElementById('duckie-boot')
+        if (!boot || !boot.isConnected) return
+        const message = boot.querySelector('span')
+        if (message) message.textContent = 'Yükleme tamamlanamadı. Bağlantıyı kontrol edip sayfayı yenile.'
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.textContent = 'Sayfayı yenile'
+        button.style.cssText = 'margin-top:8px;padding:10px 16px;border:0;border-radius:8px;background:#68e0b8;color:#08120f;font:600 13px system-ui;cursor:pointer'
+        button.onclick = () => location.reload()
+        boot.querySelector('div')?.append(button)
+      }, 20000)
+      window.addEventListener('error', event => {
+        if (!event.filename || !/\.js(?:\?|$)/.test(event.filename)) return
+        const message = document.querySelector('#duckie-boot span')
+        if (message) message.textContent = 'Uygulama dosyaları yüklenemedi. Sayfayı yenilemeyi deneyin.'
+      }, true)
+    </script>
+    <style>@keyframes boot-progress{from{transform:translateX(-20%)}to{transform:translateX(170%)}}</style>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
