@@ -108,6 +108,8 @@ struct InstalledStoreGame {
     install_prefix: String,
     artwork_path: Option<std::path::PathBuf>,
     store: &'static str,
+    // appmanifest_<id>.acf kimliği: sunucu bununla güncel resmi görseli çözer
+    steam_app_id: Option<String>,
 }
 
 #[cfg(windows)]
@@ -195,14 +197,23 @@ fn discover_store_games() -> Vec<InstalledStoreGame> {
             let (Some(name), Some(install_dir)) = (field(&contents, "name"), field(&contents, "installdir")) else { continue };
             let install_path = steamapps.join("common").join(install_dir);
             if install_path.is_dir() {
-                let artwork_path = [
+                // Güncel Steam istemcisi görselleri librarycache/<id>/<hash>/header.jpg altında tutar;
+                // düz <id>_header.jpg dosyaları eski istemciden kalmadır ve güncellenmez (son çare).
+                let app_cache = library.join(format!("appcache/librarycache/{app_id}"));
+                let hashed_header = fs::read_dir(&app_cache).ok().and_then(|entries| entries.flatten()
+                    .map(|entry| entry.path().join("header.jpg"))
+                    .filter(|candidate| image_file(candidate))
+                    .max_by_key(|candidate| fs::metadata(candidate).and_then(|metadata| metadata.modified()).ok()));
+                let artwork_path = hashed_header.into_iter().chain([
+                    app_cache.join("library_600x900.jpg"),
                     library.join(format!("appcache/librarycache/{app_id}_header.jpg")),
                     library.join(format!("steamapps/librarycache/{app_id}_header.jpg")),
                     library.join(format!("appcache/librarycache/{app_id}_library_600x900.jpg")),
                     library.join(format!("steamapps/librarycache/{app_id}_library_600x900.jpg")),
-                ].into_iter().find(|candidate| image_file(candidate));
+                ]).find(|candidate| image_file(candidate));
                 let install_path = install_path.to_string_lossy().into_owned();
-                games.push(InstalledStoreGame { name, install_prefix: install_prefix(&install_path), artwork_path, store: "steam" });
+                let steam_app_id = (!app_id.is_empty() && app_id.bytes().all(|byte| byte.is_ascii_digit())).then(|| app_id.to_owned());
+                games.push(InstalledStoreGame { name, install_prefix: install_prefix(&install_path), artwork_path, store: "steam", steam_app_id });
             }
         }
     }
@@ -221,7 +232,7 @@ fn discover_store_games() -> Vec<InstalledStoreGame> {
                 if install_path.is_dir() {
                     let artwork_path = find_epic_artwork(&install_path);
                     let install_path = install_path.to_string_lossy().into_owned();
-                    games.push(InstalledStoreGame { name: name.to_owned(), install_prefix: install_prefix(&install_path), artwork_path, store: "epic" });
+                    games.push(InstalledStoreGame { name: name.to_owned(), install_prefix: install_prefix(&install_path), artwork_path, store: "epic", steam_app_id: None });
                 }
             }
         }
@@ -247,11 +258,16 @@ fn cached_store_games() -> Vec<InstalledStoreGame> {
 #[cfg(windows)]
 fn local_game_artwork(path: &std::path::Path) -> Option<String> {
     use std::collections::HashMap;
-    static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, Option<String>>>> = OnceLock::new();
+    // Steam dosyayı yerinde güncellediğinde eski kopya dönmesin: anahtar yol + değişiklik zamanı
+    static CACHE: OnceLock<Mutex<HashMap<(std::path::PathBuf, Option<std::time::SystemTime>), Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(value) = cache.lock().ok().and_then(|map| map.get(path).cloned()) { return value; }
+    let key = (path.to_path_buf(), std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok());
+    if let Some(value) = cache.lock().ok().and_then(|map| map.get(&key).cloned()) { return value; }
     let value = read_game_artwork(path);
-    if let Ok(mut map) = cache.lock() { map.insert(path.to_path_buf(), value.clone()); }
+    if let Ok(mut map) = cache.lock() {
+        map.retain(|(cached_path, _), _| cached_path != path);
+        map.insert(key, value.clone());
+    }
     value
 }
 
@@ -361,6 +377,7 @@ fn scan_game_activity() -> Option<serde_json::Value> {
                         "name": game.name,
                         "source": game.store,
                         "logoUrl": game.artwork_path.as_deref().and_then(local_game_artwork),
+                        "steamAppId": game.steam_app_id,
                     }));
                     break;
                 }
