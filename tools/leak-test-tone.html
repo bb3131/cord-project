@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duckie Ses Testi</title>
+<style>
+  :root { --bg: #f6f7f9; --fg: #1d2129; --accent: #2f6fed; --muted: #5b6270; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #15171c; --fg: #e8eaee; --accent: #6b9bff; --muted: #9aa1ad; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 32px 16px; }
+  button { font: inherit; padding: 12px 20px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+  p { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Duckie ses testi</h1>
+  <p>Bu sayfayı telefonda veya ikinci bir cihazda aç, hoparlörü Duckie'ye bağlı mikrofonuna yakın tut. 900 Hz'lik
+     konuşma ritminde kesik bir ton çalar; sesli sohbette senin "sesin" gibi davranır. En kolayı yine de konuşmaktır
+     (gürültü engelleme sabit tonları kısabilir).</p>
+  <button id="toggle" type="button">Başlat</button>
+  <p id="state">Kapalı</p>
+</main>
+<script>
+  let context = null, timer = 0
+  const button = document.getElementById('toggle'), state = document.getElementById('state')
+  button.addEventListener('click', () => {
+    if (context) { clearTimeout(timer); context.close(); context = null; button.textContent = 'Başlat'; state.textContent = 'Kapalı'; return }
+    context = new AudioContext()
+    const osc = context.createOscillator(), gain = context.createGain()
+    osc.frequency.value = 900; gain.gain.value = 0
+    osc.connect(gain).connect(context.destination); osc.start()
+    const step = on => {
+      if (!context) return
+      gain.gain.setTargetAtTime(on ? 0.5 : 0, context.currentTime, 0.01)
+      timer = setTimeout(() => step(!on), on ? 100 + Math.random() * 200 : 50 + Math.random() * 350)
+    }
+    step(true)
+    button.textContent = 'Durdur'; state.textContent = '900 Hz kesik ton çalıyor'
+  })
+</script>
+</body>
+</html>
