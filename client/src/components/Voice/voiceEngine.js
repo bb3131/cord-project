@@ -7,6 +7,8 @@
 
 import { keepFramesFlowing } from '../../utils/keepFramesFlowing'
 import { applyRnnoise } from '../../utils/noiseSuppression'
+import { isDesktopRuntime } from '../../utils/isDesktopRuntime'
+import { watchLeak } from '../../utils/leakGuard'
 
 const screenShareOptions = { source: 'screen', fps: 30, width: 1280, height: 720, audio: false }
 const voiceIceServers = [
@@ -70,9 +72,12 @@ function audioIsShare(audio) { return Boolean(audio?.dataset?.shareAudioTrack) }
 function audioOwner(audio) { return idOf(audio?.dataset?.voiceAudio || audio?.dataset?.shareAudioUser) }
 // Yayın sesi yalnızca o yayın izlenirken duyulur (DM aramasında yayın hep ekranda olduğundan hep açık)
 function shareAudioUnwatched(userId) { return voiceSession?.kind === 'server' && idOf(userId) !== watchedUserId }
+// Sızıntı bekçisinin bu cihazda susturduğu yayın sesi izleri (izleyici yayından kendi sesini duyuyordu)
+const leakMutedShareTracks = new Set()
+function shareSilenced(userId, trackId) { return getUserAudioPrefs(userId).streamMuted || shareAudioUnwatched(userId) || leakMutedShareTracks.has(trackId) }
 function userAudioMuted(audio) {
   const prefs = getUserAudioPrefs(audioOwner(audio))
-  return voiceDeafened || (audioIsShare(audio) ? prefs.streamMuted || shareAudioUnwatched(audioOwner(audio)) : prefs.voiceMuted)
+  return voiceDeafened || (audioIsShare(audio) ? shareSilenced(audioOwner(audio), audio.dataset.shareAudioTrack) : prefs.voiceMuted)
 }
 function userAudioVolume(audio) {
   const prefs = getUserAudioPrefs(audioOwner(audio))
@@ -88,9 +93,10 @@ function applyUserAudio(userId) {
   const prefs = getUserAudioPrefs(id)
   for (const entry of voiceRemoteAudioTracks.get(id)?.values() || []) {
     if (!entry.gain) continue
-    const muted = voiceDeafened || (entry.isShareAudio ? prefs.streamMuted || shareAudioUnwatched(id) : prefs.voiceMuted)
+    const muted = voiceDeafened || (entry.isShareAudio ? shareSilenced(id, entry.track.id) : prefs.voiceMuted)
     entry.gain.gain.value = muted ? 0 : entry.isShareAudio ? prefs.stream : prefs.voice
   }
+  syncViewerLeakGuards()
 }
 const idLess = (a, b) => idOf(a) < idOf(b)
 const $ = selector => document.querySelector(selector)
@@ -511,7 +517,7 @@ function startMobileVoiceFallback(userId) {
       const source = context.createMediaStreamSource(new MediaStream([entry.track]))
       const gain = context.createGain()
       const prefs = getUserAudioPrefs(userId)
-      gain.gain.value = voiceDeafened || (entry.isShareAudio ? prefs.streamMuted || shareAudioUnwatched(userId) : prefs.voiceMuted) ? 0 : entry.isShareAudio ? prefs.stream : prefs.voice
+      gain.gain.value = voiceDeafened || (entry.isShareAudio ? shareSilenced(userId, entry.track.id) : prefs.voiceMuted) ? 0 : entry.isShareAudio ? prefs.stream : prefs.voice
       source.connect(gain)
       gain.connect(context.destination)
       entry.source = source
@@ -549,6 +555,7 @@ function attachRemoteVoiceTrack(userId, track, metadata) {
     bindVoiceAudioRecovery()
     audio.__duckieSinkReady = applyVoiceOutput(audio).catch(async () => { try { await audio.setSinkId?.('') } catch {} })
     playRemoteVoiceAudio(audio)
+    syncViewerLeakGuards()
     return
   }
   const audio = remoteVoiceAudio(userId), stream = audio.srcObject
@@ -565,6 +572,8 @@ function removeRemoteVoiceTrack(userId, trackId) {
   if (!tracks.size) voiceRemoteAudioTracks.delete(userId)
   if (entry.isShareAudio) {
     $(`[data-share-audio-track="${trackId}"]`)?.remove()
+    leakMutedShareTracks.delete(trackId)
+    syncViewerLeakGuards()
     return
   }
   const audio = $(`[data-voice-audio="${userId}"]`), stream = audio?.srcObject
@@ -967,6 +976,8 @@ export async function leaveVoice(notifyServer = true) {
   document.querySelectorAll('.duckie-voice-audio audio').forEach(audio => audio.remove())
   voiceRemoteAudioTracks.forEach(tracks => tracks.forEach(entry => entry.source?.disconnect()))
   viewerWatchState.clear(); watchedUserId = null
+  shareLeakGuard?.stop(); shareLeakGuard = null
+  leakMutedShareTracks.clear(); syncViewerLeakGuards()
   voiceVideoStreams.clear(); voiceRemoteAudioTracks.clear(); voiceRemoteShareStreamIds.clear(); voiceMembers = []; voiceSpeaking = false; voiceStreaming = false
   if (!voiceJoining && voicePlaybackContext?.state === 'running') voicePlaybackContext.suspend().catch(() => {})
   emitChange()
@@ -1015,20 +1026,23 @@ function screenCaptureConstraints() {
     monitorTypeSurfaces: 'include',
   }
 }
-// Ekran/pencere seçilince Chromium Windows'ta (141+ ile macOS'ta da) TÜM sistem sesini verir; buna bu
-// sayfanın çaldığı sohbet sesleri de dahildir. restrictOwnAudio uygulanmadıysa izleyenler yayından kendi
-// seslerini duyar: bu durumda ses izi atılır, görüntü sürer. Sekme sesi yalnızca o sekmenindir, korunur.
+// Ekran/pencere seçilince Chromium Windows'ta (ve macOS'ta) TÜM sistem sesini verir; buna bu sayfanın çaldığı
+// sohbet sesleri de dahildir. restrictOwnAudio bunları ayırır, ama yalnızca Windows 11 ve macOS 14.2+'da: Windows
+// 10'da Chrome kısıtı "destekleniyor" diye bildirip sessizce tüm sistem sesine düşüyor ve izde
+// restrictOwnAudio:false raporluyor (Vesktop #1309, Sharkord #637). Bu yüzden destek listesine değil, yalnızca
+// izin kendi ayarına güvenilir: ayar true değilse ses izi atılır, görüntü sürer. Sekme sesi yalnızca o
+// sekmenindir (selfBrowserSurface:'exclude' Duckie sekmesini dışarıda tutar), korunur.
+const LEAKY_AUDIO_MESSAGE = 'Bu tarayıcı veya Windows sürümü sesli sohbeti sistem sesinden ayıramıyor; izleyenler kendi seslerini duymasın diye yayına ses eklenmedi. Ses için ekran yerine bir tarayıcı sekmesi paylaşabilir, Windows 11 kullanabilir ya da Duckie masaüstü uygulamasını kullanabilirsin.'
 function dropLeakySystemAudio(stream) {
   const audio = stream?.getAudioTracks()[0]
   if (!audio) return stream
-  if (stream.getVideoTracks()[0]?.getSettings?.().displaySurface === 'browser') return stream
-  // Tarayıcı restrictOwnAudio'yu destekliyorsa (Chromium 141+, Windows/macOS) sohbet sesleri yakalamadan zaten
-  // çıkarılır. Bazı sürümler getSettings'te değeri false/eksik bildirdiği için eskiden ses gereksiz yere atılıyor,
-  // izleyenler yayının sesini hiç duymuyordu; desteği ayar raporuna değil, desteklenen kısıtlara göre ölçüyoruz.
-  const restricted = audio.getSettings?.().restrictOwnAudio
-  if (restricted === true || navigator.mediaDevices.getSupportedConstraints?.().restrictOwnAudio) return stream
+  // Masaüstü uygulamasında yayın sesi yalnızca Duckie'nin kendi yakalayıcısından gelir (Duckie süreçleri hariç).
+  // Buraya düşüldüyse yerleşik yakalama kullanılıyordur; Windows 10'da sohbet seslerini de alır.
+  const desktop = isDesktopRuntime()
+  const tab = !desktop && stream.getVideoTracks()[0]?.getSettings?.().displaySurface === 'browser'
+  if (tab || (!desktop && audio.getSettings?.().restrictOwnAudio === true)) return stream
   stream.removeTrack(audio); audio.stop()
-  toast('Bu tarayıcı sohbet seslerini sistem sesinden ayıramadığı için yayına ses eklenmedi. Ses için bir sekme paylaşabilir ya da masaüstü uygulamasını kullanabilirsin.')
+  toast(desktop ? 'Sistem sesi sesli sohbetten ayrılamadığı için yayına eklenmedi. Görüntü paylaşılmaya devam ediyor.' : LEAKY_AUDIO_MESSAGE)
   return stream
 }
 // Masaüstü uygulaması kendi yayın seçicisini ve yakalayıcısını buradan verir;
@@ -1258,6 +1272,53 @@ function bindScreenStream(stream) {
   track.onended = () => { if (screenStream === stream) stopScreenShare().catch(er => toast(er.message)) }
   track.onmute = track.onunmute = () => emitChange()
 }
+// Sızıntı bekçisi (utils/leakGuard.js). Yayıncı: giden yayın sesi, burada çalınan uzak konuşma seslerinin
+// gecikmeli kopyasını içeriyorsa yayın sesi hemen kesilir; yeniden açmak için yayın yeniden başlatılır.
+let shareLeakGuard = null
+function remoteVoiceTracks() {
+  const out = []
+  for (const tracks of voiceRemoteAudioTracks.values()) for (const entry of tracks.values()) if (!entry.isShareAudio) out.push(entry.track)
+  return out
+}
+function guardShareAudio(stream, enabled) {
+  shareLeakGuard?.stop(); shareLeakGuard = null
+  const track = stream?.getAudioTracks()[0]
+  if (!enabled || !track) return
+  shareLeakGuard = watchLeak({ source: track, references: remoteVoiceTracks, maxLagMs: 500, label: 'yayinci', onLeak: () => cutShareAudio(stream) })
+}
+async function cutShareAudio(stream) {
+  if (screenStream !== stream) return
+  screenShareOptions.audio = false
+  const track = stream.getAudioTracks()[0]
+  if (track) track.enabled = false
+  await Promise.all([...voicePeers.values()].map(peer => peer.shareAudioTransceiver?.sender.replaceTrack(null).catch(() => {})))
+  toast('Yayın sesinde sesli sohbetteki konuşmalar algılandı; izleyenler kendi seslerini duymasın diye yayın sesi kapatıldı. Görüntü sürüyor. Sesi yeniden açmak için yayını yeniden başlat.')
+  emitChange()
+}
+// İzleyici: izlenen yayının sesi benim mikrofonumun gecikmeli kopyasını içeriyorsa o yayın sesi yalnızca bu
+// cihazda susturulur; sesli sohbet duyulmaya devam eder. Yalnızca duyulan yayın sesleri denetlenir.
+const viewerLeakGuards = new Map()
+function syncViewerLeakGuards() {
+  const wanted = new Map()
+  if (voiceSession && !voiceDeafened) {
+    for (const [userId, tracks] of voiceRemoteAudioTracks) {
+      for (const entry of tracks.values()) if (entry.isShareAudio && !shareSilenced(userId, entry.track.id)) wanted.set(entry.track.id, { userId, track: entry.track })
+    }
+  }
+  for (const [trackId, guard] of viewerLeakGuards) if (!wanted.has(trackId)) { guard.stop(); viewerLeakGuards.delete(trackId) }
+  for (const [trackId, { userId, track }] of wanted) {
+    if (viewerLeakGuards.has(trackId)) continue
+    viewerLeakGuards.set(trackId, watchLeak({
+      source: track, references: () => [voiceStream?.getAudioTracks()[0]], maxLagMs: 1500, label: `izleyici:${userId}`,
+      onLeak: () => {
+        viewerLeakGuards.delete(trackId)
+        leakMutedShareTracks.add(trackId)
+        applyUserAudio(userId)
+        toast('Bu yayının sesinde kendi sesin duyuluyor (yayıncının bilgisayarı sesli sohbeti yayına karıştırıyor). Yayın sesi senin için kapatıldı; sesli sohbeti duymaya devam ediyorsun.')
+      },
+    }))
+  }
+}
 function prepareScreenAudioTrack(track, enabled) {
   if (!track) return
   track.enabled = !!enabled
@@ -1289,6 +1350,7 @@ export async function startScreenShare({ audio = true } = {}) {
   try {
     await connectScreenStreamToPeers(stream, shareAudio)
     if (voiceSession !== session) throw new Error('Ses bağlantısı yayın başlatılırken kapandı.')
+    guardShareAudio(stream, shareAudio)
     await publishVoiceState()
   } catch (er) {
     await stopScreenShare(false)
@@ -1315,6 +1377,7 @@ export async function changeScreenShare({ enableAudio = screenShareOptions.audio
   screenShareOptions.audio = shareAudio
   voiceStreaming = true
   bindScreenStream(next)
+  guardShareAudio(next, shareAudio)
   previous.getTracks().forEach(track => { track.onended = null; track.stop() })
   emitChange()
   await publishVoiceState()
@@ -1344,6 +1407,7 @@ export async function stopScreenShare(publish = true) {
   const stream = screenStream
   screenStream = null; voiceStreaming = false
   clearInterval(cpuMonitor)
+  shareLeakGuard?.stop(); shareLeakGuard = null
   stream?.getTracks().forEach(track => { track.onended = null; track.stop() })
   for (const peer of voicePeers.values()) await peer.shareAudioTransceiver?.sender.replaceTrack(null).catch(() => {})
   await connectVideoToPeers(currentOutgoingVideoTrack()).catch(() => {})
