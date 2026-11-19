@@ -24,6 +24,9 @@ const env = (name, fallback) => {
 export const LIMITS = {
   global: { capacity: env('SHIELD_GLOBAL_BURST', 300), refill: env('SHIELD_GLOBAL_RATE', 30) },
   write: { capacity: env('SHIELD_WRITE_BURST', 60), refill: env('SHIELD_WRITE_RATE', 5) },
+  // Ses sinyalleşmesi (teklif/cevap/ICE adayı): her bağlantı 10-20 küçük istek üretir. Aynı IP'nin arkasındaki
+  // (CGNAT, ev ağı) birkaç kişi aynı kanala girince genel yazma kotası dolup kullanıcılar yasaklanıyordu.
+  signal: { capacity: env('SHIELD_SIGNAL_BURST', 600), refill: env('SHIELD_SIGNAL_RATE', 60) },
   auth: { capacity: env('SHIELD_AUTH_BURST', 10), refill: env('SHIELD_AUTH_RATE', 10 / 60) },
   upload: { capacity: env('SHIELD_UPLOAD_BURST', 20), refill: env('SHIELD_UPLOAD_RATE', 20 / 60) },
   webhook: { capacity: env('SHIELD_WEBHOOK_BURST', 30), refill: env('SHIELD_WEBHOOK_RATE', 1) },
@@ -42,6 +45,7 @@ const LAG_LIMIT_MS = env('SHIELD_LAG_LIMIT_MS', 300)
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
 
 const AUTH_PATHS = /^\/(auth\/(login|register|complete-login|verify-email|resend|forgot|reset)|api\/admin\/(login|complete-login|register))/
+const SIGNAL_PATHS = /^\/api\/(voice\/servers\/[^/]+\/channels\/[^/]+|dm-calls\/[^/]+)\/signal$/
 const UPLOAD_PATHS = /\/(attachments|media\/[^/]+)$|\/api\/admin\/(badges|nameplates\/media)|\/profile-media\//
 const ESSENTIAL_PATHS = /^\/(api\/health|socket\.io)/
 
@@ -142,7 +146,7 @@ export function createShield({ now = () => Date.now(), allowlist = [] } = {}) {
     if (entry.inFlight >= MAX_IN_FLIGHT) { strike(entry, 2); counters.blocked += 1; return reject(res, 429, 'Aynı anda çok fazla istek var.', 1000) }
 
     const checks = ['global']
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') checks.push('write')
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') checks.push(SIGNAL_PATHS.test(path) ? 'signal' : 'write')
     if (AUTH_PATHS.test(path)) checks.push('auth')
     if (UPLOAD_PATHS.test(path) && req.method !== 'GET') checks.push('upload')
     if (path.startsWith('/api/webhooks/')) checks.push('webhook')
