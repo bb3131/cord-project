@@ -603,7 +603,8 @@ impl SharedPath {
             self.ring = Some(SharedRing::new(&self.webview, frame_bytes)?);
         }
         let (Some(converter), Some(ring)) = (self.converter.as_mut(), self.ring.as_mut()) else { return Ok(false) };
-        if !ring.has_free_slot() {
+        // Arayüz gönderimi hiç çalışmıyorsa (ui_pending takılı kaldı) da aynı yedek yola geçilir; yoksa görüntü sessizce donardı
+        if !ring.has_free_slot() || ring.ui_busy() {
             // Arayüz tamponları hiç geri vermiyorsa (dinleyici yok / eski sayfa) yedek yola geç
             let since = *ring.stalled_since.get_or_insert_with(Instant::now);
             if since.elapsed() > Duration::from_secs(4) { return Err("arayüz paylaşılan tamponları geri vermiyor".into()); }
@@ -611,7 +612,7 @@ impl SharedPath {
             return Ok(false);
         }
         ring.stalled_since = None;
-        if ring.ui_busy() || converter.gpu_full() {
+        if converter.gpu_full() {
             self.drops = self.drops.wrapping_add(1);
             return Ok(false);
         }
@@ -854,7 +855,7 @@ pub fn run(
         // GPU'da bekleyen kare varsa kısa aralıklarla bak (gecikme birikmesin), yoksa sonraki kareye kadar uyu
         let now = Instant::now();
         let mut wake = next_tick;
-        if shared.as_ref().is_some_and(|path| path.waiting()) { wake = wake.min(now + Duration::from_millis(2)); }
+        if shared.as_ref().is_some_and(|path| path.waiting()) { wake = wake.min(now + Duration::from_millis(5)); }
         if wake > now { std::thread::sleep(wake - now); }
     }
     // Paylaşılan tamponlar arayüz iş parçacığında kapatılır (SharedRing::drop)

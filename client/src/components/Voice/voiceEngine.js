@@ -62,6 +62,8 @@ export function setUserAudioPrefs(userId, patch) {
   if (isDefault) delete userAudioPrefs[id]
   else userAudioPrefs[id] = next
   try { localStorage.setItem(USER_AUDIO_KEY, JSON.stringify(userAudioPrefs)) } catch {}
+  // Kullanıcı yayın sesine elle dokunduysa sızıntı bekçisinin bu kişi için yaptığı susturma kalkar
+  if ('stream' in patch || 'streamMuted' in patch) for (const trackId of voiceRemoteAudioTracks.get(id)?.keys() || []) leakMutedShareTracks.delete(trackId)
   applyUserAudio(id)
   for (const listener of userAudioListeners) { try { listener(id, next) } catch {} }
 }
@@ -1345,6 +1347,7 @@ async function cutShareAudio(stream) {
   if (track) track.enabled = false
   await Promise.all([...voicePeers.values()].map(peer => peer.shareAudioTransceiver?.sender.replaceTrack(null).catch(() => {})))
   toast('Yayın sesinde sesli sohbetteki konuşmalar algılandı; izleyenler kendi seslerini duymasın diye yayın sesi kapatıldı. Görüntü sürüyor. Sesi yeniden açmak için yayını yeniden başlat.')
+  publishVoiceState().catch(() => {})
   emitChange()
 }
 // İzleyici: izlenen yayının sesi benim mikrofonumun gecikmeli kopyasını içeriyorsa o yayın sesi yalnızca bu
@@ -1361,12 +1364,14 @@ function syncViewerLeakGuards() {
   for (const [trackId, { userId, track }] of wanted) {
     if (viewerLeakGuards.has(trackId)) continue
     viewerLeakGuards.set(trackId, watchLeak({
-      source: track, references: () => [voiceStream?.getAudioTracks()[0]], maxLagMs: 1500, label: `izleyici:${userId}`,
+      // Gerçek sızıntı en az iki ağ yolu + yakalama + titreşim tamponu kadar gecikir (>150 ms). Daha kısa gecikme
+      // ve ters yön, izleyicinin hoparlöründen mikrofonuna dönen yayın sesidir (yankı); onu sızıntı sanmamak için.
+      source: track, references: () => [voiceStream?.getAudioTracks()[0]], minLagMs: 150, maxLagMs: 1500, requireDirection: true, label: `izleyici:${userId}`,
       onLeak: () => {
         viewerLeakGuards.delete(trackId)
         leakMutedShareTracks.add(trackId)
         applyUserAudio(userId)
-        toast('Bu yayının sesinde kendi sesin duyuluyor (yayıncının bilgisayarı sesli sohbeti yayına karıştırıyor). Yayın sesi senin için kapatıldı; sesli sohbeti duymaya devam ediyorsun.')
+        toast('Bu yayının sesinde kendi sesin duyuluyor (yayıncının bilgisayarı sesli sohbeti yayına karıştırıyor). Yayın sesi senin için kapatıldı; sesli sohbeti duymaya devam ediyorsun. Yeniden açmak için yayının ses düzeyini değiştir.')
       },
     }))
   }

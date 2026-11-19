@@ -9,7 +9,7 @@
 // Zarf: 1024 örneklik bloklarda RMS (~47 kare/sn), AudioWorklet'te hesaplanır. Karşılaştırma saniyede bir,
 // ~6 sn'lik pencerede yapılır. Ölçüm yalnızca yayın açıkken veya izlenirken çalışır.
 import envelopeWorkletUrl from './leakGuardWorklet.js?url&no-inline'
-import { ENVELOPE_BLOCK, envelopeCorrelation, createLeakDecision } from './leakGuardMath'
+import { ENVELOPE_BLOCK, envelopeCorrelation, createLeakDecision, directionalLeakScore } from './leakGuardMath'
 
 const RING = 512 // kare; 6 sn pencere + 1,5 sn gecikme için yeterli (2'nin kuvveti)
 // 6 sn: 4 sn'lik pencerede bağımsız konuşmalar ara sıra 0,6'yı aşıyordu (benzetim, leakGuardMath.test.mjs)
@@ -82,7 +82,9 @@ function copyWindow(tap, end, out) {
 
 // source: izlenen iz (yayın sesi). references(): karşılaştırılacak izler (her değerlendirmede yeniden okunur).
 // Sızıntı görülünce onLeak(result) bir kez çağrılır ve bekçi durur.
-export function watchLeak({ source, references, minLagMs = 0, maxLagMs, label = 'leak', threshold = 0.6, onLeak }) {
+// requireDirection: yayın sesi referansın gecikmeli kopyası olmalı, tersi (referans yayın sesini izliyor:
+// hoparlörden mikrofona yankı) değil. İleri yön skoru ters yönden belirgin yüksek değilse sızıntı sayılmaz.
+export function watchLeak({ source, references, minLagMs = 0, maxLagMs, label = 'leak', threshold = 0.6, requireDirection = false, onLeak }) {
   if (!source || typeof AudioContext === 'undefined' || typeof AudioWorkletNode === 'undefined') return { stop() {} }
   guards += 1
   const debug = debugEnabled()
@@ -124,6 +126,7 @@ export function watchLeak({ source, references, minLagMs = 0, maxLagMs, label = 
     }
     const total = envelopeCorrelation(sum, cand, length, minLag, maxLag)
     if (total.score > best.score) best = total
+    if (requireDirection) best = directionalLeakScore(sum, cand, length, minLag, maxLag)
     const fps = frames && context ? context.sampleRate / ENVELOPE_BLOCK : 1
     const entry = { label, score: Math.round(best.score * 1000) / 1000, lagMs: Math.round(best.lag / fps * 1000), refActive: Math.round(best.refActive * 100) / 100, refs: refTaps.size, at: Date.now() }
     leakGuardLog.last[label] = entry

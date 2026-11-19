@@ -1,7 +1,7 @@
 // Sızıntı bekçisi benzerlik testi. Çalıştır: node --test client/src/utils/leakGuardMath.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rmsEnvelope, envelopeCorrelation, createLeakDecision, ENVELOPE_BLOCK } from './leakGuardMath.js'
+import { rmsEnvelope, envelopeCorrelation, createLeakDecision, directionalLeakScore, ENVELOPE_BLOCK } from './leakGuardMath.js'
 
 const RATE = 48000, SECONDS = 10
 const FPS = RATE / ENVELOPE_BLOCK
@@ -102,4 +102,22 @@ test('karar: art arda iki eşik üstü ve tutarlı gecikme gerekir', () => {
   assert.equal(decision.push({ score: 0.9, lag: 20, refActive: 0.5 }), false)
   assert.equal(decision.push({ score: 0.5, lag: 20, refActive: 0.5 }), false)
   assert.equal(decision.push({ score: 0.9, lag: 5, refActive: 0.05 }), false)
+})
+
+// İzleyici bekçisinin gerçek ayarı: en az 150 ms gecikme, en çok 1500 ms, yönlü skor
+const viewerScore = (mic, streamAudio) => directionalLeakScore(rmsEnvelope(mic), rmsEnvelope(streamAudio), LENGTH, Math.floor(0.15 * FPS), Math.ceil(1.5 * FPS))
+
+test('izleyici: hoparlörden mikrofona dönen yayın sesi (yankı) sızıntı sayılmaz', () => {
+  // QA benzetimi: yayın sesi 0.2 kazançla 20 ms gecikmeyle mikrofona karışıyor (kulaklıksız izleyici)
+  for (const [name, stream] of [['müzik', music(11, 0.3)], ['konuşma', voice(12, 0.3)], ['müzik+konuşma', mix(music(13, 0.2), voice(14, 0.2))]]) {
+    const mic = mix(delay(stream, 20, 0.2), noise(15, 0.005))
+    const result = viewerScore(mic, stream)
+    assert.ok(result.score <= 0.6, `${name}: skor ${result.score} (ters ${result.reverse})`)
+  }
+})
+
+test('izleyici: gerçek sızıntı (kendi sesi 900 ms gecikmeyle yayında) yönlü skorla da yakalanır', () => {
+  const mic = voice(16)
+  const result = viewerScore(mic, mix(music(17, 0.1), delay(mic, 900, 0.4)))
+  assert.ok(result.score > 0.6, `skor ${result.score} (ters ${result.reverse})`)
 })

@@ -1032,12 +1032,23 @@ export function getPublicUserById(userId) {
   return user ? publicUser(user) : null
 }
 
+const activitySequence = new Map()
+
 export async function updateMe(req, res) {
+  const previousActivity = req.authUser.activity
   const allowedFields = ['displayName', 'avatarColor', 'avatar', 'avatarMediaKey', 'avatarMediaType', 'avatarDecoration', 'nameplate', 'banner', 'bannerMediaKey', 'bannerMediaType', 'bio', 'pronouns', 'bannerColor', 'customStatus', 'profileTheme', 'uiTheme', 'nameStyle', 'nameEffect', 'nameColor', 'profileEffect', 'status', 'statusUntil', 'activity', 'activitySharingEnabled', 'shareActivityWhenOnline', 'voice']
   for (const field of allowedFields) {
     if (req.body?.[field] !== undefined) req.authUser[field] = req.body[field]
   }
-  if (req.body?.activity !== undefined) req.authUser.activity = await normalizeActivity(req.body.activity)
+  if (req.body?.activity !== undefined) {
+    // Ham etkinlik hiç yayına çıkmasın (normalize edilene kadar eskisi kalır) ve oyun görseli aranırken gelen
+    // daha yeni bir güncelleme, eski isteğin sonucuyla ezilmesin: yalnızca en son istek yazar
+    req.authUser.activity = previousActivity
+    const sequence = (activitySequence.get(req.authUser.id) || 0) + 1
+    activitySequence.set(req.authUser.id, sequence)
+    const activity = await normalizeActivity(req.body.activity)
+    if (activitySequence.get(req.authUser.id) === sequence) req.authUser.activity = activity
+  }
   // Sunucu çubuğu düzeni (klasörler ve sıra) hesapta tutulur; tüm cihazlarda aynı görünür
   if (req.body?.serverLayout !== undefined) req.authUser.serverLayout = cleanServerLayout(req.body.serverLayout)
   if (req.body?.uiThemeColors !== undefined) req.authUser.uiThemeColors = normalizeUiThemeColors(req.body.uiThemeColors, true)

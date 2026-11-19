@@ -125,7 +125,7 @@ pub fn reconcile(app: &AppHandle, may_create: bool) {
     if !alive {
         if let Some(window) = window {
             debug_log(app, "close");
-            let _ = window.close();
+            let _ = window.destroy();
         }
         #[cfg(windows)]
         native::forget();
@@ -270,7 +270,7 @@ pub fn overlay_set_hotkey(app: AppHandle, accelerator: String) -> Result<(), Str
 // Ana pencere kapanınca katman açık kalıp uygulamayı ayakta tutmasın
 pub fn close_with_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.close();
+        let _ = window.destroy();
     }
 }
 

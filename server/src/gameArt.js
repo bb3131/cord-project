@@ -167,10 +167,9 @@ async function revalidateSteam(appid, previous) {
 		return art
 	} catch (error) {
 		console.warn('[game-art] Steam lookup failed:', error?.message || error)
-		// Eski kayıt varsa korunur; kısa süre sonra yeniden denenir
-		store(key, previous
-			? { ...previous, expiresAt: Date.now() + FAILURE_RETRY_MS }
-			: { art: null, miss: true, fetchedAt: Date.now(), expiresAt: Date.now() + FAILURE_RETRY_MS })
+		// Eski kayıt varsa korunur ve kısa süre sonra yeniden denenir. Kayıt yoksa (sıra dolu, ağ hatası) yanlış bir
+		// "bulunamadı" yazılmaz: yoksa sıra dolduran biri o oyunları herkes için dakikalarca görselsiz bırakırdı.
+		if (previous) store(key, { ...previous, expiresAt: Date.now() + FAILURE_RETRY_MS })
 		return previous?.art || null
 	}
 }

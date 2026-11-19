@@ -644,7 +644,8 @@ app.get('/v1/dms', authenticateDuckieOAuth('read:dms'), getDuckieDms)
 app.get('/v1/dms/:userId/messages', authenticateDuckieOAuth('read:messages'), getDuckieDmMessages)
 app.post('/v1/dms/:userId/messages', authenticateDuckieOAuth('send:messages'), safe((req, res) => sendDuckieDmMessage(req, res, io)))
 app.get('/api/games/metadata', authenticate, safe(getGameMetadata))
-app.get('/api/game-art', authenticate, safe(getGameArt))
+// Kullanıcı başına dakikada 30 istek: rastgele appid'lerle ortak Steam kuyruğunu doldurup herkesi bekletmesin
+app.get('/api/game-art', authenticate, (req, res, next) => allowSocketEvent(req.authUser, 'http:game-art', { max: 30, windowMs: 60_000 }) ? next() : res.status(429).json({ message: 'Çok fazla istek; biraz sonra tekrar dene.' }), safe(getGameArt))
 app.post('/api/invites', authenticate, safe(registerInvite))
 // Invite previews are public so another account can resolve a shared code.
 app.get('/api/invites/:code', safe(getInvite))

@@ -62,3 +62,13 @@ export function createLeakDecision({ threshold = 0.6, hits = 2, minActive = 0.15
     reset() { streak = 0; lastLag = null },
   }
 }
+
+// Yönlü skor (izleyici bekçisi): yayın sesi referansın gecikmeli kopyası olmalı. Referans yayın sesini izliyorsa
+// (izleyicinin hoparlöründen mikrofonuna dönen yankı) ters yön skoru yüksek çıkar; ileri yön ondan en az
+// `margin` kadar yüksek değilse skor ters yönün altına çekilir ve sızıntı sayılmaz.
+export function directionalLeakScore(ref, cand, length, minLag, maxLag, margin = 0.1) {
+  const forward = envelopeCorrelation(ref, cand, length, minLag, maxLag)
+  const reverse = envelopeCorrelation(cand, ref, length, 0, maxLag)
+  if (forward.score - reverse.score >= margin) return { ...forward, reverse: reverse.score }
+  return { ...forward, score: Math.min(forward.score, reverse.score), reverse: reverse.score }
+}
