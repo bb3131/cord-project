@@ -1022,8 +1022,11 @@ function dropLeakySystemAudio(stream) {
   const audio = stream?.getAudioTracks()[0]
   if (!audio) return stream
   if (stream.getVideoTracks()[0]?.getSettings?.().displaySurface === 'browser') return stream
+  // Tarayıcı restrictOwnAudio'yu destekliyorsa (Chromium 141+, Windows/macOS) sohbet sesleri yakalamadan zaten
+  // çıkarılır. Bazı sürümler getSettings'te değeri false/eksik bildirdiği için eskiden ses gereksiz yere atılıyor,
+  // izleyenler yayının sesini hiç duymuyordu; desteği ayar raporuna değil, desteklenen kısıtlara göre ölçüyoruz.
   const restricted = audio.getSettings?.().restrictOwnAudio
-  if (restricted === true || (restricted === undefined && navigator.mediaDevices.getSupportedConstraints?.().restrictOwnAudio)) return stream
+  if (restricted === true || navigator.mediaDevices.getSupportedConstraints?.().restrictOwnAudio) return stream
   stream.removeTrack(audio); audio.stop()
   toast('Bu tarayıcı sohbet seslerini sistem sesinden ayıramadığı için yayına ses eklenmedi. Ses için bir sekme paylaşabilir ya da masaüstü uygulamasını kullanabilirsin.')
   return stream

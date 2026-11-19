@@ -3,6 +3,7 @@ import './loadEnv.js'
 import express from 'express'
 import cors from 'cors'
 import { createServer } from 'node:http'
+import { watchFile } from 'node:fs'
 import { Server } from 'socket.io'
 import { createHmac, randomUUID } from 'node:crypto'
 import {
@@ -146,6 +147,12 @@ const io = new Server(httpServer, {
 	// Tek sokete gelen paket en çok 1 MB (büyük paketle bellek doldurma engeli)
 	maxHttpBufferSize: 1_000_000,
 	transports: ['websocket', 'polling'],
+})
+// Yeni masaüstü sürümü yayımlanınca (updates/delta/latest.json değişince) açık uygulamalar hemen haberdar
+// olur; eskiden yalnızca uygulamanın kendi aralıklı kontrolünü bekliyorlardı (30 dk'ya kadar gecikme).
+const updateManifest = process.env.DUCKIE_UPDATE_MANIFEST || new URL('../../updates/delta/latest.json', import.meta.url)
+watchFile(updateManifest, { interval: 5000 }, (current, previous) => {
+	if (current.mtimeMs && current.mtimeMs !== previous.mtimeMs) io.emit('desktop:update-available')
 })
 const directMessageSockets = new Map()
 let voicePresenceRevision = 0

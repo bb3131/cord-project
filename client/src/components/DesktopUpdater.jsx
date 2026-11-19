@@ -2,15 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import styles from './DesktopUpdater.module.css'
 import { isDesktopRuntime } from '../utils/isDesktopRuntime'
+import { getRealtimeSocket } from './Voice/DirectCallListener'
+import useStore from '../store/useStore'
 
 const DISMISSED_UPDATE_KEY = 'duckie-dismissed-update-version'
-const UPDATE_CHECK_INTERVAL = 30 * 60 * 1000
+// Sunucu yeni sürümü socket ile anında bildirir; bu aralık yalnızca bildirim kaçarsa diye yedek kontroldür
+const UPDATE_CHECK_INTERVAL = 5 * 60 * 1000
 
 export default function DesktopUpdater() {
   const [notice, setNotice] = useState(null)
   const [retry, setRetry] = useState(0)
   const noticeRef = useRef(null)
   const checkInProgress = useRef(false)
+  // Oturum değişince socket yeniden kurulur; anlık güncelleme bildirimine yeni socket'te abone olunur
+  const accountId = useStore(state => state.me?.id)
 
   const replaceNotice = useCallback(nextNotice => {
     noticeRef.current = nextNotice
@@ -60,13 +65,20 @@ export default function DesktopUpdater() {
     const onOnline = () => checkForUpdate()
     window.addEventListener('focus', onFocus)
     window.addEventListener('online', onOnline)
+    // Herkes aynı anda istemesin diye 0-20 sn rastgele gecikme
+    let pushTimer = 0
+    const onPush = () => { window.clearTimeout(pushTimer); pushTimer = window.setTimeout(checkForUpdate, Math.random() * 20000) }
+    const socket = accountId ? getRealtimeSocket() : null
+    socket?.on('desktop:update-available', onPush)
     return () => {
       window.clearTimeout(initialCheck)
       window.clearInterval(interval)
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('online', onOnline)
+      window.clearTimeout(pushTimer)
+      socket?.off('desktop:update-available', onPush)
     }
-  }, [checkForUpdate, retry])
+  }, [checkForUpdate, retry, accountId])
 
   if (!notice || !isDesktopRuntime()) return null
 
