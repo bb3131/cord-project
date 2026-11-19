@@ -408,6 +408,7 @@ pub fn run() {
             _ => tauri::webview::PermissionResponse::Default,
         })
         .manage(PendingDeltaUpdate::default())
+        .manage(overlay::OverlayStore::default())
         // Sayfa yeniden yüklenirse (çökme, yenileme) önceki yayının yakalama ve ses iş parçacıkları kapanır;
         // yoksa JS tarafı onları durduramadan oyun boyunca çalışmaya devam ediyordu
         .on_page_load(|webview, payload| {
@@ -438,8 +439,8 @@ pub fn run() {
             screen_capture::stop_screen_capture,
             screen_capture::set_screen_capture_limits,
             screen_capture::start_system_audio,
-            overlay::overlay_open,
-            overlay::overlay_close,
+            overlay::overlay_update,
+            overlay::overlay_get_state,
             overlay::overlay_set_hotkey,
             process_guard::take_recovery_flag,
         ])

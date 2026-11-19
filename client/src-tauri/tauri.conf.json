@@ -21,7 +21,8 @@
                                     "center":  true,
                                     "resizable":  false,
                                     "maximizable":  true,
-                                    "decorations":  false
+                                    "decorations":  false,
+                                    "additionalBrowserArgs":  "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding"
                                 }
                             ],
                 "security":  {
