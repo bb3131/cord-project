@@ -66,7 +66,7 @@ export async function voiceApi(path, method = 'GET', body) {
   }
   return result
 }
-
+
 function readStreamQuality(userId) {
   try {
     const saved = JSON.parse((userId && localStorage.getItem(`cord-stream-quality:${userId}`)) || '{}')
