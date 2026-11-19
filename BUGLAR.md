@@ -160,3 +160,69 @@ Ayrıntılar `DENETIM_RAPORU.md` → Masaüstü bölümünde. Kısaca:
   - Ses yalnızca izin ayarı `restrictOwnAudio === true` ise ya da sekme paylaşımında tutulacak.
   - Ek olarak yayıncı ve izleyici tarafında zarf korelasyonuna dayalı bir sızıntı dedektörü eklenecek.
 - **Doğrulama:** Düzeltme sonrasında eklenecek.
+
+## B-27 Oyun açıkken yayın takılıyor ve bilgisayar kasıyor (WP1)
+- **Yer:** `client/src-tauri/src/wgc_capture.rs` (`Converter::convert`)
+- **Kök neden (kodla kanıtlı):** `CopyResource`'un hemen ardından `Map(..., 0)` çağrılıyordu. GPU oyunla doluyken yakalama iş parçacığı, oyunun GPU kuyruğunun boşalmasını bekliyor ve oyunla sıraya giriyordu. Buna ek olarak:
+  - GPU ve iş parçacığı önceliği ayarlanmamıştı.
+  - Arayüz iş parçacığına aynı anda birden fazla kare gönderilebiliyordu.
+  - Yayıncının kendi 1080p60 önizlemesi oyun açıkken de çiziliyordu.
+- **Düzeltme:**
+  - 3 staging dokusundan oluşan halka, `D3D11_MAP_FLAG_DO_NOT_WAIT` ile beklemesiz okuma.
+  - `SetGPUThreadPriority(7)` ve MMCSS "Capture" önceliği; ses iş parçacıkları "Pro Audio".
+  - Win11 24H2+ için `MinUpdateInterval`.
+  - Arayüze aynı anda tek gönderim; fazla kareler GPU işinden önce atılıyor.
+  - Oyun açıkken ya da pencere gizliyken önizleme duraklıyor.
+  - Baskıya bağlı otomatik denetleyici: önce bitrate, sonra fps, en son çözünürlük düşürülüyor.
+  - DRM'li içerikte siyah ekran algılanıp uyarı gösteriliyor.
+- **Doğrulama:**
+  - VDS'de `cargo check` temiz.
+  - e2e'de donma 0.
+  - Gerçek oyun ve GPU ile ölçüm henüz yok: `tools/perf-sample.ps1 -Guided`.
+
+## B-28 Duckie simge durumundayken ses kanalından düşme ve katmanın kaybolması (WP4)
+- **Yer:** `client/src-tauri/tauri.conf.json`, ses kalp atışı (`voiceEngine.js`), `server/src/voiceRooms.js` (`VOICE_STALE_MS` 45 sn)
+- **Kök neden:** Pencere simge durumunda WebView2 zamanlayıcıları kısıyordu; 5 dakikadan sonra yoğun kısma devreye girip dakikada bire düşüyordu. 15 saniyelik kalp atışı gecikiyor, sunucu kullanıcıyı ses kanalından atıyor ve katman kapanıyordu.
+- **Düzeltme:**
+  - `additionalBrowserArgs` ile arka plan zamanlayıcı kısması kapatıldı.
+  - Katman durumu Rust'a taşındı.
+  - Ön plandaki pencere değişince katman yeniden en üste alınıyor (`SetWinEventHook`).
+  - Katman oyunun olduğu monitöre yerleşiyor ve o monitörün DPI'sını kullanıyor.
+  - 6 köşe seçeneği var; ayarlar canlı uygulanıyor.
+- **Doğrulama:**
+  - `cargo check` temiz.
+  - Katman sayfası sahte Tauri ortamıyla test edildi.
+  - Gerçek PC kontrol listesi: `tools/overlay-checklist.md`.
+
+## B-29 Oyun logoları eski (WP3)
+- **Yer:** `server/src/gameCatalog.js`, `client/src/pages/GamingHubPage.jsx`, `client/src-tauri/src/lib.rs`
+- **Kök neden:** Steam'in sürüm bilgisi taşımayan `/steam/apps/<id>/header.jpg` yolu kullanılıyordu. Örneğin appid 730 için 2023 tarihli dosya gelirken API'nin verdiği güncel adreste 2026 tarihli dosya var. Ayrıca:
+  - Masaüstü, Steam'in eski düz önbellek düzenini okuyordu.
+  - Görsel önbelleği hiç yenilenmiyordu.
+  - Yerel görsel bulununca sunucuya hiç sorulmuyordu.
+- **Düzeltme:**
+  - Yeni `server/src/gameArt.js`: Steam `appdetails` ve `IStoreBrowseService` API'lerinden sürümlü (`?t=`) adresler alınıyor.
+  - Önbellek ETag ile yeniden doğrulanıyor, 24 saatlik TTL ve stale-while-revalidate kullanıyor; şema 2'ye yükseltildi.
+  - İstemci her oyun algılandığında `steamAppId` gönderiyor.
+  - Kayıtlı etkinliklerdeki eski adresler güncel olanlarla değiştiriliyor.
+- **Doğrulama:** `game-art.test.js` 6/6; `tools/check-game-art.mjs` canlıda güncel adresleri döndürdü.
+
+## B-30 Sızıntı dedektörü hoparlörlü izleyicide yanlış alarm veriyordu (QA Y1)
+- **Yer:** `client/src/utils/leakGuard*.js`, `voiceEngine.js`
+- **Kök neden:** Hoparlörden mikrofona yaklaşık 20 ms gecikmeyle dönen yayın sesi, "kendi sesi yayında" gibi görünüyordu. Benzetimde skor 0,69–0,93 çıktı ve yayın sesi kalıcı olarak susturuluyordu.
+- **Düzeltme:**
+  - İzleyici dedektörü 150 ms'den kısa gecikmelere bakmıyor.
+  - Yönlü skor kullanılıyor: ters yön baskınsa sızıntı sayılmıyor.
+  - Yayın ses düzeyine dokunmak susturmayı kaldırıyor.
+- **Doğrulama:** `leakGuardMath.test.mjs` 9/9. Yankı senaryoları artık yakalanmıyor, gerçek sızıntı hâlâ yakalanıyor.
+
+## B-31 `/api/game-art` hız sınırı yoktu (QA Y2)
+- **Düzeltme:**
+  - Kullanıcı başına dakikada 30 istek sınırı.
+  - Kuyruk dolu ya da ağ hatası olduğunda yanlış "bulunamadı" kaydı yazılmıyor.
+
+## B-32 Profil güncellemesinde ham etkinlik yayına çıkıyordu ve eski oyun yeniyi ezebiliyordu (QA O1)
+- **Düzeltme:** Etkinlik önce normalize ediliyor; yalnızca en son istek yazabiliyor (sıra numarası).
+
+## B-33 Yayın yeniden açılınca izleyici takılıyordu (önceki turda düzeltildi)
+- **Kayıt:** `9536d0d`.

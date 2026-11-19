@@ -3,7 +3,8 @@ import './loadEnv.js'
 import express from 'express'
 import cors from 'cors'
 import { createServer } from 'node:http'
-import { watchFile } from 'node:fs'
+import { existsSync, watchFile } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { Server } from 'socket.io'
 import { createHmac, randomUUID } from 'node:crypto'
 import {
@@ -1091,6 +1092,11 @@ app.post('/auth/mfa/setup', authenticate, safe(startTotpSetup))
 app.post('/auth/mfa/enable', authenticate, safe(enableTotp))
 app.post('/auth/mfa/disable', authenticate, safe(disableTotp))
 
+// nginx /servers/ önekini API'ye yönlendiriyor, ama /servers/<id> aynı zamanda arayüz rotası. Sayfa yenilenince
+// veya bağlantı doğrudan açılınca "Cannot GET" yerine arayüz yüklensin: eşleşen API rotası olmayan, HTML isteyen
+// GET istekleri index.html alır (API istekleri JSON ister, onlara dokunulmaz).
+const clientIndex = fileURLToPath(new URL('../../client/dist/index.html', import.meta.url))
+app.get(/^\/servers(\/|$)/, (req, res, next) => req.accepts(['json', 'html']) === 'html' && existsSync(clientIndex) ? res.sendFile(clientIndex) : next())
 app.use((error, req, res, _next) => {
 	const requestPath = req.originalUrl.split('?')[0]
 	// Beklenen hatalar (izin yok, geçersiz istek) kendi durum koduyla döner; yalnızca gerçek hatalar 500'dür
