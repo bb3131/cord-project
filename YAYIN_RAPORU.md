@@ -159,7 +159,7 @@ Dal `main`'e birleştirilmedi; birleştirilmediyse geri alınacak bir şey yok.
    - `tools\process-tree.ps1 -OutFile once.txt` → senaryo → `-OutFile sonra.txt`.
    - Beklenen: görüntü süreci öldürülünce sayfa yenilenir ve oturum geri gelir; duckie.exe öldürülünce hiçbir msedgewebview2 kalmaz (betik "YETIM" satırı göstermez).
 7. **Görev Yöneticisi'ndeki ayrı "Microsoft Edge WebView2" satırı:** Windows 10 bu süreçleri pencere sahipliğine göre ayrı gruplar. Job Object bu görünümü değiştirmez. Seçenekler:
-   - **A) Olduğu gibi kalmak (önerilen):** tek süreç ağacı, yetim süreç yok; Windows 11'de büyük olasılıkla Duckie altında gruplanır.
+   - **A) Olduğu gibi kalmak (önerilen, 2026-11-19'da kullanıcı tarafından SEÇİLDİ):** tek süreç ağacı, yetim süreç yok; Windows 11'de büyük olasılıkla Duckie altında gruplanır.
    - **B) Fixed Version WebView2 runtime'ı paketlemek:** kurulum +150-200 MB büyür ve runtime güvenlik güncellemelerini biz yapmak zorunda kalırız. Süreç adı yine msedgewebview2 olur.
    - **C) Electron'a geçmek:** Görev Yöneticisi'nde tek "Duckie" grubu görünür. Ama büyük bir geçiş maliyeti var, RAM kullanımı artar ve Rust yakalama katmanının yeniden bağlanması gerekir.
 8. **Üretimde çok kullanıcılı tarayıcı testi:** Yapılmadı, çünkü canlı sitede test hesabı açmak gerekirdi. Aynı testler aynı koda karşı yerel izole sunucuda çalıştırıldı.
