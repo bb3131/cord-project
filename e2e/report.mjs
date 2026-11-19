@@ -8,6 +8,7 @@ const ok = b => (b ? 'GEÇTİ' : 'KALDI')
 export function failedChecks(result) {
   const failed = []
   for (const c of result.scenarios.A?.checks || []) if (!c.ok) failed.push(`A: ${c.name}`)
+  for (const c of result.scenarios.L?.checks || []) if (!c.ok) failed.push(`L: ${c.name}`)
   for (const r of result.scenarios.B?.runs || []) {
     if (!r.restart.match.resolution) failed.push(`B ${r.name}: çözünürlük uyuşmuyor`)
     if (!r.restart.match.fps) failed.push(`B ${r.name}: fps uyuşmuyor`)
@@ -28,6 +29,13 @@ export function renderMarkdown(result) {
   if (result.errors.length) out.push('', '## Koşu hataları', '', '```', ...result.errors, '```')
   const failed = failedChecks(result)
   out.push('', `**Başarısız kontrol sayısı: ${failed.length}**`, ...failed.map(f => `- ${f}`))
+
+  const L = result.scenarios.L
+  if (L) {
+    out.push('', '## L) Sızıntı benzetimi', '')
+    out.push("S'nin sahte sistem sesi alınan konuşmaları (A=600 Hz, B=900 Hz, konuşma gibi aç/kapa) karıştırır ama restrictOwnAudio:true bildirir.", '')
+    out.push(table(['Kontrol', 'Sonuç', 'Ayrıntı'], L.checks.map(c => [c.name, ok(c.ok), c.detail])))
+  }
 
   const A = result.scenarios.A
   if (A) {

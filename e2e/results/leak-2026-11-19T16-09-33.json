@@ -1,0 +1,231 @@
+{
+  "label": "leak",
+  "appSource": "çalışma ağacı (commit edilmemiş değişiklikler dahil)",
+  "startedAt": "2026-11-19T16:09:33.793Z",
+  "quick": false,
+  "durations": {
+    "qualitySample": 60,
+    "liveSample": 10,
+    "freeze": 150,
+    "throttled": 90
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "L": {
+      "mode": "viewer",
+      "checks": [
+        {
+          "name": "Benzetim: bekçiden önce A yayın sesinde 600 Hz var",
+          "ok": true,
+          "detail": "[{\"tones\":{\"300\":-99.1,\"600\":-28.3,\"900\":-31.3,\"1200\":-24.2},\"floor\":-134.7,\"heard\":[600,900,1200]}]"
+        },
+        {
+          "name": "A: izleyici bekçisi kendi sesini yayında buldu",
+          "ok": true,
+          "detail": "skor 0.681, gecikme 1024 ms"
+        },
+        {
+          "name": "A: yayın sesi öğesi susturuldu",
+          "ok": true,
+          "detail": "[true]"
+        },
+        {
+          "name": "B: izleyici bekçisi kendi sesini yayında buldu",
+          "ok": true,
+          "detail": "skor 0.682, gecikme 1024 ms"
+        },
+        {
+          "name": "B: yayın sesi öğesi susturuldu",
+          "ok": true,
+          "detail": "[true]"
+        },
+        {
+          "name": "S: yayıncı bekçisi 900 ms gecikmeli sızıntıyı kesmedi (aralık dışı, beklenen)",
+          "ok": true,
+          "detail": "{\"yayinci\":{\"label\":\"yayinci\",\"score\":0.245,\"lagMs\":171,\"refActive\":0.59,\"refs\":2,\"at\":1795104604853}}"
+        }
+      ],
+      "detectMs": 10828,
+      "before": {
+        "A": [
+          {
+            "tones": {
+              "300": -99.1,
+              "600": -28.3,
+              "900": -31.3,
+              "1200": -24.2
+            },
+            "floor": -134.7,
+            "heard": [
+              600,
+              900,
+              1200
+            ]
+          }
+        ],
+        "B": [
+          {
+            "tones": {
+              "300": -98.8,
+              "600": -28.5,
+              "900": -31.8,
+              "1200": -24.2
+            },
+            "floor": -134.5,
+            "heard": [
+              600,
+              900,
+              1200
+            ]
+          }
+        ]
+      },
+      "muted": {
+        "A": [
+          true
+        ],
+        "B": [
+          true
+        ]
+      },
+      "logs": {
+        "S": {
+          "last": {
+            "yayinci": {
+              "label": "yayinci",
+              "score": 0.245,
+              "lagMs": 171,
+              "refActive": 0.59,
+              "refs": 2,
+              "at": 1795104604853
+            }
+          },
+          "leaks": []
+        },
+        "A": {
+          "last": {
+            "izleyici:user-s": {
+              "label": "izleyici:user-s",
+              "score": 0.681,
+              "lagMs": 1024,
+              "refActive": 0.61,
+              "refs": 1,
+              "at": 1795104604612
+            }
+          },
+          "leaks": [
+            {
+              "label": "izleyici:user-s",
+              "score": 0.681,
+              "lagMs": 1024,
+              "refActive": 0.61,
+              "refs": 1,
+              "at": 1795104604612
+            }
+          ]
+        },
+        "B": {
+          "last": {
+            "izleyici:user-s": {
+              "label": "izleyici:user-s",
+              "score": 0.682,
+              "lagMs": 1024,
+              "refActive": 0.58,
+              "refs": 1,
+              "at": 1795104604715
+            }
+          },
+          "leaks": [
+            {
+              "label": "izleyici:user-s",
+              "score": 0.682,
+              "lagMs": 1024,
+              "refActive": 0.58,
+              "refs": 1,
+              "at": 1795104604715
+            }
+          ]
+        },
+        "series": {
+          "S": [
+            "\"label\":\"yayinci\",\"score\":0.152,\"lagMs\":448,\"refActive\":0.53,\"refs\":2,\"at\":1795104600857}",
+            "\"label\":\"yayinci\",\"score\":0.153,\"lagMs\":448,\"refActive\":0.57,\"refs\":2,\"at\":1795104601854}",
+            "\"label\":\"yayinci\",\"score\":0.222,\"lagMs\":213,\"refActive\":0.62,\"refs\":2,\"at\":1795104602854}",
+            "\"label\":\"yayinci\",\"score\":0.292,\"lagMs\":171,\"refActive\":0.61,\"refs\":2,\"at\":1795104603854}",
+            "\"label\":\"yayinci\",\"score\":0.245,\"lagMs\":171,\"refActive\":0.59,\"refs\":2,\"at\":1795104604853}"
+          ],
+          "A": [
+            "\"label\":\"izleyici:user-s\",\"score\":0.632,\"lagMs\":1045,\"refActive\":0.61,\"refs\":1,\"at\":1795104603614}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.681,\"lagMs\":1024,\"refActive\":0.61,\"refs\":1,\"at\":1795104604612}"
+          ],
+          "B": [
+            "\"label\":\"izleyici:user-s\",\"score\":0.63,\"lagMs\":1024,\"refActive\":0.55,\"refs\":1,\"at\":1795104603709}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.682,\"lagMs\":1024,\"refActive\":0.58,\"refs\":1,\"at\":1795104604715}"
+          ]
+        }
+      }
+    },
+    "E": {
+      "perPhase": [
+        {
+          "phase": "init",
+          "samples": 1,
+          "S": {
+            "cpuCorePctAvg": 16.7,
+            "cpuCorePctMax": 16.7,
+            "cpuTotalPctAvg": 2.1,
+            "memMBAvg": 274,
+            "memMBMax": 274
+          },
+          "A": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 229,
+            "memMBMax": 229
+          },
+          "B": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 229,
+            "memMBMax": 229
+          }
+        },
+        {
+          "phase": "ses-katılım",
+          "samples": 5,
+          "S": {
+            "cpuCorePctAvg": 92.9,
+            "cpuCorePctMax": 169.1,
+            "cpuTotalPctAvg": 11.6,
+            "memMBAvg": 564,
+            "memMBMax": 610
+          },
+          "A": {
+            "cpuCorePctAvg": 40.1,
+            "cpuCorePctMax": 63.6,
+            "cpuTotalPctAvg": 5,
+            "memMBAvg": 578,
+            "memMBMax": 628
+          },
+          "B": {
+            "cpuCorePctAvg": 36.1,
+            "cpuCorePctMax": 68,
+            "cpuTotalPctAvg": 4.5,
+            "memMBAvg": 529,
+            "memMBMax": 610
+          }
+        }
+      ]
+    }
+  },
+  "errors": [],
+  "browser": "159.0.8154.6",
+  "finishedAt": "2026-11-19T16:10:05.343Z"
+}
