@@ -24,6 +24,7 @@ import styles from './DirectMessagePage.module.css'
 import { useUserAudioMenu } from '../components/Voice/UserAudioMenu'
 import { RichMessage, hasCodeBlocks } from '../components/CodeBlock'
 import { EphemeralNote, InteractionHeader, LoadingResponse, MessageComponents, MessageEmbeds, MessageExtras, SlashSuggestions, parseSlashInput, sendInteraction, useChannelCommands } from '../components/Bots/BotMessageParts'
+import { setVisibleInterval } from '../utils/visibleInterval'
 
 export default function DirectMessagePage() {
   const { friendId } = useParams()
@@ -129,8 +130,8 @@ export default function DirectMessagePage() {
     } else setResolvingFriend(false)
     if (friend && friend.id !== me?.id) useStore.getState().openDirectMessage(friend)
     if (friend && friendId !== me?.id) loadDirectMessages(friendId)
-    const timer = window.setInterval(() => { if (friendId !== useStore.getState().me?.id) loadDirectMessages(friendId) }, 15000)
-    return () => { active = false; window.clearInterval(timer) }
+    const stopPoll = setVisibleInterval(() => { if (friendId !== useStore.getState().me?.id) loadDirectMessages(friendId) }, 15000)
+    return () => { active = false; stopPoll() }
   }, [friend, friendId, me?.id, loadDirectMessages, loadRelationships, loadDirectMessageInbox])
 
   useEffect(() => {

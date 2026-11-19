@@ -127,3 +127,23 @@ Ayrıntılar `DENETIM_RAPORU.md` → Masaüstü bölümünde. Kısaca:
 - **B-18:** İstemcide sunucu ya da kanal sessize alma arayüzü yok (`mutedChannelIds` hiçbir yerde yazılmıyor). Bu bir hata değil, eksik özellik; yol haritasında P0.
 - **B-20:** `oauth-provider.test.js` tek başına geçiyor. Tam pakette, değişikliklerden önceki kodda da ara ara düşüyor (zamanlama).
 - **B-21 – B-24:** Rapor edildi, bu turda düzeltilmedi; öncelik sırası raporda.
+
+---
+
+# Yayın denetimi — 2026-11-19
+
+## B-25 Yayın açıkken yüksek CPU/GPU (regresyon)
+- **Belirti:** Yayın açıkken toplam CPU yaklaşık %60+ (duckie.exe ~%42, msedgewebview2 ~%25), GPU ~%20. İlk sürümde yayın yalnızca bellek kullanıyordu.
+- **Kök neden:** Masaüstü yayını, WebView2'nin kendi kaynak seçicisini göstermemek için `getDisplayMedia` yerine yerel bir hatla yapılıyor. İlk yüklemede (`4138a60`) bu hat yoktu; `1fc502f` anlık görüntüsüyle geldi. Git geçmişi bu ikisi arasında commit içermediği için `bisect` yapılamadı; neden, hattın kendisi incelenerek bulundu.
+
+  Her karede (1080p60'ta saniyede 60 kez):
+  1. `wgc_capture.rs`: Windows Graphics Capture karesi GPU'dan CPU'ya okunur (staging + Map).
+  2. CPU'da bilinear ölçekleme.
+  3. 3-4 iş parçacığında CPU ile JPEG kodlama (kalite 82-86). duckie.exe yükünün ana kaynağı budur.
+  4. JPEG, Tauri Channel IPC ile sayfaya aktarılır.
+  5. `nativeCapture.js`: `createImageBitmap` ile JPEG çözülür.
+  6. `new VideoFrame(bitmap)` ile her kare yeniden sarılır (kopya).
+  7. WebRTC kareyi yeniden kodlar. CPU belleğinden gelen kare donanım kodlayıcıya yüklenir; çözülmüş JPEG verisi yazılım yoluna düşebilir.
+
+  Tarayıcı yolunda `keepFramesFlowing.js` de her kareyi `new VideoFrame` ile yeniden yazıyor; bu ek bir kopya demek.
+- **Düzeltme:** Bkz. yayın yeniden düzenleme raporu (`YAYIN_RAPORU.md`). Ölçekleme ve renk dönüşümü GPU'ya, kare aktarımı WebView2 paylaşımlı belleğine taşınıyor; JPEG kodlama ve çözme kalkıyor.

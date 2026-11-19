@@ -1,40 +1,57 @@
-// Performans / Oyun Modu: animasyonları, geçişleri ve bulanıklık (backdrop-filter) efektlerini kapatır.
-// Kök elemana data-perf="on" yazılır; asıl kurallar index.css içindedir.
-// mode: 'off' | 'on' | 'auto' (auto = masaüstünde oyun algılanınca açılır)
-const KEY = 'duckie:performance-mode'
-let gameRunning = false
+// Otomatik performans modu: kullanıcıya açılıp kapanan bir ayar yoktur, sistem kendisi karar verir.
+// Şunlardan biri doğruysa kök elemana data-perf="on" yazılır (kurallar index.css içinde):
+//  - masaüstünde oyun algılandı (DesktopActivityTracker -> setGameRunning)
+//  - kullanıcı yayın yapıyor ya da açık ses görünümünde birinin yayınını izliyor
+//  - pencere gizli veya simge durumunda (document.hidden)
+// prefers-reduced-motion ayrıca index.css içindeki medya sorgusuyla her zaman uygulanır.
+import useStore from '../store/useStore'
 
-export function getPerformancePrefs() {
-  try {
-    const value = JSON.parse(localStorage.getItem(KEY) || '{}')
-    return { mode: ['off', 'on', 'auto'].includes(value.mode) ? value.mode : 'auto', reduceMotion: Boolean(value.reduceMotion) }
-  } catch { return { mode: 'auto', reduceMotion: false } }
+let gameRunning = false
+let active = null
+// Süs amaçlı döngü videoları (avatar, isim plakası, banner) performans modunda duraklatılır.
+// Yayın videoları srcObject kullanır ve loop değildir; onlara dokunulmaz.
+const pausedLoops = new Set()
+function pauseLoop(video) {
+  if (!video.loop || video.paused) return
+  video.pause()
+  pausedLoops.add(video)
 }
 
-export function setPerformancePrefs(next) {
-  const prefs = { ...getPerformancePrefs(), ...next }
-  try { localStorage.setItem(KEY, JSON.stringify(prefs)) } catch {}
-  applyPerformanceMode()
-  return prefs
+function streamActive(state) {
+  if (state.streaming || state.screenStream) return true
+  const myId = state.me?.id
+  return Boolean(state.voiceViewOpen && state.voiceParticipants?.some(item => item.user?.id !== myId && item.user?.voice?.streaming))
+}
+
+function apply() {
+  const next = gameRunning || document.hidden || streamActive(useStore.getState())
+  if (next === active) return
+  active = next
+  if (next) {
+    document.documentElement.dataset.perf = 'on'
+    document.querySelectorAll('video[loop]').forEach(pauseLoop)
+  } else {
+    delete document.documentElement.dataset.perf
+    pausedLoops.forEach(video => { if (video.isConnected) video.play().catch(() => {}) })
+    pausedLoops.clear()
+  }
+  window.dispatchEvent(new CustomEvent('duckie:performance-mode', { detail: { active: next, gameRunning } }))
 }
 
 export function setGameRunning(running) {
   if (gameRunning === Boolean(running)) return
   gameRunning = Boolean(running)
-  applyPerformanceMode()
+  apply()
 }
 
-export function isPerformanceModeActive() {
-  const { mode } = getPerformancePrefs()
-  return mode === 'on' || (mode === 'auto' && gameRunning)
-}
+export function isPerformanceModeActive() { return Boolean(active) }
 
-export function applyPerformanceMode() {
-  const root = document.documentElement
-  const active = isPerformanceModeActive()
-  if (active) root.dataset.perf = 'on'
-  else delete root.dataset.perf
-  if (getPerformancePrefs().reduceMotion) root.dataset.reduceMotion = 'on'
-  else delete root.dataset.reduceMotion
-  window.dispatchEvent(new CustomEvent('duckie:performance-mode', { detail: { active, gameRunning } }))
+export function startAutoPerformanceMode() {
+  // Eski sürümlerin elle seçilen tercih anahtarını temizle
+  try { localStorage.removeItem('duckie:performance-mode') } catch {}
+  document.addEventListener('visibilitychange', apply)
+  // play olayı kabarcıklanmaz; yakalama aşamasında sonradan eklenen döngü videoları da yakalanır
+  document.addEventListener('play', event => { if (active && event.target instanceof HTMLVideoElement) pauseLoop(event.target) }, true)
+  useStore.subscribe(apply)
+  apply()
 }

@@ -26,7 +26,15 @@ export default function DesktopActivityTracker() {
       gameMetadata.current.clear()
       startedAt.current = 0
       lastPublishedAt.current = 0
-      return undefined
+      // Etkinlik paylaşımı kapalıyken de oyun algılanır, ama yalnızca yerel performans modu için; sunucuya bir şey gönderilmez
+      let active = true
+      const detectOnly = () => import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke('detect_game_activity'))
+        .then(detected => { if (active) setGameRunning(typeof detected?.name === 'string' && Boolean(detected.name)) })
+        .catch(() => {})
+      detectOnly()
+      const timer = window.setInterval(detectOnly, SCAN_INTERVAL)
+      return () => { active = false; window.clearInterval(timer) }
     }
 
     if (!lastActivity.current && me.activity?.source === 'duckie-desktop' && me.activity.name) {
@@ -55,7 +63,7 @@ export default function DesktopActivityTracker() {
         const detected = await invoke('detect_game_activity')
         if (!active) return
         const name = typeof detected?.name === 'string' ? detected.name : ''
-        // Oyun açıkken Performans Modu ("oyun algılanınca" seçiliyse) devreye girer
+        // Oyun açıkken otomatik performans modu devreye girer
         setGameRunning(Boolean(name))
         const signature = name ? `game:${name}` : ''
         const changed = signature !== lastActivity.current

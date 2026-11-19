@@ -24,6 +24,7 @@ import { getAuthToken } from '../utils/authSession'
 import { getRealtimeSocket } from '../components/Voice/DirectCallListener'
 import styles from './ServerPage.module.css'
 import { RichMessage } from '../components/CodeBlock'
+import { setVisibleInterval } from '../utils/visibleInterval'
 
 const QUICK_REACTIONS = ['GG', '+1', 'LOL', 'WP', 'OK', 'Nice']
 
@@ -153,8 +154,7 @@ export default function ServerPage() {
     loadChannelMessages(serverId, channelId)
     // New messages are pushed over Socket.IO. Keep a slower recovery fetch for
     // brief disconnects instead of reloading the whole channel every few seconds.
-    const timer = window.setInterval(() => loadChannelMessages(serverId, channelId), 30000)
-    return () => window.clearInterval(timer)
+    return setVisibleInterval(() => loadChannelMessages(serverId, channelId), 30000)
   }, [serverId, channelId, channel?.type, loadChannelMessages])
 
   useEffect(() => {
@@ -170,13 +170,17 @@ export default function ServerPage() {
       if (String(event?.serverId) !== String(serverId) || String(event?.channelId) !== String(channelId) || !event.user?.id || String(event.user.id) === String(me.id)) return
       active.set(String(event.user.id), { ...event.user, expiresAt: event.expiresAt || Date.now() + 4500 })
       publishActive()
+      // Süre dolumu denetimi yalnızca yazan biri varken çalışır
+      if (!cleanup) cleanup = window.setInterval(expire, 500)
     }
-    const cleanup = window.setInterval(() => {
+    let cleanup = 0
+    const expire = () => {
       const now = Date.now()
       let changed = false
       for (const [id, user] of active) if (user.expiresAt <= now) { active.delete(id); changed = true }
       if (changed) publishActive()
-    }, 500)
+      if (!active.size) { window.clearInterval(cleanup); cleanup = 0 }
+    }
     socket.on('channel:typing', onTyping)
     return () => {
       socket.off('channel:typing', onTyping)
@@ -620,8 +624,7 @@ function SuggestionsChannel({ server }) {
   }
   useEffect(() => {
     refresh()
-    const timer = window.setInterval(refresh, 15000)
-    return () => window.clearInterval(timer)
+    return setVisibleInterval(refresh, 15000)
   }, [endpoint, token])
   const submit = async event => {
     event.preventDefault()
@@ -664,8 +667,8 @@ function OfficialFeedChannel({ type }) {
       }
     }
     void refresh()
-    const timer = window.setInterval(refresh, 20_000)
-    return () => { active = false; window.clearInterval(timer) }
+    const stopPoll = setVisibleInterval(refresh, 20_000)
+    return () => { active = false; stopPoll() }
   }, [endpoint, isChangelog])
   return <section className={styles.suggestionPage}>
     <header className={styles.suggestionHeader}><span>{isChangelog ? 'DUCKIE GÜNCELLEMELERİ' : 'DUCKIE DUYURULARI'}</span><h1>{isChangelog ? 'Yamalar' : 'Duyurular'}</h1><p>{isChangelog ? 'Duckie sürümlerindeki önemli değişiklikler.' : 'Duckie ekibinden topluluk duyuruları.'}</p></header>

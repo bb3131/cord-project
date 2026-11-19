@@ -2,7 +2,9 @@
 //
 // İzleyenin yayından kendi sesini duymaması için Duckie'nin ve WebView2'nin tüm süreçleri ayrılır:
 //   1) WebView2'nin tarayıcı süreci Duckie'nin alt süreciyse: tek bir "Duckie ağacı hariç" loopback
-//      istemcisi yeter (Windows 10 2004+).
+//      istemcisi yeter (Windows 10 2004+). Sohbet sesini asıl çalan, WebView2 tarayıcı sürecinin alt
+//      süreci olan ses hizmeti (utility) sürecidir: duckie.exe → msedgewebview2 (tarayıcı) →
+//      msedgewebview2 (ses hizmeti). EXCLUDE_TARGET_PROCESS_TREE tüm torunları kapsar, o da ayrılır.
 //   2) Değilse (WebView2 ayrı bir ağaçta çalışıyorsa): ses çalan her uygulama ayrı ayrı "yalnızca bu
 //      uygulama" istemcisiyle yakalanıp karıştırılır; Duckie ve WebView2 ağaçları hiç alınmaz. Sonradan
 //      ses çalmaya başlayan uygulamalar 1,5 sn içinde eklenir.
@@ -25,19 +27,26 @@ const MAX_BUFFERED: usize = RATE * CHANNELS * 3 / 10; // kaynak başına en çok
 
 // Süreç tablosu: kimlik → üst süreç
 fn process_parents() -> HashMap<u32, u32> {
-    let mut parents = HashMap::new();
+    process_table().into_iter().map(|(pid, (parent, _))| (pid, parent)).collect()
+}
+
+// Süreç tablosu: kimlik → (üst süreç, küçük harfli dosya adı)
+fn process_table() -> HashMap<u32, (u32, String)> {
+    let mut table = HashMap::new();
     unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return parents };
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return table };
         let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         if Process32FirstW(snapshot, &mut entry).is_ok() {
             loop {
-                parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
+                table.insert(entry.th32ProcessID, (entry.th32ParentProcessID, name));
                 if Process32NextW(snapshot, &mut entry).is_err() { break; }
             }
         }
         let _ = CloseHandle(snapshot);
     }
-    parents
+    table
 }
 
 // Bir sürecin kendisi ve tüm alt süreçleri
@@ -84,13 +93,22 @@ fn open_client(process_id: u32, include_tree: bool) -> Result<(AudioClient, wasa
 pub fn run(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_pid: Option<u32>) -> Result<(), String> {
     let _ = initialize_mta();
     let own = std::process::id();
-    let parents = process_parents();
+    let table = process_table();
+    let parents: HashMap<u32, u32> = table.iter().map(|(&pid, (parent, _))| (pid, *parent)).collect();
     let own_tree = tree(&parents, own);
-    let browser_inside = browser_pid.map_or(true, |pid| own_tree.contains(&pid));
+    let browser_inside = match browser_pid {
+        Some(pid) => own_tree.contains(&pid),
+        // Kimlik alınamadıysa WebView2 sürecinin Duckie ağacında olduğu süreç adından doğrulanır;
+        // eskiden körü körüne "içeride" sayılıyordu, ağaç dışındaysa sohbet sesi yayına sızıyordu.
+        None => own_tree.iter().any(|pid| table.get(pid).is_some_and(|(_, name)| name == "msedgewebview2.exe")),
+    };
     if browser_inside {
         return run_excluding(own, stop, channel);
     }
-    run_including_others(own, browser_pid.unwrap_or(own), stop, channel)
+    let Some(browser) = browser_pid else {
+        return Err("Sesli sohbetin çalındığı süreç bulunamadı; sohbet sesleri yayından ayrılamıyor.".into());
+    };
+    run_including_others(own, browser, stop, channel)
 }
 
 // 1) Duckie ağacı hariç her şey (tek istemci)
@@ -138,6 +156,10 @@ fn run_including_others(own: u32, browser: u32, stop: Arc<AtomicBool>, channel: 
             sources.retain(|_, source| source.alive.load(Ordering::Relaxed));
             for pid in audio_session_pids() {
                 if pid == 0 || excluded.contains(&pid) || sources.contains_key(&pid) { continue; }
+                // "Bu uygulama ve alt süreçleri" yakalaması, Duckie'nin veya WebView2'nin ATASI olan bir süreçte
+                // (ör. explorer.exe, başlatıcı, terminal) sohbet seslerini de içerir: böyle süreçler hiç alınmaz.
+                let candidate = HashSet::from([pid]);
+                if is_descendant(&parents, own, &candidate) || is_descendant(&parents, browser, &candidate) { continue; }
                 // Aynı uygulamanın alt süreci zaten kaynağın ağacındaysa iki kez alma
                 let included: HashSet<u32> = sources.keys().copied().collect();
                 if is_descendant(&parents, pid, &included) { continue; }

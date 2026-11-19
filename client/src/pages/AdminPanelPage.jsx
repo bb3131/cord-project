@@ -8,6 +8,7 @@ import { apiUrl } from '../utils/api'
 import { CosmeticMedia, Nameplate, refreshNameplateCatalog, useNameplates } from '../components/CosmeticEffects'
 import ProfileEditorModal from '../components/Profile/ProfileEditorModal'
 import BadgeManagement from './BadgeManagement'
+import { setVisibleInterval } from '../utils/visibleInterval'
 
 // Admin calls must follow the same origin as the deployed app so they pass
 // through the site's reverse proxy instead of a stale build-time localhost URL.
@@ -130,8 +131,7 @@ export default function AdminPanelPage() {
 
   useEffect(() => {
     if (!token || error) return undefined
-    const timer = window.setInterval(() => setRevision(value => value + 1), 15000)
-    return () => window.clearInterval(timer)
+    return setVisibleInterval(() => setRevision(value => value + 1), 15000)
   }, [token, error])
 
   const submitLogin = async event => {
@@ -481,7 +481,7 @@ function AdminShield({ token }) {
     return result
   }
   const load = () => call('/api/admin/shield').then(setData).catch(reason => setError(reason.message))
-  useEffect(() => { load(); const timer = setInterval(load, 5000); return () => clearInterval(timer) }, [])
+  useEffect(() => { load(); return setVisibleInterval(load, 5000) }, [])
   const act = async (path, body) => { setError(''); try { await call(path, body); await load() } catch (reason) { setError(reason.message) } }
   const cell = { padding: '8px 10px', borderBottom: '1px solid var(--border-subtle)', fontSize: 13, textAlign: 'left' }
   return <section className={styles.panelCard}>

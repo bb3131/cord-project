@@ -21,6 +21,7 @@ import {
   replaceMicrophone,
   setScreenCaptureProvider,
   getUserAudioPrefs,
+  setUserAudioPrefs,
   subscribeUserAudioPrefs,
   setCameraStream as setEngineCameraStream,
   setScreenShareQualityPreference,
@@ -658,9 +659,24 @@ function VoiceTile({ user, stream, speaking, label, self = false, watched = fals
     {self && stream && onReplaceStream && <ShareSettingsMenu onReplaceStream={onReplaceStream} streamQuality={streamQuality} onQualityChange={onQualityChange} streamPreviewEnabled={streamPreviewEnabled} onPreviewChange={onPreviewChange} className={styles.shareMenuAnchor} />}
     {!self && streamAnnounced && !watched && <button className={styles.watchButton} onClick={onWatch}>▷ Yayını İzle</button>}
     {!self && videoTrack && watched && streamAnnounced && <div className={styles.watchControls}>
+      <StreamVolume userId={user?.id} />
       <button onClick={onResizeWatch}>{expanded ? 'Küçült' : 'Büyüt'}</button>
       <button onClick={onStopWatch}>Yayından Çık</button>
     </div>}
+  </div>
+}
+
+// İzlenen yayının ses düzeyi; o kişinin konuşma sesinden ayrıdır (yalnızca bu cihazda saklanır)
+function StreamVolume({ userId }) {
+  const [prefs, setPrefs] = useState(() => getUserAudioPrefs(userId))
+  useEffect(() => subscribeUserAudioPrefs(id => { if (String(id) === String(userId)) setPrefs(getUserAudioPrefs(id)) }), [userId])
+  if (!userId) return null
+  const off = prefs.streamMuted || prefs.stream === 0
+  return <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 8px', borderRadius: 6, background: 'rgba(20,20,24,.88)', color: '#fff' }} title="Yayın ses düzeyi">
+    <button type="button" style={{ padding: 0, background: 'none', display: 'flex' }} aria-label={off ? 'Yayın sesini aç' : 'Yayın sesini kapat'} onClick={() => setUserAudioPrefs(userId, { streamMuted: !prefs.streamMuted, ...(prefs.stream === 0 ? { stream: 1 } : {}) })}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d={off ? 'M4 9v6h4l5 4V5L8 9H4Zm12.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4L16.6 12Z' : 'M4 9v6h4l5 4V5L8 9H4Zm11.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4ZM13 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z'} /></svg>
+    </button>
+    <input type="range" min="0" max="100" step="1" value={off ? 0 : Math.round(prefs.stream * 100)} aria-label="Yayın ses düzeyi" style={{ width: 80 }} onChange={event => setUserAudioPrefs(userId, { stream: Number(event.target.value) / 100, streamMuted: false })} />
   </div>
 }
 

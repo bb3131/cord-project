@@ -68,9 +68,11 @@ export function subscribeUserAudioPrefs(listener) {
 }
 function audioIsShare(audio) { return Boolean(audio?.dataset?.shareAudioTrack) }
 function audioOwner(audio) { return idOf(audio?.dataset?.voiceAudio || audio?.dataset?.shareAudioUser) }
+// Yayın sesi yalnızca o yayın izlenirken duyulur (DM aramasında yayın hep ekranda olduğundan hep açık)
+function shareAudioUnwatched(userId) { return voiceSession?.kind === 'server' && idOf(userId) !== watchedUserId }
 function userAudioMuted(audio) {
   const prefs = getUserAudioPrefs(audioOwner(audio))
-  return voiceDeafened || (audioIsShare(audio) ? prefs.streamMuted : prefs.voiceMuted)
+  return voiceDeafened || (audioIsShare(audio) ? prefs.streamMuted || shareAudioUnwatched(audioOwner(audio)) : prefs.voiceMuted)
 }
 function userAudioVolume(audio) {
   const prefs = getUserAudioPrefs(audioOwner(audio))
@@ -86,7 +88,7 @@ function applyUserAudio(userId) {
   const prefs = getUserAudioPrefs(id)
   for (const entry of voiceRemoteAudioTracks.get(id)?.values() || []) {
     if (!entry.gain) continue
-    const muted = voiceDeafened || (entry.isShareAudio ? prefs.streamMuted : prefs.voiceMuted)
+    const muted = voiceDeafened || (entry.isShareAudio ? prefs.streamMuted || shareAudioUnwatched(id) : prefs.voiceMuted)
     entry.gain.gain.value = muted ? 0 : entry.isShareAudio ? prefs.stream : prefs.voice
   }
 }
@@ -507,7 +509,7 @@ function startMobileVoiceFallback(userId) {
       const source = context.createMediaStreamSource(new MediaStream([entry.track]))
       const gain = context.createGain()
       const prefs = getUserAudioPrefs(userId)
-      gain.gain.value = voiceDeafened || (entry.isShareAudio ? prefs.streamMuted : prefs.voiceMuted) ? 0 : entry.isShareAudio ? prefs.stream : prefs.voice
+      gain.gain.value = voiceDeafened || (entry.isShareAudio ? prefs.streamMuted || shareAudioUnwatched(userId) : prefs.voiceMuted) ? 0 : entry.isShareAudio ? prefs.stream : prefs.voice
       source.connect(gain)
       gain.connect(context.destination)
       entry.source = source
@@ -979,6 +981,9 @@ export function setWatchedStream(userId) {
   if (next === watchedUserId) return
   const previous = watchedUserId
   watchedUserId = next
+  // Yayın sesi izlenen yayına geçer
+  if (previous) applyUserAudio(previous)
+  if (next) applyUserAudio(next)
   // DM aramasında yayın her zaman ekranda; yalnızca sunucu ses kanallarında önizlemeye düşülür
   if (voiceSession?.kind !== 'server') return
   if (previous) voiceSendSignal(previous, { watch: false }).catch(() => {})
@@ -996,15 +1001,30 @@ function screenCaptureConstraints() {
       resizeMode: 'crop-and-scale',
       displaySurface: screenShareOptions.source === 'tab' ? 'browser' : 'monitor',
     },
-    // İzi baştan iste ki kullanıcı yayın sürerken açabilsin. restrictOwnAudio: bu sayfanın çaldığı
-    // sesler (sesli sohbetteki kişilerin sesi) yayına girmez; izleyenler kendini duymaz.
+    // İzi baştan iste ki kullanıcı yayın sürerken açabilsin. restrictOwnAudio (Chrome/Edge 141+, Windows/macOS):
+    // bu sayfanın çaldığı sesler (sesli sohbetteki kişilerin sesi) sistem sesine girmez; izleyenler kendini duymaz.
+    // Desteklenmiyorsa sistem sesi dropLeakySystemAudio ile atılır.
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, sampleRate: 48000, restrictOwnAudio: true, suppressLocalAudioPlayback: false },
-    preferCurrentTab: screenShareOptions.source === 'tab',
+    // Kendi sekmemiz sohbet seslerini çalar; önerilmez ve seçilemez (selfBrowserSurface ile çelişir)
+    preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     systemAudio: 'include',
     surfaceSwitching: 'include',
     monitorTypeSurfaces: 'include',
   }
+}
+// Ekran/pencere seçilince Chromium Windows'ta (141+ ile macOS'ta da) TÜM sistem sesini verir; buna bu
+// sayfanın çaldığı sohbet sesleri de dahildir. restrictOwnAudio uygulanmadıysa izleyenler yayından kendi
+// seslerini duyar: bu durumda ses izi atılır, görüntü sürer. Sekme sesi yalnızca o sekmenindir, korunur.
+function dropLeakySystemAudio(stream) {
+  const audio = stream?.getAudioTracks()[0]
+  if (!audio) return stream
+  if (stream.getVideoTracks()[0]?.getSettings?.().displaySurface === 'browser') return stream
+  const restricted = audio.getSettings?.().restrictOwnAudio
+  if (restricted === true || (restricted === undefined && navigator.mediaDevices.getSupportedConstraints?.().restrictOwnAudio)) return stream
+  stream.removeTrack(audio); audio.stop()
+  toast('Bu tarayıcı sohbet seslerini sistem sesinden ayıramadığı için yayına ses eklenmedi. Ses için bir sekme paylaşabilir ya da masaüstü uygulamasını kullanabilirsin.')
+  return stream
 }
 // Masaüstü uygulaması kendi yayın seçicisini ve yakalayıcısını buradan verir;
 // böylece WebView'in yerleşik seçicisi ve paylaşım çubuğu hiç açılmaz.
@@ -1019,7 +1039,7 @@ async function selectScreenCapture() {
     return result.stream
   }
   if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Ekran paylaşımı bu tarayıcıda desteklenmiyor.')
-  try { return keepFramesFlowing(await navigator.mediaDevices.getDisplayMedia(screenCaptureConstraints())) }
+  try { return dropLeakySystemAudio(keepFramesFlowing(await navigator.mediaDevices.getDisplayMedia(screenCaptureConstraints()))) }
   catch (er) {
     if (er.name === 'NotAllowedError' || er.name === 'AbortError') return null
     if (er.name === 'NotSupportedError' || er.name === 'OverconstrainedError' || er.name === 'TypeError') {
@@ -1044,7 +1064,7 @@ function boostMediaSdp(sdp) {
   }
   // Yayın ilk saniyeden net başlasın ve ağ dalgalanmasında bulanıklaşmasın: başlangıç ve alt sınır yüksek
   // Alt sınır 300 kbps: 1500 kbps tabanı zayıf bağlantıda ağın taşıyamayacağı hızı zorlayıp paket kaybı ve
-  // donmaya yol açıyordu. Çözünürlük yine korunur (maintain-resolution), gerekirse kare hızı düşer.
+  // donmaya yol açıyordu. Sıkışmada kare hızı korunur, gerekirse çözünürlük iner (maintain-framerate).
   const videoParams = 'x-google-start-bitrate=4000;x-google-min-bitrate=300;x-google-max-bitrate=16000'
   const opusParams = 'stereo=1;sprop-stereo=1;maxaveragebitrate=192000'
   const seen = new Set()
@@ -1079,11 +1099,15 @@ async function applyShareAudioSenderSettings(sender) {
 }
 // Donanım hızlandırmalı H.264 önce denenir (yayıncıda her izleyici için ayrı kodlama yapıldığından
 // işlemci yükünü ciddi azaltır); desteklemeyen taraf olursa VP8/VP9'a düşülür.
+// Önce packetization-mode=1 + constrained baseline (42e0..): Windows'taki donanım kodlayıcı (Media Foundation:
+// NVENC/AMF/QSV) ve yazılım yedeği (OpenH264) bu profili her zaman kodlar. High/Main yalnızca donanımda
+// kodlanabildiği için tercih edilirse donanımsız makinede kodlama başarısız olabiliyor.
 function preferHardwareVideoCodec(transceiver) {
   try {
     const codecs = RTCRtpReceiver.getCapabilities?.('video')?.codecs
     if (!codecs?.length || !transceiver?.setCodecPreferences) return
-    const rank = codec => /h264/i.test(codec.mimeType) ? (/42e01f|42001f/.test(codec.sdpFmtpLine || '') ? 0 : 1) : /vp8/i.test(codec.mimeType) ? 2 : /vp9/i.test(codec.mimeType) ? 3 : 4
+    const h264Rank = fmtp => (/packetization-mode=1/.test(fmtp) ? 0 : 3) + (/profile-level-id=42e0/i.test(fmtp) ? 0 : /profile-level-id=4200/i.test(fmtp) ? 1 : 2)
+    const rank = codec => /h264/i.test(codec.mimeType) ? h264Rank(codec.sdpFmtpLine || '') : /vp8/i.test(codec.mimeType) ? 6 : /vp9/i.test(codec.mimeType) ? 7 : 8
     transceiver.setCodecPreferences([...codecs].sort((a, b) => rank(a) - rank(b)))
   } catch {}
 }
@@ -1097,7 +1121,7 @@ async function applyScreenShareSenderSettings(sender, options = screenShareOptio
     if (userId && viewerWatchState.get(idOf(userId)) === false) {
       parameters.encodings[0].maxBitrate = 300_000
       parameters.encodings[0].maxFramerate = 10
-      parameters.encodings[0].scaleResolutionDownBy = Math.max(1, (options.height || 1080) / 270)
+      parameters.encodings[0].scaleResolutionDownBy = Math.max(1, captureHeightNow(options) / 270)
       parameters.encodings[0].priority = 'low'
       parameters.encodings[0].networkPriority = 'low'
       parameters.degradationPreference = 'maintain-resolution'
@@ -1113,11 +1137,47 @@ async function applyScreenShareSenderSettings(sender, options = screenShareOptio
     parameters.encodings[0].scaleResolutionDownBy = 1
     parameters.encodings[0].priority = 'high'
     parameters.encodings[0].networkPriority = 'high'
-    // Seçilen kalite sabit kalsın: çözünürlük asla düşürülmez ("balanced" zorlanınca 1080p'yi 540p'ye
-    // indiriyordu).
-    parameters.degradationPreference = 'maintain-resolution'
+    // Kural: "Önce bit hızı/çözünürlük düşür, kare akıcılığını koru; donma olmasın". maintain-resolution zayıf
+    // ağda kare hızını düşürüp görüntüyü dondurur. maintain-framerate'te sıkışmada önce bit hızı (BWE), yetmezse
+    // çözünürlük kademeli iner, ağ düzelince geri çıkar. Normal ağda tam çözünürlük gider: yakalama zaten seçilen
+    // boyutta, scaleResolutionDownBy 1 ve başlangıç bit hızı yüksek (boostMediaSdp). Eskiden görülen 1080p->540p
+    // düşüşü, JPEG yolunun işlemciyi doldurmasından (qualityLimitationReason = cpu) geliyordu.
+    parameters.degradationPreference = 'maintain-framerate'
     await sender.setParameters(parameters)
   } catch {}
+}
+// Yayıncının işlemcisi yetişemiyorsa (getStats: qualityLimitationReason = 'cpu') masaüstü yakalaması kademeli
+// hafifletilir: önce kare hızı, en son çözünürlük. 30 sn sorunsuz geçerse bir kademe geri çıkılır.
+const CAPTURE_STEPS = [{ fps: 1, height: 1 }, { fps: 0.75, height: 1 }, { fps: 0.5, height: 1 }, { fps: 0.5, height: 0.67 }]
+let captureStep = 0, cpuStrikes = 0, cpuCalm = 0, cpuMonitor = 0
+function captureHeightNow(options = screenShareOptions) { return Math.round((options.height || 1080) * CAPTURE_STEPS[captureStep].height) }
+async function adaptCaptureToCpu() {
+  const track = screenStream?.getVideoTracks()[0]
+  if (!track?.duckieSetCaptureLimits) return
+  // Tam kalite alan (izleyen) kişinin kodlayıcısı önce bakılır; tek örnek yeterli, getStats ucuz değil
+  const peers = [...voicePeers].sort(([a], [b]) => (viewerWatchState.get(idOf(a)) === false) - (viewerWatchState.get(idOf(b)) === false))
+  let report = null
+  for (const [, peer] of peers) {
+    const sender = peer.videoTransceiver?.sender
+    if (sender?.track !== track) continue
+    const stats = await sender.getStats().catch(() => null)
+    stats?.forEach(item => { if (item.type === 'outbound-rtp' && item.kind === 'video') report = item })
+    if (report) break
+  }
+  if (!report || screenStream?.getVideoTracks()[0] !== track) return
+  const cpu = report.qualityLimitationReason === 'cpu'
+  cpuStrikes = cpu ? cpuStrikes + 1 : 0
+  cpuCalm = cpu ? 0 : cpuCalm + 1
+  const next = cpuStrikes >= 2 ? Math.min(captureStep + 1, CAPTURE_STEPS.length - 1) : cpuCalm >= 10 ? Math.max(captureStep - 1, 0) : captureStep
+  if (next === captureStep) return
+  captureStep = next; cpuStrikes = 0; cpuCalm = 0
+  track.duckieSetCaptureLimits(captureStep ? { fps: Math.max(15, Math.round(screenShareOptions.fps * CAPTURE_STEPS[captureStep].fps)), height: captureHeightNow() } : {})
+  await Promise.all([...voicePeers].map(([userId, peer]) => applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)))
+}
+function startCpuMonitor() {
+  clearInterval(cpuMonitor)
+  captureStep = 0; cpuStrikes = 0; cpuCalm = 0
+  cpuMonitor = setInterval(() => { if (screenStream) adaptCaptureToCpu().catch(() => {}); else clearInterval(cpuMonitor) }, 3000)
 }
 async function connectVideoToPeers(videoTrack) {
   for (const [userId, peer] of voicePeers) {
@@ -1162,6 +1222,7 @@ function bindScreenStream(stream) {
   // 'detail': zorlanınca çözünürlük korunur, gerekirse kare hızı düşer. 'motion' tam tersini yapıyordu;
   // 1080p yayın izleyenlerde 480p'ye iniyordu.
   track.contentHint = 'detail'
+  startCpuMonitor()
   track.onended = () => { if (screenStream === stream) stopScreenShare().catch(er => toast(er.message)) }
   track.onmute = track.onunmute = () => emitChange()
 }
@@ -1250,6 +1311,7 @@ export async function applyScreenShareQuality(fps, height) {
 export async function stopScreenShare(publish = true) {
   const stream = screenStream
   screenStream = null; voiceStreaming = false
+  clearInterval(cpuMonitor)
   stream?.getTracks().forEach(track => { track.onended = null; track.stop() })
   for (const peer of voicePeers.values()) await peer.shareAudioTransceiver?.sender.replaceTrack(null).catch(() => {})
   await connectVideoToPeers(currentOutgoingVideoTrack()).catch(() => {})

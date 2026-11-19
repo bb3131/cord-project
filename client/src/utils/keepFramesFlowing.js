@@ -12,16 +12,18 @@ export function keepFramesFlowing(stream) {
     generator = new window.MediaStreamTrackGenerator({ kind: 'video' })
     writer = generator.writable.getWriter()
   } catch { return stream }
-  let last = null, lastAt = 0, closed = false, writing = Promise.resolve(), lastStamp = 0
-  // Her kare tek bir saatten (performance.now) artan zaman damgası alır. Eskiden kaynak kareler kendi
-  // damgasıyla, tekrar edilen kareler performance.now ile yazılıyordu; iki saat farklı olduğu için
-  // sonraki gerçek kareler 'geriye giden' damgayla geliyor, WebRTC onları atıyor ve izleyen siyah
-  // ekran görüyordu (yayıncının kendi önizlemesi ise damgaya bakmadığı için çalışıyordu).
-  const stamp = () => { lastStamp = Math.max(Math.round(performance.now() * 1000), lastStamp + 1); return lastStamp }
-  const write = source => {
-    let frame
-    try { frame = new VideoFrame(source, { timestamp: stamp() }) } catch { try { source.close() } catch {} return writing }
-    try { source.close() } catch {}
+  let last = null, lastAt = 0, lastRealAt = 0, closed = false, writing = Promise.resolve(), lastStamp = -1
+  // Tüm kareler tek saatten (kaynağın kendi saati) artan damga alır. Eskiden tekrar edilen kareler
+  // performance.now ile damgalanıyordu; iki saat farklı olduğu için sonraki gerçek kareler 'geriye giden'
+  // damgayla geliyor, WebRTC onları atıyor ve izleyen siyah ekran görüyordu. Artık tekrar karesi son
+  // gerçek karenin damgasına geçen süre eklenerek damgalanır; gerçek kareler yeniden sarılmadan geçer.
+  const write = (source, timestamp = source.timestamp) => {
+    let frame = source
+    if (timestamp <= lastStamp || timestamp !== source.timestamp) {
+      try { frame = new VideoFrame(source, { timestamp: Math.max(timestamp, lastStamp + 1) }) } catch { try { source.close() } catch {} return writing }
+      try { source.close() } catch {}
+    }
+    lastStamp = frame.timestamp
     writing = writing.then(() => writer.write(frame)).catch(() => { try { frame.close() } catch {} })
     return writing
   }
@@ -40,15 +42,16 @@ export function keepFramesFlowing(stream) {
       if (done) break
       try { last?.close() } catch {}
       last = frame.clone()
-      lastAt = performance.now()
+      lastAt = lastRealAt = performance.now()
       write(frame)
     }
     close()
   })()
   const timer = setInterval(() => {
-    if (closed || !last || performance.now() - lastAt < 1000) return
-    lastAt = performance.now()
-    try { write(last.clone()) } catch {}
+    const now = performance.now()
+    if (closed || !last || now - lastAt < 1000) return
+    lastAt = now
+    try { write(last.clone(), last.timestamp + Math.round((now - lastRealAt) * 1000)) } catch {}
   }, 250)
 
   // Diğer kod kaynak izle çalışıyormuş gibi davranabilsin: ayar, sonlanma ve durdurma aktarılır

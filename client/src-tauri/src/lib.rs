@@ -4,6 +4,7 @@ mod wgc_capture;
 #[cfg(windows)]
 mod audio_capture;
 mod overlay;
+mod process_guard;
 
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, State};
@@ -385,6 +386,7 @@ async fn detect_game_activity() -> Option<serde_json::Value> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    process_guard::init();
     tauri::Builder::default()
         // Voice is activated only after the user joins a voice room and the
         // in-app microphone switch is enabled. Keep WebView2's technical
@@ -412,6 +414,8 @@ pub fn run() {
             // Yalnızca ana pencere: katman penceresinin yüklenmesi yayını kapatmamalı
             if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 std::thread::spawn(screen_capture::stop_all);
+                // WebView2 süreçlerini iş nesnesine al, çökme kurtarmasını bağla (process_guard.rs)
+                process_guard::attach(webview);
             }
         })
         .on_window_event(|window, event| {
@@ -432,10 +436,12 @@ pub fn run() {
             screen_capture::list_capture_sources,
             screen_capture::start_screen_capture,
             screen_capture::stop_screen_capture,
+            screen_capture::set_screen_capture_limits,
             screen_capture::start_system_audio,
             overlay::overlay_open,
             overlay::overlay_close,
-            overlay::overlay_set_hotkey
+            overlay::overlay_set_hotkey,
+            process_guard::take_recovery_flag,
         ])
         .run(tauri::generate_context!())
         .expect("Duckie desktop uygulaması başlatılamadı");

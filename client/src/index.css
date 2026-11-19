@@ -54,16 +54,17 @@ input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 3px var(--accent-s
 
 .cord-wallpaper-source { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: cover; opacity: .001; pointer-events: none; z-index: -1; }
 
-/* Performans / Oyun Modu ve "Animasyonları azalt" (utils/performanceMode.js) */
-html[data-perf="on"] *, html[data-perf="on"] *::before, html[data-perf="on"] *::after,
-html[data-reduce-motion="on"] *, html[data-reduce-motion="on"] *::before, html[data-reduce-motion="on"] *::after {
+/* Otomatik performans modu (utils/performanceMode.js): oyun, yayın/izleme veya gizli pencerede açılır */
+html[data-perf="on"] *, html[data-perf="on"] *::before, html[data-perf="on"] *::after {
   animation-duration: 1ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0s !important;
   scroll-behavior: auto !important;
-}
-html[data-perf="on"] *, html[data-perf="on"] *::before, html[data-perf="on"] *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   will-change: auto !important;
+  text-shadow: none !important;
 }
+/* blur/drop-shadow/brightness filtreleri kapanır (video ve canvas hariç). box-shadow bilerek kalır:
+   konuşma halkaları (Avatar/VoiceBar .speaking) box-shadow ile çizilir; animasyonları zaten durdu. */
+html[data-perf="on"] :not(video):not(canvas), html[data-perf="on"] ::before, html[data-perf="on"] ::after { filter: none !important; }

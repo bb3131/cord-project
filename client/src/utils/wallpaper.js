@@ -8,6 +8,9 @@ let mediaElement = null
 let activeAccountId = null
 let activationVersion = 0
 let renderFrame = 0
+// Performans modunda duvar kağıdı çizimi durur; mod kapanınca bu fonksiyonla yeniden başlar
+let resumePainting = null
+window.addEventListener('duckie:performance-mode', event => { if (!event.detail?.active) resumePainting?.() })
 let activeQuality = { resolution: 720, fps: 30 }
 const RESOLUTIONS = [480, 720, 1080, 1440, 2160]
 const FRAME_RATES = [15, 30, 60]
@@ -175,6 +178,7 @@ export function applyWallpaper(file, quality = activeQuality) {
   let lastPaint = 0
   const paint = now => {
     if (!mediaElement || !context) return
+    if (document.documentElement.dataset.perf === 'on') { if (video) source.pause(); renderFrame = 0; return }
     if (now - lastPaint >= 1000 / fps) {
       const width = Math.max(1, Math.round(height * window.innerWidth / Math.max(1, window.innerHeight)))
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height }
@@ -198,6 +202,7 @@ export function applyWallpaper(file, quality = activeQuality) {
     if (video) source.play().catch(() => {})
     if (!renderFrame) renderFrame = requestAnimationFrame(paint)
   }
+  resumePainting = () => { if (mediaElement === layer) startPainting() }
   if (video) {
     source.addEventListener('loadeddata', startPainting, { once: true })
     source.addEventListener('canplay', startPainting, { once: true })
@@ -275,6 +280,7 @@ export function inspectWallpaper(file) {
 function removeWallpaperElement() {
   cancelAnimationFrame(renderFrame)
   renderFrame = 0
+  resumePainting = null
   mediaElement?.remove()
   mediaElement = null
   if (mediaUrl) URL.revokeObjectURL(mediaUrl)

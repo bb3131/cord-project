@@ -8,6 +8,7 @@ import styles from './GamingHubPage.module.css'
 import { useI18n } from '../utils/i18n'
 import { apiUrl } from '../utils/api'
 import { getAuthToken } from '../utils/authSession'
+import { setVisibleInterval } from '../utils/visibleInterval'
 
 
 export default function GamingHubPage() {
@@ -40,8 +41,7 @@ export default function GamingHubPage() {
 
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 10000)
-    return () => window.clearInterval(timer)
+    return setVisibleInterval(() => setNow(Date.now()), 10000)
   }, [])
   useEffect(() => {
     if (!me?.id) return undefined
@@ -60,8 +60,8 @@ export default function GamingHubPage() {
       } catch {}
     }
     loadAnnouncements()
-    const timer = window.setInterval(loadAnnouncements, 20000)
-    return () => { active = false; window.clearInterval(timer) }
+    const stopPoll = setVisibleInterval(loadAnnouncements, 20000)
+    return () => { active = false; stopPoll() }
   }, [me?.id])
 
   const onlineFriends = useMemo(() => friends.filter(friend => {
@@ -110,8 +110,7 @@ export default function GamingHubPage() {
     if (view !== 'chat' || !selectedFriend || selectedFriend.id === me?.id) return undefined
     useStore.getState().openDirectMessage(selectedFriend)
     loadDirectMessages(selectedFriend.id)
-    const timer = window.setInterval(() => loadDirectMessages(selectedFriend.id), 15000)
-    return () => window.clearInterval(timer)
+    return setVisibleInterval(() => loadDirectMessages(selectedFriend.id), 15000)
   }, [view, selectedFriend?.id, me?.id, loadDirectMessages])
   useEffect(() => { chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [chatMessages.length, view])
 

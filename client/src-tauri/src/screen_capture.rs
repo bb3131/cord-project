@@ -6,7 +6,9 @@
 //   * start_screen_capture: seçilen kaynağı JPEG kareler olarak Tauri kanalına akıtır;
 //     istenirse sistem sesini (WASAPI loopback) ayrı bir kanaldan PCM olarak gönderir
 //   * stop_screen_capture: akışı durdurur
-// Arayüz tarafı bu kareleri bir canvas'a çizip WebRTC'ye canlı yayın izi olarak verir.
+//   * set_screen_capture_limits: işlemci zorlanınca yakalama kare hızını / yüksekliğini düşürür
+// Kareler WebView2 paylaşılan belleğiyle NV12 olarak gider (wgc_capture.rs); eski çalışma zamanında
+// JPEG kanalına düşülür. Arayüz kareleri VideoFrame olarak WebRTC'ye verir.
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +49,16 @@ fn stop_session() {
 #[tauri::command]
 pub async fn stop_screen_capture() {
     let _ = tauri::async_runtime::spawn_blocking(stop_session).await;
+}
+
+// Yayıncının işlemcisi zorlanınca (WebRTC qualityLimitationReason = cpu) arayüz yakalamayı hafifletir.
+// 0 veya boş = sınır yok. Seçilen kaliteyi hiçbir zaman aşmaz.
+#[tauri::command]
+pub fn set_screen_capture_limits(fps: Option<u32>, max_height: Option<u32>) {
+    #[cfg(windows)]
+    crate::wgc_capture::set_limits(fps.unwrap_or(0), max_height.unwrap_or(0));
+    #[cfg(not(windows))]
+    let _ = (fps, max_height);
 }
 
 // Sayfa yeniden yüklenince (lib.rs on_page_load) açık oturumu kapatır
@@ -535,6 +547,7 @@ pub async fn start_screen_capture(
         let browser_pid = if audio.unwrap_or(false) { browser_process_id(&webview) } else { None };
 
         let video_stop = stop.clone();
+        let video_webview = webview.clone();
         threads.push(std::thread::spawn(move || {
             // Önce Windows Graphics Capture (GPU, akıcı). Bu Windows'ta yoksa eski GDI yöntemine düş.
             let wgc_target = match target {
@@ -542,7 +555,7 @@ pub async fn start_screen_capture(
                 Target::Window(hwnd) => crate::wgc_capture::WgcTarget::Window(hwnd),
             };
             let (ready_sender, ready_receiver) = std::sync::mpsc::channel();
-            crate::wgc_capture::run(wgc_target, fps, max_height as u32, video_stop.clone(), on_frame.clone(), ready_sender);
+            crate::wgc_capture::run(wgc_target, fps, max_height as u32, video_stop.clone(), on_frame.clone(), Some(video_webview), ready_sender);
             match ready_receiver.try_recv() {
                 Ok(Ok(())) => return,
                 Ok(Err(error)) => eprintln!("[duckie] Windows Graphics Capture açılamadı, GDI'a geçiliyor: {error}"),

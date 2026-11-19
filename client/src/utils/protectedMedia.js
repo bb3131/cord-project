@@ -53,14 +53,21 @@ export function drawProtectedMedia(canvas, path, mediaType, onFallback = () => {
       const url = URL.createObjectURL(blob)
       const video = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: url })
       let frame = 0
+      // requestVideoFrameCallback yalnızca yeni kare gelince çağrılır; video durunca döngü de durur
+      const rvfc = typeof video.requestVideoFrameCallback === 'function'
+      const schedule = () => { frame = rvfc ? video.requestVideoFrameCallback(draw) : requestAnimationFrame(draw) }
       const draw = () => {
         if (stopped) return
         if (video.videoWidth) { size(video.videoWidth, video.videoHeight); context.clearRect(0, 0, canvas.width, canvas.height); context.drawImage(video, 0, 0) }
-        frame = requestAnimationFrame(draw)
+        schedule()
       }
-      cleanup = () => { cancelAnimationFrame(frame); video.pause(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url) }
+      // Performans modunda (oyun, yayın, gizli pencere) süs videosu duraklar
+      const onPerf = event => { if (event.detail?.active) video.pause(); else video.play().catch(() => {}) }
+      window.addEventListener('duckie:performance-mode', onPerf)
+      cleanup = () => { window.removeEventListener('duckie:performance-mode', onPerf); if (rvfc) video.cancelVideoFrameCallback(frame); else cancelAnimationFrame(frame); video.pause(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url) }
       await video.play().catch(() => {})
       draw()
+      if (document.documentElement.dataset.perf === 'on') video.pause()
       return
     }
     if (typeof window.ImageDecoder === 'function' && type.startsWith('image/') && await window.ImageDecoder.isTypeSupported(type).catch(() => false)) {

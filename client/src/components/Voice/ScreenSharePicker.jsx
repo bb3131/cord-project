@@ -27,8 +27,8 @@ export default function ScreenSharePicker({ request, onDone }) {
     let active = true
     const load = () => listCaptureSources().then(list => { if (active) setSources(list) }).catch(reason => { if (active) setError(String(reason?.message || reason || 'Kaynaklar listelenemedi.')) })
     load()
-    // Önizlemeler canlı kalsın
-    const timer = setInterval(load, 4000)
+    // Önizlemeler canlı kalsın; pencere gizliyken her kaynağı yakalayıp kodlamaya gerek yok
+    const timer = setInterval(() => { if (!document.hidden) load() }, 4000)
     return () => { active = false; clearInterval(timer) }
   }, [])
   useEffect(() => {

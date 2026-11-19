@@ -14,6 +14,8 @@ import styles from './MainLayout.module.css'
 import { recordChannelVisit } from '../utils/channelVisits'
 import { playUiSound } from '../utils/uiSounds'
 import { isHomeShellRoute } from '../utils/isHomeShellRoute'
+import { setVisibleInterval } from '../utils/visibleInterval'
+import { resumeVoiceAfterRecovery } from '../utils/voiceResume'
 
 export default function MainLayout() {
   const location = useLocation()
@@ -59,18 +61,19 @@ export default function MainLayout() {
     const sync = async () => {
       await Promise.all([syncSocialReset(), loadJoinedServers(), loadRelationships()])
       // Uygulama yeniden açıldığında önceki ses kanalına otomatik girilmez; kullanıcı kendisi seçer.
+      // İstisna: çökme/yenileme sonrası kurtarmada son kanala geri girilir (utils/voiceResume.js).
+      if (active) await resumeVoiceAfterRecovery()
     }
     sync()
-    const profileSync = window.setInterval(syncSocialReset, 60000)
-    return () => { active = false; window.clearInterval(profileSync) }
+    const stopProfileSync = setVisibleInterval(syncSocialReset, 60000)
+    return () => { active = false; stopProfileSync() }
   }, [me?.id, loadJoinedServers, loadRelationships, syncSocialReset])
 
   useEffect(() => {
     if (!me?.id) return
     // Server changes arrive over Socket.IO; this is only a recovery refresh
     // for missed events, not the primary live-update mechanism.
-    const interval = window.setInterval(refreshJoinedServers, 60000)
-    return () => window.clearInterval(interval)
+    return setVisibleInterval(refreshJoinedServers, 60000)
   }, [me?.id, refreshJoinedServers])
 
   useEffect(() => {
