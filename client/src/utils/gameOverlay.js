@@ -1,14 +1,32 @@
-// Oyun içi sesli sohbet katmanı köprüsü (yalnızca masaüstü). Katman penceresini açar/kapatır ve
-// ses kanalındaki kişilerin durumunu ona olay olarak yollar. Aynı durum ikinci kez gönderilmez.
+// Oyun içi sesli sohbet katmanı köprüsü (yalnızca masaüstü). Durum yerel katmanda tutulur
+// (src-tauri/src/overlay.rs): burası yalnızca ses kanalı durumu veya ayarlar değişince onu
+// `overlay_update` ile iletir. Pencereyi açma/gizleme, konum, en üstte kalma ve kısayol orada yapılır;
+// bu yüzden ana pencere simge durumunda veya gizliyken de katman çalışır.
 import { isDesktopRuntime } from './isDesktopRuntime'
 
 const KEY = 'duckie:game-overlay'
-export const OVERLAY_DEFAULTS = { enabled: false, position: 'top-left', opacity: 0.9, size: 'md', speakersOnly: false, hotkey: 'Ctrl+Shift+O' }
-const WIDTHS = { sm: 200, md: 240, lg: 290 }
-const ROWS = { sm: 32, md: 40, lg: 50 }
+const DEBUG_KEY = 'duckie:debug-overlay'
+export const OVERLAY_POSITIONS = ['top-left', 'middle-left', 'bottom-left', 'top-right', 'middle-right', 'bottom-right']
+export const OVERLAY_SIZES = ['sm', 'md', 'lg']
+export const OVERLAY_MONITORS = ['auto', 'primary']
+export const OVERLAY_DEFAULTS = { enabled: false, position: 'top-left', opacity: 0.9, size: 'md', speakersOnly: false, showIcons: true, monitor: 'auto', hotkey: 'Ctrl+Shift+O' }
+
+const pick = (value, allowed, fallback) => allowed.includes(value) ? value : fallback
 
 export function getOverlayPrefs() {
-  try { return { ...OVERLAY_DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { return { ...OVERLAY_DEFAULTS } }
+  let stored = {}
+  try { stored = JSON.parse(localStorage.getItem(KEY) || '{}') || {} } catch {}
+  const opacity = Number(stored.opacity)
+  return {
+    enabled: Boolean(stored.enabled ?? OVERLAY_DEFAULTS.enabled),
+    position: pick(stored.position, OVERLAY_POSITIONS, OVERLAY_DEFAULTS.position),
+    size: pick(stored.size, OVERLAY_SIZES, OVERLAY_DEFAULTS.size),
+    opacity: Number.isFinite(opacity) ? Math.min(1, Math.max(0.2, opacity)) : OVERLAY_DEFAULTS.opacity,
+    speakersOnly: Boolean(stored.speakersOnly),
+    showIcons: stored.showIcons !== false,
+    monitor: pick(stored.monitor, OVERLAY_MONITORS, OVERLAY_DEFAULTS.monitor),
+    hotkey: typeof stored.hotkey === 'string' ? stored.hotkey : OVERLAY_DEFAULTS.hotkey,
+  }
 }
 
 export function setOverlayPrefs(next) {
@@ -17,15 +35,14 @@ export function setOverlayPrefs(next) {
   try { localStorage.setItem(KEY, JSON.stringify(prefs)) } catch {}
   if (prefs.hotkey !== previous.hotkey) registerHotkey(prefs.hotkey)
   syncGameOverlay(lastState)
-  return prefs
+  return getOverlayPrefs()
 }
 
 let lastState = { inVoice: false, members: [] }
-let openKey = ''
-let lastPayload = ''
-let hiddenByHotkey = false
 let initialized = false
-let queue = Promise.resolve()
+let lastSent = ''
+let pending = null
+let sending = false
 
 const invoke = async (command, args) => (await import('@tauri-apps/api/core')).invoke(command, args)
 
@@ -35,39 +52,45 @@ export async function registerOverlayHotkey(accelerator) {
 }
 
 async function registerHotkey(accelerator) {
-  try { await invoke('overlay_set_hotkey', { accelerator: String(accelerator || '') }) } catch (error) { console.warn('[overlay] kısayol kaydedilemedi', error) }
+  try { await registerOverlayHotkey(accelerator) } catch (error) { console.warn('[overlay] kısayol kaydedilemedi', error) }
 }
 
-async function init() {
-  initialized = true
-  const { listen } = await import('@tauri-apps/api/event')
-  await listen('overlay:ready', () => { lastPayload = ''; syncGameOverlay(lastState) })
-  await listen('overlay:toggle', () => { hiddenByHotkey = !hiddenByHotkey; syncGameOverlay(lastState) })
-  await registerHotkey(getOverlayPrefs().hotkey)
+// Ayarlar ekranındaki özel tam ekran ipucu için
+export async function getOverlayStatus() {
+  if (!isDesktopRuntime()) return null
+  try { return await invoke('overlay_get_state') } catch { return null }
 }
 
-async function apply(state) {
-  const prefs = getOverlayPrefs()
-  const want = prefs.enabled && state.inVoice && !hiddenByHotkey
-  const key = want ? `${prefs.position}|${prefs.size}` : ''
-  if (key !== openKey) {
-    if (key) await invoke('overlay_open', { position: prefs.position, width: WIDTHS[prefs.size] || WIDTHS.md, height: (ROWS[prefs.size] || ROWS.md) * 12 + 16 })
-    else await invoke('overlay_close')
-    openKey = key
-    lastPayload = ''
+function debugEnabled() {
+  try { return localStorage.getItem(DEBUG_KEY) === '1' } catch { return false }
+}
+
+// Çağrılar sırayla gider ve birikenlerden yalnızca sonuncusu yollanır (kaydırıcı sürüklenirken bile)
+async function flush() {
+  sending = true
+  while (pending) {
+    const body = pending
+    pending = null
+    if (body === lastSent) continue
+    try {
+      await invoke('overlay_update', { update: JSON.parse(body) })
+      lastSent = body
+    } catch (error) { console.warn('[overlay]', error) }
   }
-  if (!key) return
-  const payload = JSON.stringify({ members: state.members, opacity: prefs.opacity, size: prefs.size, speakersOnly: prefs.speakersOnly })
-  if (payload === lastPayload) return
-  lastPayload = payload
-  const { emitTo } = await import('@tauri-apps/api/event')
-  await emitTo('overlay', 'overlay:state', JSON.parse(payload))
+  sending = false
 }
 
 export function syncGameOverlay(state) {
   if (!isDesktopRuntime() || !state) return
   lastState = state
-  if (!initialized) init().catch(error => console.warn('[overlay]', error))
-  // Pencere aç/kapat çağrıları sırayla çalışsın (aynı anda iki pencere açılmasın)
-  queue = queue.then(() => apply(lastState)).catch(error => console.warn('[overlay]', error))
+  if (!initialized) {
+    initialized = true
+    registerHotkey(getOverlayPrefs().hotkey)
+  }
+  const prefs = getOverlayPrefs()
+  delete prefs.hotkey
+  const body = JSON.stringify({ inVoice: Boolean(state.inVoice), members: Array.isArray(state.members) ? state.members : [], prefs: { ...prefs, debug: debugEnabled() } })
+  if (body === lastSent && !pending) return
+  pending = body
+  if (!sending) flush()
 }

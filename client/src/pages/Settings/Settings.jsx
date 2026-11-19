@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import GameConnections from '../../components/Connections/GameConnections'
 import PrivacySettings from './PrivacySettings'
-import { getOverlayPrefs, setOverlayPrefs, registerOverlayHotkey } from '../../utils/gameOverlay'
+import { getOverlayPrefs, setOverlayPrefs, registerOverlayHotkey, getOverlayStatus } from '../../utils/gameOverlay'
 import useStore from '../../store/useStore'
 import Avatar from '../../components/Avatar/Avatar'
 import { getCustomThemes, getThemeCatalog, saveCustomTheme } from '../../store/themes'
@@ -500,14 +500,17 @@ function DesktopSettings() {
   </section>
 }
 
-const OVERLAY_POSITIONS = [['top-left', 'Sol üst'], ['middle-left', 'Sol orta'], ['bottom-left', 'Sol alt']]
+const OVERLAY_POSITIONS = [['top-left', 'Sol üst'], ['top-right', 'Sağ üst'], ['middle-left', 'Sol orta'], ['middle-right', 'Sağ orta'], ['bottom-left', 'Sol alt'], ['bottom-right', 'Sağ alt']]
 const OVERLAY_SIZES = [['sm', 'Küçük'], ['md', 'Orta'], ['lg', 'Büyük']]
+const OVERLAY_MONITORS = [['auto', 'Oyunun ekranı'], ['primary', 'Ana ekran']]
 const choiceStyle = active => ({ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: active ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', cursor: 'pointer' })
 
 function OverlaySettings() {
   const [prefs, setPrefs] = useState(getOverlayPrefs)
   const [hotkey, setHotkey] = useState(prefs.hotkey)
   const [hotkeyError, setHotkeyError] = useState('')
+  const [exclusiveSeen, setExclusiveSeen] = useState(false)
+  useEffect(() => { getOverlayStatus().then(status => setExclusiveSeen(Boolean(status?.exclusive))) }, [])
   const update = next => setPrefs(setOverlayPrefs(next))
   const saveHotkey = async () => {
     const value = hotkey.trim()
@@ -521,28 +524,32 @@ function OverlaySettings() {
       registerOverlayHotkey(prefs.hotkey).catch(() => {})
     }
   }
-  const choices = (label, options, field) => <div role="radiogroup" aria-label={label} style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+  const choices = (label, options, field, columns) => <div role="radiogroup" aria-label={label} style={{ display: columns ? 'grid' : 'flex', gridTemplateColumns: columns ? `repeat(${columns}, auto)` : undefined, gap: 6, flexWrap: 'wrap' }}>
     {options.map(([value, text]) => <button key={value} type="button" role="radio" aria-checked={prefs[field] === value} style={choiceStyle(prefs[field] === value)} onClick={() => update({ [field]: value })}>{text}</button>)}
+  </div>
+  const toggle = (field, title, text, label) => <div className={styles.activityRow}>
+    <div className={styles.activityCopy}><strong>{title}</strong><p>{text}</p></div>
+    <button type="button" role="switch" aria-checked={prefs[field]} aria-label={label} className={`${styles.activitySwitch} ${prefs[field] ? styles.activitySwitchOn : ''}`} onClick={() => update({ [field]: !prefs[field] })}><span /></button>
   </div>
   return <>
     <h2>Oyun İçi Katman</h2>
-    <p className={styles.hint}>Sesli kanaldayken ekranın solunda kimlerin konuştuğunu gösterir. Tıklamalar katmandan geçer, oyuna gider. Kenarlıksız pencere veya pencere modunda çalışır; özel tam ekran (exclusive fullscreen) oyunlarda Windows katmanı göstermez. Oyuna hiçbir şey eklenmez, ayrı bir pencere olarak çalışır.</p>
+    <p className={styles.hint}>Sesli kanaldayken ve bir oyun ya da tam ekran uygulama açıkken kimlerin konuştuğunu ekranın köşesinde gösterir. Tıklamalar katmandan geçer, oyuna gider. Oyuna hiçbir şey eklenmez; ayrı bir pencere olarak çalışır.</p>
+    <p className={styles.hint}>İpucu: Katman pencere modunda ve kenarlıksız tam ekranda görünür. Özel tam ekran (exclusive fullscreen) modunda Windows başka pencereleri oyunun üstünde göstermez; oyunun görüntü ayarından “Kenarlıksız” veya “Tam ekran pencere” seç.{exclusiveSeen ? ' Son oyunda özel tam ekran algılandı.' : ''}</p>
     <div className={styles.activitySettings}>
-      <div className={styles.activityRow}>
-        <div className={styles.activityCopy}><strong>Katmanı göster</strong><p>Bir sesli kanala katıldığında açılır, ayrıldığında kapanır.</p></div>
-        <button type="button" role="switch" aria-checked={prefs.enabled} aria-label="Oyun içi katmanı göster" className={`${styles.activitySwitch} ${prefs.enabled ? styles.activitySwitchOn : ''}`} onClick={() => update({ enabled: !prefs.enabled })}><span /></button>
-      </div>
-      <div className={styles.activityRow}>
-        <div className={styles.activityCopy}><strong>Yalnızca konuşanlar</strong><p>Sessiz kalanlar listede görünmez.</p></div>
-        <button type="button" role="switch" aria-checked={prefs.speakersOnly} aria-label="Yalnızca konuşanları göster" className={`${styles.activitySwitch} ${prefs.speakersOnly ? styles.activitySwitchOn : ''}`} onClick={() => update({ speakersOnly: !prefs.speakersOnly })}><span /></button>
-      </div>
+      {toggle('enabled', 'Katmanı göster', 'Sesli kanaldayken bir oyun açılınca görünür, oyundan çıkınca gizlenir. Kısayol ile elle açıp kapatabilirsin.', 'Oyun içi katmanı göster')}
+      {toggle('speakersOnly', 'Yalnızca konuşanlar', 'Sessiz kalanlar kısa bir süre sonra solarak kaybolur.', 'Yalnızca konuşanları göster')}
+      {toggle('showIcons', 'Susturma simgeleri', 'Mikrofonu veya sesi kapalı olanların yanında simge gösterir.', 'Susturma simgelerini göster')}
       <div className={styles.activityRow}>
         <div className={styles.activityCopy}><strong>Konum</strong></div>
-        {choices('Katman konumu', OVERLAY_POSITIONS, 'position')}
+        {choices('Katman konumu', OVERLAY_POSITIONS, 'position', 2)}
       </div>
       <div className={styles.activityRow}>
         <div className={styles.activityCopy}><strong>Boyut</strong></div>
         {choices('Katman boyutu', OVERLAY_SIZES, 'size')}
+      </div>
+      <div className={styles.activityRow}>
+        <div className={styles.activityCopy}><strong>Ekran</strong><p>Birden çok ekranda katmanın nerede görüneceği.</p></div>
+        {choices('Katman ekranı', OVERLAY_MONITORS, 'monitor')}
       </div>
       <div className={styles.activityRow}>
         <div className={styles.activityCopy}><strong>Saydamlık</strong><p>%{Math.round(prefs.opacity * 100)}</p></div>
