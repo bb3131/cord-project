@@ -124,6 +124,8 @@ pub fn run(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_
         return Err(format!("Bu Windows sürümü (yapı {build}) uygulama sesini ayrı yakalayamıyor; yayın sesi için Windows 10 2004 veya üstü gerekli."));
     }
     let _ = initialize_mta();
+    // Ses yakalama MMCSS "Pro Audio" sınıfında: oyun yükünde kopma/çatırtı olmasın
+    let _mmcss = crate::wgc_capture::MmcssGuard::new("Pro Audio", 0);
     // Kendi sürecimiz: WebView2 tarayıcı süreci bunun alt süreci, sohbet sesini çalan ses hizmeti de onun alt süreci
     let own = std::process::id();
     let table = process_table();
@@ -260,6 +262,7 @@ fn start_source(pid: u32, stop: Arc<AtomicBool>) -> Source {
     let (thread_buffer, thread_alive) = (buffer.clone(), alive.clone());
     std::thread::spawn(move || {
         let _ = initialize_mta();
+        let _mmcss = crate::wgc_capture::MmcssGuard::new("Pro Audio", 0);
         let result = (|| -> Result<(), String> {
             let (client, event, capture) = open_client(pid, true)?;
             let mut queue: VecDeque<u8> = VecDeque::new();
