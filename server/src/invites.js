@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { replaceFileAtomically } from './filePersistence.js'
 import { platformApis } from './platformApis.js'
 import { dataFile } from './dataStorage.js'
+import { withCurrentArt } from './gameArt.js'
 
 const storePath = process.env.DUCKIE_INVITES_FILE || dataFile('invites.json')
 const deletedServersPath = dataFile('deleted-servers.json')
@@ -466,7 +467,7 @@ function clientServer(server, code, activeUserIds = new Set(), profileForUser = 
         customStatus: current.customStatus || '',
         activitySharingEnabled: Boolean(current.activitySharingEnabled),
         shareActivityWhenOnline: Boolean(current.shareActivityWhenOnline),
-        activity: current.activitySharingEnabled ? current.activity || null : null,
+        activity: current.activitySharingEnabled ? withCurrentArt(current.activity) || null : null,
         voice: current.voice || null,
         roleIds: member.roleIds || [],
         serverTagClaimed: Boolean(member.serverTagClaimed),

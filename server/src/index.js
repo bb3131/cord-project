@@ -80,7 +80,8 @@ import { authenticateDuckieOAuth, beginDuckieAuthorization, completeDuckieAuthor
 import { createAnnouncement, createChangelog, decideSuggestion, deleteAnnouncement, getAdminBotSettings, getAnnouncements, getChangelogs, getMySuggestions, listAdminAnnouncements, listAdminChangelogs, listAdminSuggestions, sendNewAccountWelcome, submitSuggestion, updateAdminBotSettings } from './communityAdmin.js'
 import { createNameplate, deleteNameplate, updateNameplate, listNameplates, serveNameplateVideo, uploadNameplateVideo, NAMEPLATE_UPLOAD_TYPES } from './nameplateCatalog.js'
 import { serveBadgeMedia } from './badgeCatalog.js'
-import { getGameMetadata } from './gameCatalog.js'
+import { getGameArt, getGameMetadata } from './gameCatalog.js'
+import { loadGameArtCache } from './gameArt.js'
 import { VoiceError, VoiceRooms, rtcConfig, serverRoomKey, turnAvailable } from './voiceRooms.js'
 import { createRateLimiter } from './rateLimiter.js'
 // Bot API'sinin Discord ile eşitlenen ek parçaları
@@ -643,6 +644,7 @@ app.get('/v1/dms', authenticateDuckieOAuth('read:dms'), getDuckieDms)
 app.get('/v1/dms/:userId/messages', authenticateDuckieOAuth('read:messages'), getDuckieDmMessages)
 app.post('/v1/dms/:userId/messages', authenticateDuckieOAuth('send:messages'), safe((req, res) => sendDuckieDmMessage(req, res, io)))
 app.get('/api/games/metadata', authenticate, safe(getGameMetadata))
+app.get('/api/game-art', authenticate, safe(getGameArt))
 app.post('/api/invites', authenticate, safe(registerInvite))
 // Invite previews are public so another account can resolve a shared code.
 app.get('/api/invites/:code', safe(getInvite))
@@ -1096,6 +1098,8 @@ app.use((error, req, res, _next) => {
 	console.error('[server] request failed:', req.method, requestPath, error?.message || error)
 	if (!res.headersSent) res.status(500).json({ message: 'Sunucu isteği işlerken bir hata oluştu.' })
 })
+// Oyun görseli önbelleği açılışta yüklenir; şema sürümü eskiyse kayıtlar silinir
+void loadGameArtCache().catch(error => console.warn('[game-art] cache load failed:', error?.message || error))
 void ensureOfficialServer()
 	.catch(error => console.error('[community] official server initialization failed:', error?.message || error))
 	.finally(() => httpServer.listen(port, '0.0.0.0', () => console.log(`Duckie server listening on http://localhost:${port}`)))

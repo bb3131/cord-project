@@ -1,3 +1,5 @@
+import { resolveSteamArt, steamAppIdFrom } from './gameArt.js'
+
 const metadataCache = new Map()
 let tokenCache = { value: '', expiresAt: 0 }
 let tokenRequest = null
@@ -81,7 +83,8 @@ async function lookupSteam(query) {
 	const normalizedQuery = normalize(query)
 	const item = ((await response.json()).items || []).find(entry => normalize(entry.name) === normalizedQuery && Number.isInteger(entry.id))
 	if (!item) return null
-	return { id: `steam-${item.id}`, name: item.name, slug: null, summary: null, logoUrl: null, coverUrl: `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/header.jpg`, genres: [], platforms: [], releaseYear: null, catalog: 'steam' }
+	// Sürümsüz steam/apps/<id>/header.jpg yolu eski görseli verir; görsel çözücüden gelir
+	return { id: `steam-${item.id}`, steamAppId: String(item.id), name: item.name, slug: null, summary: null, logoUrl: null, coverUrl: null, genres: [], platforms: [], releaseYear: null, catalog: 'steam' }
 }
 
 async function lookupWikipedia(query) {
@@ -146,10 +149,36 @@ export async function findGame(name) {
 	return game
 }
 
+// Katalog bilgisi + güncel resmi görseller. Steam appid biliniyorsa (masaüstü appmanifest_<id>.acf
+// dosyasından gönderir) ad aramasına güvenmeden doğrudan Steam'in görselleri kullanılır.
+export async function resolveGame({ name, steamAppId } = {}) {
+	const game = name ? await findGame(name).catch(() => null) : null
+	const art = await resolveSteamArt(steamAppId || game?.steamAppId).catch(() => null)
+	if (!art) return game && { ...game, coverUrl: game.coverUrl || null }
+	return {
+		...(game || { id: `steam-${art.steamAppId}`, name: art.name || name, slug: null, summary: null, genres: [], platforms: [], releaseYear: null, catalog: 'steam' }),
+		steamAppId: art.steamAppId,
+		logoUrl: art.logoUrl || game?.logoUrl || null,
+		coverUrl: art.headerUrl || art.capsuleUrl || game?.coverUrl || null,
+		libraryUrl: art.libraryUrl,
+		iconUrl: art.iconUrl,
+		artVersion: art.version || null,
+	}
+}
+
 export async function getGameMetadata(req, res) {
 	const query = typeof req.query.name === 'string' ? req.query.name.trim() : ''
 	if (!query) return res.status(400).json({ message: 'Oyun adı gerekli.' })
-	res.json({ game: await findGame(query) })
+	res.json({ game: await resolveGame({ name: query }) })
+}
+
+// GET /api/game-art?steam=<appid>&name=<ad>
+export async function getGameArt(req, res) {
+	const name = text(req.query.name, 80)
+	const steamAppId = /^\d{1,10}$/.test(String(req.query.steam || '')) ? String(req.query.steam) : null
+	if (!name && !steamAppId) return res.status(400).json({ message: 'Oyun adı veya Steam appid gerekli.' })
+	res.set('Cache-Control', 'private, max-age=300')
+	res.json({ game: await resolveGame({ name, steamAppId }) })
 }
 
 const text = (value, max) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : ''
@@ -172,6 +201,7 @@ export async function normalizeActivity(activity) {
 		source: text(activity.source, 40) || undefined,
 		gameStore: text(activity.gameStore, 40) || null,
 		gameId: ['string', 'number'].includes(typeof activity.gameId) ? String(activity.gameId).slice(0, 60) : undefined,
+		steamAppId: steamAppIdFrom(activity) || undefined,
 		logoUrl: httpsUrl(activity.logoUrl),
 		coverUrl: httpsUrl(activity.coverUrl),
 		catalog: text(activity.catalog, 20) || undefined,
@@ -185,8 +215,8 @@ export async function normalizeActivity(activity) {
 	// Görseller her zaman sunucunun güncel kataloğundan gelir; istemcinin eski önbelleğindeki
 	// görseller kullanılmaz. Katalog bulamazsa bilgisayardaki mağaza görseli kalır.
 	if (clean.type === 'game') {
-		const game = await findGame(name).catch(() => null)
-		if (game) Object.assign(clean, { gameId: String(game.id), logoUrl: game.logoUrl, coverUrl: game.coverUrl, catalog: game.catalog, summary: game.summary || clean.summary, genres: game.genres?.length ? game.genres : clean.genres, platforms: game.platforms?.length ? game.platforms : clean.platforms, releaseYear: game.releaseYear || clean.releaseYear })
+		const game = await resolveGame({ name, steamAppId: clean.steamAppId }).catch(() => null)
+		if (game) Object.assign(clean, { gameId: String(game.id), steamAppId: game.steamAppId || clean.steamAppId, artVersion: game.artVersion || undefined, logoUrl: game.logoUrl, coverUrl: game.coverUrl, catalog: game.catalog, summary: game.summary || clean.summary, genres: game.genres?.length ? game.genres : clean.genres, platforms: game.platforms?.length ? game.platforms : clean.platforms, releaseYear: game.releaseYear || clean.releaseYear })
 		else if (!clean.logoUrl && !clean.coverUrl && localLogo) clean.logoUrl = localLogo
 	}
 	return clean
