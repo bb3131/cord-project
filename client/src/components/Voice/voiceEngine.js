@@ -311,10 +311,12 @@ async function createVoicePeer(userId, initiate) {
   pc.ontrack = e => {
     try { e.receiver.jitterBufferTarget = 0 } catch {}
     if (e.track.kind === 'video') {
-      const stream = e.streams[0] || new MediaStream([e.track])
+      // Görüntü her zaman kendi akışımızda tutulur. Yayıncı yayını yeniden açınca setStreams ile iz yeni bir
+      // uzak akışa taşınıyor ve e.streams[0] boş kalıyordu; izleyen "bağlantı kuruluyor"da takılıyordu.
+      const stream = new MediaStream([e.track])
       const participant = voiceMembers.find(member => idOf(member.id) === userId)
       if (participant?.voice?.streamId) voiceRemoteShareStreamIds.set(userId, participant.voice.streamId)
-      else if (stream.id) voiceRemoteShareStreamIds.set(userId, stream.id)
+      else if (e.streams[0]?.id) voiceRemoteShareStreamIds.set(userId, e.streams[0].id)
       const removeVideo = () => {
         voiceVideoStreams.delete(userId)
         emitChange()
@@ -1137,12 +1139,11 @@ async function applyScreenShareSenderSettings(sender, options = screenShareOptio
     parameters.encodings[0].scaleResolutionDownBy = 1
     parameters.encodings[0].priority = 'high'
     parameters.encodings[0].networkPriority = 'high'
-    // Kural: "Önce bit hızı/çözünürlük düşür, kare akıcılığını koru; donma olmasın". maintain-resolution zayıf
-    // ağda kare hızını düşürüp görüntüyü dondurur. maintain-framerate'te sıkışmada önce bit hızı (BWE), yetmezse
-    // çözünürlük kademeli iner, ağ düzelince geri çıkar. Normal ağda tam çözünürlük gider: yakalama zaten seçilen
-    // boyutta, scaleResolutionDownBy 1 ve başlangıç bit hızı yüksek (boostMediaSdp). Eskiden görülen 1080p->540p
-    // düşüşü, JPEG yolunun işlemciyi doldurmasından (qualityLimitationReason = cpu) geliyordu.
-    parameters.degradationPreference = 'maintain-framerate'
+    // Seçilen kalite gerçekten gitsin: normalde çözünürlük sabit (maintain-resolution). maintain-framerate her
+    // zaman açık olunca kodlayıcı bant tahmini ısınırken bile 1080p'yi sessizce 540p'ye indiriyordu (e2e testi).
+    // Bu kişiye giden bağlantı gerçekten sıkışırsa (bant sınırı + kare hızı belirgin düşük) izleyici donmasın diye
+    // geçici olarak maintain-framerate'e geçilir; ağ düzelince geri dönülür (bkz. watchCongestion).
+    parameters.degradationPreference = userId && congestedPeers.has(idOf(userId)) ? 'maintain-framerate' : 'maintain-resolution'
     await sender.setParameters(parameters)
   } catch {}
 }
@@ -1150,6 +1151,29 @@ async function applyScreenShareSenderSettings(sender, options = screenShareOptio
 // hafifletilir: önce kare hızı, en son çözünürlük. 30 sn sorunsuz geçerse bir kademe geri çıkılır.
 const CAPTURE_STEPS = [{ fps: 1, height: 1 }, { fps: 0.75, height: 1 }, { fps: 0.5, height: 1 }, { fps: 0.5, height: 0.67 }]
 let captureStep = 0, cpuStrikes = 0, cpuCalm = 0, cpuMonitor = 0
+// Bağlantısı sıkışan izleyiciler: bu kişilere giden görüntüde akıcılık çözünürlükten önce gelir
+const congestedPeers = new Set()
+const congestionScore = new Map()
+async function watchCongestion() {
+  const track = screenStream?.getVideoTracks()[0]
+  if (!track) return
+  for (const [userId, peer] of voicePeers) {
+    const sender = peer.videoTransceiver?.sender
+    if (sender?.track !== track || viewerWatchState.get(idOf(userId)) === false) continue
+    let report = null
+    ;(await sender.getStats().catch(() => null))?.forEach(item => { if (item.type === 'outbound-rtp' && item.kind === 'video') report = item })
+    if (!report) continue
+    const id = idOf(userId)
+    const choked = report.qualityLimitationReason === 'bandwidth' && Number(report.framesPerSecond || 0) < screenShareOptions.fps * 0.6
+    const score = Math.max(-10, Math.min(2, (congestionScore.get(id) || 0) + (choked ? 1 : -1)))
+    congestionScore.set(id, score)
+    // 2 ardışık sıkışık örnekte akıcılığa geç, ~30 sn temiz kalınca seçilen çözünürlüğe dön
+    const next = score >= 2 ? true : score <= -10 ? false : congestedPeers.has(id)
+    if (next === congestedPeers.has(id)) continue
+    if (next) congestedPeers.add(id); else congestedPeers.delete(id)
+    await applyScreenShareSenderSettings(sender, screenShareOptions, userId)
+  }
+}
 function captureHeightNow(options = screenShareOptions) { return Math.round((options.height || 1080) * CAPTURE_STEPS[captureStep].height) }
 async function adaptCaptureToCpu() {
   const track = screenStream?.getVideoTracks()[0]
@@ -1177,7 +1201,12 @@ async function adaptCaptureToCpu() {
 function startCpuMonitor() {
   clearInterval(cpuMonitor)
   captureStep = 0; cpuStrikes = 0; cpuCalm = 0
-  cpuMonitor = setInterval(() => { if (screenStream) adaptCaptureToCpu().catch(() => {}); else clearInterval(cpuMonitor) }, 3000)
+  congestedPeers.clear(); congestionScore.clear()
+  cpuMonitor = setInterval(() => {
+    if (!screenStream) { clearInterval(cpuMonitor); return }
+    adaptCaptureToCpu().catch(() => {})
+    watchCongestion().catch(() => {})
+  }, 3000)
 }
 async function connectVideoToPeers(videoTrack) {
   for (const [userId, peer] of voicePeers) {

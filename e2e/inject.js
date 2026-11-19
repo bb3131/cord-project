@@ -1,0 +1,280 @@
+// Duckie e2e: her sayfaya yüklenen enjeksiyon betiği. Uygulama koduna dokunmaz; yalnızca tarayıcı
+// API'lerini sarar. window.__E2E_CFG = { tone, rnnoise } addInitScript ile önceden verilir.
+(() => {
+  if (window.__e2e) return
+  const cfg = window.__E2E_CFG || { tone: 440 }
+  const FREQS = [300, 600, 900, 1200]
+  const e2e = window.__e2e = { cfg, pcs: [], remoteTracks: [], displayRequests: [], errors: [], firstFrames: [], watchClicks: [], frameLog: null }
+
+  // RNNoise saf sinüsü gürültü sayıp bastırabilir; ölçümü bozmasın diye varsayılan olarak kapalı.
+  try {
+    if (!cfg.rnnoise) {
+      const current = JSON.parse(localStorage.getItem('cord-voice-processing') || '{}')
+      if (current.aiNoiseSuppression !== false) localStorage.setItem('cord-voice-processing', JSON.stringify({ ...current, aiNoiseSuppression: false }))
+    }
+    if (cfg.quality && cfg.userId) localStorage.setItem(`cord-stream-quality:${cfg.userId}`, JSON.stringify(cfg.quality))
+  } catch {}
+
+  let ctx = null
+  const audioCtx = () => {
+    if (!ctx) ctx = new AudioContext({ sampleRate: 48000 })
+    if (ctx.state !== 'running') ctx.resume().catch(() => {})
+    return ctx
+  }
+  e2e.audioCtx = audioCtx
+  const toneStream = (freq, extraTracks = []) => {
+    const c = audioCtx()
+    const osc = c.createOscillator(); osc.frequency.value = freq
+    const gain = c.createGain(); gain.gain.value = 0.3
+    const dest = c.createMediaStreamDestination()
+    osc.connect(gain).connect(dest); osc.start()
+    for (const track of extraTracks) {
+      try { c.createMediaStreamSource(new MediaStream([track])).connect(dest) } catch (er) { e2e.errors.push('mix:' + er.message) }
+    }
+    return dest.stream
+  }
+
+  // ---- Mikrofon: kullanıcıya özel sinüs ----
+  const md = navigator.mediaDevices
+  const origGUM = md.getUserMedia.bind(md)
+  md.getUserMedia = async constraints => {
+    if (constraints?.audio && !constraints?.video) return toneStream(cfg.tone)
+    return origGUM(constraints)
+  }
+
+  // ---- Ekran: hareketli tuval + 1200 Hz "sistem sesi" ----
+  const pick = (v, fallback) => (typeof v === 'number' ? v : v?.ideal ?? v?.max ?? v?.exact ?? fallback)
+  md.getDisplayMedia = async (constraints = {}) => {
+    const vc = typeof constraints.video === 'object' ? constraints.video : {}
+    let width = pick(vc.width, 1920), height = pick(vc.height, 1080), fps = pick(vc.frameRate, 30)
+    const ac = constraints.audio
+    e2e.displayRequests.push({ at: performance.now(), width, height, fps, audio: ac ? { ...ac } : ac, systemAudio: constraints.systemAudio })
+    const canvas = document.createElement('canvas')
+    canvas.width = width; canvas.height = height
+    const g = canvas.getContext('2d')
+    let frame = 0, stopped = false
+    const draw = () => {
+      const t = performance.now() / 1000
+      g.fillStyle = `hsl(${(t * 40) % 360},60%,30%)`; g.fillRect(0, 0, width, height)
+      // ayrıntılı, hareketli içerik: kodlayıcıyı gerçekçi şekilde çalıştırsın
+      g.fillStyle = '#fff'; g.font = `${Math.round(height / 40)}px monospace`
+      for (let row = 0; row < 12; row++) g.fillText(`frame ${frame} row ${row} ${'#'.repeat((frame + row) % 40)}`, ((frame * 3 + row * 50) % width), (row + 1) * height / 13)
+      g.fillStyle = '#ff0'; g.fillRect((frame * 8) % width, height / 2, width / 10, height / 10)
+      frame++
+    }
+    const track = canvas.captureStream().getVideoTracks()[0]
+    let next = performance.now()
+    const loop = () => {
+      if (stopped) return
+      draw()
+      next += 1000 / fps
+      setTimeout(loop, Math.max(0, next - performance.now()))
+    }
+    loop()
+    track.getSettings = () => ({ width, height, frameRate: fps, displaySurface: 'monitor', deviceId: 'e2e-screen' })
+    track.getCapabilities = () => ({ width: { min: 1, max: 3840 }, height: { min: 1, max: 2160 }, frameRate: { min: 1, max: 60 } })
+    track.applyConstraints = async c => {
+      width = pick(c?.width, width); height = pick(c?.height, height); fps = pick(c?.frameRate, fps)
+      canvas.width = width; canvas.height = height; next = performance.now()
+      e2e.displayRequests.push({ at: performance.now(), applyConstraints: true, width, height, fps })
+    }
+    const origStop = track.stop.bind(track)
+    track.stop = () => { stopped = true; origStop() }
+    const tracks = [track]
+    if (ac) {
+      // Gerçek sekme/ekran yakalamasını taklit: restrictOwnAudio istenmediyse sayfanın çaldığı uzak sesler de karışır.
+      const restrict = typeof ac === 'object' && ac.restrictOwnAudio === true
+      const own = restrict ? [] : e2e.remoteTracks.filter(r => r.kind === 'audio').map(r => r.track)
+      const audioTrack = toneStream(1200, own).getAudioTracks()[0]
+      audioTrack.__e2eShare = true
+      tracks.push(audioTrack)
+      e2e.shareAudioTrack = audioTrack
+    }
+    return new MediaStream(tracks)
+  }
+
+  // ---- RTCPeerConnection kaydı ----
+  const Native = window.RTCPeerConnection
+  class Wrapped extends Native {
+    constructor(...args) {
+      super(...args)
+      this.__e2eIndex = e2e.pcs.length
+      this.__e2eCreated = performance.now()
+      e2e.pcs.push(this)
+      this.addEventListener('track', ev => {
+        const rec = { pc: this.__e2eIndex, mid: ev.transceiver?.mid, kind: ev.track.kind, trackId: ev.track.id, streamIds: ev.streams.map(s => s.id), at: performance.now(), track: ev.track, transceiver: ev.transceiver }
+        e2e.remoteTracks.push(rec)
+        if (ev.track.kind === 'audio') attachAnalyser(ev.track)
+      })
+    }
+  }
+  window.RTCPeerConnection = Wrapped
+
+  // Sinyal isteğinden hangi bağlantının hangi kullanıcıya ait olduğunu çıkar.
+  const origFetch = window.fetch.bind(window)
+  window.fetch = async (input, init) => {
+    try {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+      if (body?.targetId && body.description?.sdp) {
+        queueMicrotask(() => { for (const pc of e2e.pcs) if (pc.localDescription?.sdp === body.description.sdp) pc.__e2ePeer = String(body.targetId) })
+        setTimeout(() => { for (const pc of e2e.pcs) if (pc.localDescription?.sdp === body.description.sdp) pc.__e2ePeer = String(body.targetId) }, 50)
+      }
+    } catch {}
+    return origFetch(input, init)
+  }
+
+  // ---- Ses analizi ----
+  const analysers = new Map()
+  function attachAnalyser(track) {
+    if (analysers.has(track.id)) return analysers.get(track.id)
+    const c = audioCtx()
+    const src = c.createMediaStreamSource(new MediaStream([track]))
+    const an = c.createAnalyser(); an.fftSize = 8192; an.smoothingTimeConstant = 0.5
+    src.connect(an)
+    const entry = { an, src, track }
+    analysers.set(track.id, entry)
+    return entry
+  }
+  const binDb = (data, sampleRate, freq, fftSize) => {
+    const bin = freq / (sampleRate / fftSize)
+    let best = -Infinity
+    for (let i = Math.floor(bin) - 2; i <= Math.ceil(bin) + 2; i++) if (data[i] > best) best = data[i]
+    return best
+  }
+  async function measure(track, ms = 2000) {
+    const { an } = attachAnalyser(track)
+    const c = audioCtx()
+    const data = new Float32Array(an.frequencyBinCount)
+    const samples = Object.fromEntries(FREQS.map(f => [f, []]))
+    const floor = []
+    const end = performance.now() + ms
+    while (performance.now() < end) {
+      an.getFloatFrequencyData(data)
+      for (const f of FREQS) samples[f].push(binDb(data, c.sampleRate, f, an.fftSize))
+      // gürültü tabanı: 2000-4000 Hz arası medyan
+      const lo = Math.floor(2000 / (c.sampleRate / an.fftSize)), hi = Math.floor(4000 / (c.sampleRate / an.fftSize))
+      const slice = Array.from(data.slice(lo, hi)).sort((a, b) => a - b)
+      floor.push(slice[slice.length >> 1])
+      await new Promise(r => setTimeout(r, 100))
+    }
+    const median = arr => { const s = arr.filter(Number.isFinite).sort((a, b) => a - b); return s.length ? s[s.length >> 1] : -200 }
+    return { tones: Object.fromEntries(FREQS.map(f => [f, Math.round(median(samples[f]) * 10) / 10])), floor: Math.round(median(floor) * 10) / 10, muted: track.muted, readyState: track.readyState }
+  }
+
+  // Alınan ses izleri: mid sırası ile mikrofon / yayın sesi ayrımı (uygulamanın firstAudioTransceiver mantığıyla aynı).
+  e2e.audioReport = async (ms = 2000) => {
+    const out = []
+    for (const pc of e2e.pcs) {
+      if (pc.connectionState === 'closed') continue
+      const audios = pc.getTransceivers().filter(t => t.receiver?.track?.kind === 'audio' && t.direction !== 'stopped')
+      const hasVideo = pc.getTransceivers().some(t => t.receiver?.track?.kind === 'video' && t.currentDirection && t.currentDirection.includes('recv'))
+      const jobs = audios.map(async (t, i) => ({ pc: pc.__e2eIndex, peer: pc.__e2ePeer || null, mid: t.mid, role: i === 0 ? 'mic' : 'share', direction: t.currentDirection, ...(await measure(t.receiver.track, ms)) }))
+      for (const r of await Promise.all(jobs)) out.push({ ...r, pcHasVideo: hasVideo })
+    }
+    return out
+  }
+  // Giden ses izleri (gönderici tarafı): mikrofon mu, yayın sesi mi?
+  e2e.outgoingAudioReport = async (ms = 2000) => {
+    const out = []
+    for (const pc of e2e.pcs) {
+      if (pc.connectionState === 'closed') continue
+      const senders = pc.getTransceivers().filter(t => t.sender?.track?.kind === 'audio')
+      for (const t of senders) out.push({ pc: pc.__e2eIndex, peer: pc.__e2ePeer || null, mid: t.mid, role: t.sender.track.__e2eShare ? 'share' : 'mic', ...(await measure(t.sender.track, ms)) })
+    }
+    return out
+  }
+
+  // ---- İstatistik ----
+  e2e.stats = async () => {
+    const out = []
+    for (const pc of e2e.pcs) {
+      if (pc.connectionState === 'closed') continue
+      const report = await pc.getStats()
+      const rows = []
+      report.forEach(s => {
+        if (s.type === 'outbound-rtp' && s.kind === 'video') rows.push({ type: s.type, id: s.id, frameWidth: s.frameWidth, frameHeight: s.frameHeight, framesPerSecond: s.framesPerSecond, framesEncoded: s.framesEncoded, framesSent: s.framesSent, bytesSent: s.bytesSent, timestamp: s.timestamp, qualityLimitationReason: s.qualityLimitationReason, qualityLimitationDurations: s.qualityLimitationDurations, encoderImplementation: s.encoderImplementation, powerEfficientEncoder: s.powerEfficientEncoder, targetBitrate: s.targetBitrate, nackCount: s.nackCount, pliCount: s.pliCount, firCount: s.firCount, mediaSourceId: s.mediaSourceId, codecId: s.codecId, retransmittedBytesSent: s.retransmittedBytesSent })
+        if (s.type === 'inbound-rtp' && s.kind === 'video') rows.push({ type: s.type, id: s.id, frameWidth: s.frameWidth, frameHeight: s.frameHeight, framesPerSecond: s.framesPerSecond, framesDecoded: s.framesDecoded, framesReceived: s.framesReceived, framesDropped: s.framesDropped, freezeCount: s.freezeCount, totalFreezesDuration: s.totalFreezesDuration, pauseCount: s.pauseCount, totalPausesDuration: s.totalPausesDuration, jitter: s.jitter, packetsLost: s.packetsLost, packetsReceived: s.packetsReceived, bytesReceived: s.bytesReceived, timestamp: s.timestamp, decoderImplementation: s.decoderImplementation, jitterBufferDelay: s.jitterBufferDelay, jitterBufferEmittedCount: s.jitterBufferEmittedCount, keyFramesDecoded: s.keyFramesDecoded, codecId: s.codecId, trackIdentifier: s.trackIdentifier })
+        if (s.type === 'media-source' && s.kind === 'video') rows.push({ type: s.type, id: s.id, width: s.width, height: s.height, framesPerSecond: s.framesPerSecond, frames: s.frames })
+        if (s.type === 'codec') rows.push({ type: s.type, id: s.id, mimeType: s.mimeType })
+        if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') rows.push({ type: s.type, availableOutgoingBitrate: s.availableOutgoingBitrate, currentRoundTripTime: s.currentRoundTripTime })
+      })
+      out.push({ pc: pc.__e2eIndex, peer: pc.__e2ePeer || null, state: pc.connectionState, rows })
+    }
+    return out
+  }
+  e2e.connectedPeers = () => e2e.pcs.filter(pc => pc.connectionState === 'connected').map(pc => pc.__e2ePeer || '?')
+  e2e.senderParams = () => e2e.pcs.filter(pc => pc.connectionState !== 'closed').map(pc => ({ pc: pc.__e2eIndex, peer: pc.__e2ePeer || null, video: pc.getTransceivers().filter(t => t.sender?.track?.kind === 'video' || t.receiver?.track?.kind === 'video').map(t => { const p = t.sender.getParameters(); return { mid: t.mid, hasTrack: !!t.sender.track, contentHint: t.sender.track?.contentHint, degradationPreference: p.degradationPreference, encodings: (p.encodings || []).map(e => ({ maxBitrate: e.maxBitrate, maxFramerate: e.maxFramerate, scaleResolutionDownBy: e.scaleResolutionDownBy, priority: e.priority })) } }) }))
+
+  // İzleyici arayüzü ile RTP durumunu karşılaştırmak için
+  e2e.videoDiag = () => ({
+    loadingText: /Yayın bağlantısı kuruluyor/.test(document.body.innerText),
+    watchButton: [...document.querySelectorAll('button')].some(b => /Yayını İzle/.test(b.textContent || '')),
+    stopWatchButton: [...document.querySelectorAll('button')].some(b => /Yayından Çık/.test(b.textContent || '')),
+    videoElements: [...document.querySelectorAll('video')].map(v => ({ tracks: v.srcObject?.getVideoTracks?.().map(t => ({ id: t.id.slice(0, 8), remote: remoteVideoIds().has(t.id), readyState: t.readyState, muted: t.muted })) || [], w: v.videoWidth, h: v.videoHeight })),
+    remoteVideo: e2e.remoteTracks.filter(r => r.kind === 'video').map(r => ({ pc: r.pc, pcState: e2e.pcs[r.pc]?.connectionState, id: r.trackId.slice(0, 8), readyState: r.track.readyState, muted: r.track.muted, dir: r.transceiver?.currentDirection })),
+    pcs: e2e.pcs.map(pc => ({ i: pc.__e2eIndex, peer: pc.__e2ePeer, state: pc.connectionState })),
+  })
+
+  // Ses motorunun kendi durumu (yalnızca Vite geliştirme sunucusunda; modül aynı URL'den paylaşılır)
+  e2e.engineDiag = async () => {
+    try {
+      const m = await import('/src/components/Voice/voiceEngine.js')
+      const s = m.getVoiceSnapshot()
+      return {
+        members: s.members.map(x => ({ id: x.id, streaming: !!x.voice?.streaming, streamId: x.voice?.streamId?.slice?.(0, 8) })),
+        videoStreams: [...s.videoStreams].map(([id, st]) => ({ id, streamId: st.id.slice(0, 8), active: st.active, tracks: st.getVideoTracks().map(t => ({ id: t.id.slice(0, 8), readyState: t.readyState, muted: t.muted })) })),
+        remoteTrackStreams: e2e.remoteTracks.filter(r => r.kind === 'video').map(r => ({ id: r.trackId.slice(0, 8), streamIds: r.streamIds.map(x => x.slice(0, 8)) })),
+      }
+    } catch (er) { return { error: er.message } }
+  }
+
+  // ---- İlk kare ve kareler arası süre ----
+  const remoteVideoIds = () => new Set(e2e.remoteTracks.filter(r => r.kind === 'video').map(r => r.trackId))
+  const watchedVideo = () => [...document.querySelectorAll('video')].find(v => v.srcObject?.getVideoTracks?.().some(t => remoteVideoIds().has(t.id)))
+  document.addEventListener('click', ev => {
+    const btn = ev.target?.closest?.('button')
+    if (btn && /Yayını İzle/.test(btn.textContent || '')) e2e.watchClicks.push(performance.now())
+  }, true)
+  const seen = new WeakSet()
+  setInterval(() => {
+    const v = watchedVideo()
+    if (!v || seen.has(v) || !v.requestVideoFrameCallback) return
+    seen.add(v)
+    const attachedAt = performance.now()
+    v.requestVideoFrameCallback((now, meta) => e2e.firstFrames.push({ attachedAt, firstFrameAt: performance.now(), width: meta.width, height: meta.height, lastClick: e2e.watchClicks[e2e.watchClicks.length - 1] ?? null }))
+  }, 10)
+  e2e.startFrameLog = (ownElement = false) => {
+    let v = watchedVideo()
+    if (!v && ownElement) {
+      // Uygulama arayüzü videoyu göstermiyorsa: alınan izi testin kendi <video> öğesine bağla (RTP/çözücü donmasını yine ölçer)
+      const live = e2e.remoteTracks.filter(r => r.kind === 'video' && r.track.readyState === 'live' && e2e.pcs[r.pc]?.__e2ePeer === 'user-s').pop()
+      if (!live) return false
+      v = document.createElement('video'); v.muted = true; v.autoplay = true; v.playsInline = true
+      v.style.cssText = 'position:fixed;right:0;bottom:0;width:320px;height:180px;z-index:99999'
+      v.srcObject = new MediaStream([live.track]); document.body.append(v); v.play().catch(() => {})
+      v.__e2eOwn = true
+    }
+    if (!v) return false
+    const log = e2e.frameLog = { start: performance.now(), last: null, intervals: [], presented: null, presentedStart: null, video: v }
+    const cb = (now, meta) => {
+      if (e2e.frameLog !== log) return
+      if (log.last != null) log.intervals.push(now - log.last)
+      log.last = now
+      log.presentedStart ??= meta.presentedFrames
+      log.presented = meta.presentedFrames
+      log.width = meta.width; log.height = meta.height
+      v.requestVideoFrameCallback(cb)
+    }
+    v.requestVideoFrameCallback(cb)
+    return true
+  }
+  e2e.stopFrameLog = () => {
+    const log = e2e.frameLog
+    e2e.frameLog = null
+    if (!log) return null
+    const iv = log.intervals.slice().sort((a, b) => a - b)
+    const q = p => iv.length ? Math.round(iv[Math.min(iv.length - 1, Math.floor(p * iv.length))] * 10) / 10 : null
+    if (log.video.__e2eOwn) log.video.remove()
+    return { ownTestElement: !!log.video.__e2eOwn, durationMs: Math.round(performance.now() - log.start), callbacks: iv.length + 1, presentedFrames: log.presented != null ? log.presented - log.presentedStart : null, mean: iv.length ? Math.round(iv.reduce((a, b) => a + b, 0) / iv.length * 10) / 10 : null, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1), over100ms: iv.filter(x => x > 100).length, over250ms: iv.filter(x => x > 250).length, over1000ms: iv.filter(x => x > 1000).length, width: log.width, height: log.height }
+  }
+})()

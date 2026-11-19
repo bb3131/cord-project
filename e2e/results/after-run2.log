@@ -1,0 +1,109 @@
+
+> test
+> node run.mjs
+
+10:13:34 sunucu 58397 istemci http://127.0.0.1:58403
+10:13:41 S giriş yaptı
+[2m13:13:41[22m [31m[1m[vite][22m[39m [31mws proxy socket error:[39m
+Error: write ECONNABORTED
+    at afterWriteDispatched (node:internal/stream_base_commons:159:15)
+    at writeGeneric (node:internal/stream_base_commons:150:3)
+    at Socket._writeGeneric (node:net:1258:11)
+    at Socket._write (node:net:1270:8)
+    at writeOrBuffer (node:internal/streams/writable:574:12)
+    at _write (node:internal/streams/writable:503:10)
+    at Writable.write (node:internal/streams/writable:512:10)
+    at Socket.ondata (node:internal/streams/readable:1020:24)
+    at Socket.emit (node:events:514:28)
+    at addChunk (node:internal/streams/readable:567:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:518:3)
+    at Readable.push (node:internal/streams/readable:398:5)
+    at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+10:13:42 A giriş yaptı
+[2m13:13:42[22m [31m[1m[vite][22m[39m [31mws proxy socket error:[39m
+Error: write ECONNABORTED
+    at afterWriteDispatched (node:internal/stream_base_commons:159:15)
+    at writeGeneric (node:internal/stream_base_commons:150:3)
+    at Socket._writeGeneric (node:net:1258:11)
+    at Socket._write (node:net:1270:8)
+    at writeOrBuffer (node:internal/streams/writable:574:12)
+    at _write (node:internal/streams/writable:503:10)
+    at Writable.write (node:internal/streams/writable:512:10)
+    at Socket.ondata (node:internal/streams/readable:1020:24)
+    at Socket.emit (node:events:514:28)
+    at addChunk (node:internal/streams/readable:567:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:518:3)
+    at Readable.push (node:internal/streams/readable:398:5)
+    at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+10:13:43 B giriş yaptı
+[2m13:13:43[22m [31m[1m[vite][22m[39m [31mws proxy socket error:[39m
+Error: write ECONNABORTED
+    at afterWriteDispatched (node:internal/stream_base_commons:159:15)
+    at writeGeneric (node:internal/stream_base_commons:150:3)
+    at Socket._writeGeneric (node:net:1258:11)
+    at Socket._write (node:net:1270:8)
+    at writeOrBuffer (node:internal/streams/writable:574:12)
+    at _write (node:internal/streams/writable:503:10)
+    at Writable.write (node:internal/streams/writable:512:10)
+    at Socket.ondata (node:internal/streams/readable:1020:24)
+    at Socket.emit (node:events:514:28)
+    at addChunk (node:internal/streams/readable:567:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:518:3)
+    at Readable.push (node:internal/streams/readable:398:5)
+    at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+10:13:43 [S] console.error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[2m13:13:43[22m [31m[1m[vite][22m[39m [31mws proxy socket error:[39m
+Error: write ECONNABORTED
+    at afterWriteDispatched (node:internal/stream_base_commons:159:15)
+    at writeGeneric (node:internal/stream_base_commons:150:3)
+    at Socket._writeGeneric (node:net:1258:11)
+    at Socket._write (node:net:1270:8)
+    at writeOrBuffer (node:internal/streams/writable:574:12)
+    at _write (node:internal/streams/writable:503:10)
+    at Writable.write (node:internal/streams/writable:512:10)
+    at Socket.ondata (node:internal/streams/readable:1020:24)
+    at Socket.emit (node:events:514:28)
+    at addChunk (node:internal/streams/readable:567:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:518:3)
+    at Readable.push (node:internal/streams/readable:398:5)
+    at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+10:13:45 [A] console.error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[2m13:13:45[22m [31m[1m[vite][22m[39m [31mws proxy socket error:[39m
+Error: write ECONNABORTED
+    at afterWriteDispatched (node:internal/stream_base_commons:159:15)
+    at writeGeneric (node:internal/stream_base_commons:150:3)
+    at Socket._writeGeneric (node:net:1258:11)
+    at Socket._write (node:net:1270:8)
+    at writeOrBuffer (node:internal/streams/writable:574:12)
+    at _write (node:internal/streams/writable:503:10)
+    at Writable.write (node:internal/streams/writable:512:10)
+    at Socket.ondata (node:internal/streams/readable:1020:24)
+    at Socket.emit (node:events:514:28)
+    at addChunk (node:internal/streams/readable:567:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:518:3)
+    at Readable.push (node:internal/streams/readable:398:5)
+    at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+10:13:47 [B] console.error Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[2m13:13:47[22m [31m[1m[vite][22m[39m [31mws proxy socket error:[39m
+Error: write ECONNABORTED
+    at afterWriteDispatched (node:internal/stream_base_commons:159:15)
+    at writeGeneric (node:internal/stream_base_commons:150:3)
+    at Socket._writeGeneric (node:net:1258:11)
+    at Socket._write (node:net:1270:8)
+    at writeOrBuffer (node:internal/streams/writable:574:12)
+    at _write (node:internal/streams/writable:503:10)
+    at Writable.write (node:internal/streams/writable:512:10)
+    at Socket.ondata (node:internal/streams/readable:1020:24)
+    at Socket.emit (node:events:514:28)
+    at addChunk (node:internal/streams/readable:567:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:518:3)
+    at Readable.push (node:internal/streams/readable:398:5)
+    at TCP.onStreamRead (node:internal/stream_base_commons:189:23)
+10:13:49 3 kişi ses kanalında, P2P bağlı
+10:13:49 S yayını başlattı (720p30)
+10:14:12 A) ses matrisi: 0 başarısız kontrol
+10:15:43 B) 720p30: gönderen 720p@30 alan 720p@30 sınır={"none":61}
+10:17:14 B) 1080p30: gönderen 1080p@20 alan 1080p@20 sınır={"none":12,"cpu":49}
+10:18:45 B) 1080p60: gönderen 1080p@20 alan 1080p@20 sınır={"cpu":61}
+10:22:49 C) donma: {"ownTestElement":false,"durationMs":152163,"callbacks":3034,"presentedFrames":3033,"mean":50.1,"p50":50,"p95":50.1,"p99":50.1,"max":100.1,"over100ms":1,"over250ms":0,"over1000ms":0,"width":1920,"height":1080}
+10:22:49 rapor: C:\Projects\cord\e2e\results\run-2026-11-19T10-13-33.md | başarısız kontrol: 2

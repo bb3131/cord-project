@@ -1,0 +1,13 @@
+{
+  "name": "duckie-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs",
+    "quick": "node run.mjs --quick",
+    "baseline": "node run.mjs --label baseline --ref afeb37c"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}

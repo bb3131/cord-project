@@ -66,6 +66,13 @@ export async function voiceApi(path, method = 'GET', body) {
   }
   return result
 }
+
+function readStreamQuality(userId) {
+  try {
+    const saved = JSON.parse((userId && localStorage.getItem(`cord-stream-quality:${userId}`)) || '{}')
+    return { resolution: [480, 720, 1080, 1440, 2160].includes(Number(saved.resolution)) ? Number(saved.resolution) : 1080, fps: [15, 30, 60].includes(Number(saved.fps)) ? Number(saved.fps) : 60 }
+  } catch { return { resolution: 1080, fps: 60 } }
+}
 
 export default function VoiceBar() {
   const inVoiceChannel = useStore(s => s.inVoiceChannel)
@@ -162,7 +169,9 @@ export default function VoiceBar() {
   }, [watchedWaiting, watchingParticipantId])
   const [expandedWatch, setExpandedWatch] = useState(false)
   const [compactShareMenuOpen, setCompactShareMenuOpen] = useState(false)
-  const [streamQuality, setStreamQuality] = useState({ resolution: 1080, fps: 60 })
+  // Kayıtlı kalite ilk render'da okunur; effect ile sonradan yüklenince kaydetme effect'i önce varsayılanı
+  // (1080/60) yazıp kullanıcının seçimini siliyordu
+  const [streamQuality, setStreamQuality] = useState(() => readStreamQuality(me?.id))
   const [streamPreviewEnabled, setStreamPreviewEnabled] = useState(true)
   const [worldPickerOpen, setWorldPickerOpen] = useState(false)
   const [worldMap, setWorldMap] = useState(null)
@@ -329,7 +338,7 @@ export default function VoiceBar() {
     if (!me?.id) return
     try {
       const saved = JSON.parse(localStorage.getItem(`cord-stream-quality:${me.id}`) || '{}')
-      setStreamQuality({ resolution: [480, 720, 1080, 1440, 2160].includes(Number(saved.resolution)) ? Number(saved.resolution) : 1080, fps: [15, 30, 60].includes(Number(saved.fps)) ? Number(saved.fps) : 60 })
+      setStreamQuality(readStreamQuality(me.id))
       setStreamPreviewEnabled(localStorage.getItem(`cord-stream-preview:${me.id}`) !== 'false')
     } catch { setStreamQuality({ resolution: 1080, fps: 60 }) }
   }, [me?.id])
