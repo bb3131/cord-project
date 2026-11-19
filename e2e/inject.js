@@ -4,7 +4,10 @@
   if (window.__e2e) return
   const cfg = window.__E2E_CFG || { tone: 440 }
   const FREQS = [300, 600, 900, 1200]
-  const e2e = window.__e2e = { cfg, pcs: [], remoteTracks: [], displayRequests: [], errors: [], firstFrames: [], watchClicks: [], frameLog: null }
+  // surface: sahte yakalamanın displaySurface değeri ('monitor' | 'window'); leak: null | 'false' | 'true'
+  // (sızıntı benzetimi: sahte sistem sesi alınan sohbet seslerini her durumda karıştırır, getSettings().restrictOwnAudio bu değeri bildirir)
+  // cfg.leak (--leak / --leak-viewer) başlangıçta 'true' değişkenini açar; tam koşudaki --leak-sim değişkenleri çalışırken ayarlar.
+  const e2e = window.__e2e = { cfg, pcs: [], remoteTracks: [], displayRequests: [], errors: [], firstFrames: [], watchClicks: [], frameLog: null, surface: 'monitor', leak: cfg.leak ? 'true' : null, captureCount: 0 }
 
   // RNNoise saf sinüsü gürültü sayıp bastırabilir; ölçümü bozmasın diye varsayılan olarak kapalı.
   try {
@@ -14,7 +17,7 @@
     }
     if (cfg.quality && cfg.userId) localStorage.setItem(`cord-stream-quality:${cfg.userId}`, JSON.stringify(cfg.quality))
     // Sızıntı bekçisi değerlerini window.__duckieLeakGuard'a ve konsola yazsın
-    if (cfg.leak) localStorage.setItem('duckie:debug-audio', '1')
+    if (cfg.leak || cfg.leakSim) localStorage.setItem('duckie:debug-audio', '1')
   } catch {}
 
   let ctx = null
@@ -24,19 +27,12 @@
     return ctx
   }
   e2e.audioCtx = audioCtx
-  const toneStream = (freq, extraTracks = [], speechLike = false) => {
+  const toneStream = (freq, extraTracks = []) => {
     const c = audioCtx()
     const osc = c.createOscillator(); osc.frequency.value = freq
     const gain = c.createGain(); gain.gain.value = 0.3
     const dest = c.createMediaStreamDestination()
     osc.connect(gain).connect(dest); osc.start()
-    // Sızıntı benzetimi: zarf karşılaştırması sabit tonda çalışmaz; konuşma gibi 100-300 ms aç, 50-400 ms kapa
-    if (speechLike) {
-      let seed = freq
-      const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32 }
-      const step = on => { gain.gain.setTargetAtTime(on ? 0.3 : 0, c.currentTime, 0.01); setTimeout(() => step(!on), on ? 100 + rand() * 200 : 50 + rand() * 350) }
-      step(true)
-    }
     for (const track of extraTracks) {
       try {
         // cfg.leakDelayMs: sızan sesler gecikmeli karışır (yayıncı bekçisinin 500 ms aralığı dışında; izleyici bekçisini sınar)
@@ -47,11 +43,28 @@
     return dest.stream
   }
 
-  // ---- Mikrofon: kullanıcıya özel sinüs ----
+  // ---- Mikrofon: kullanıcıya özel sinüs, konuşma gibi aç/kapa zarfıyla (çapraz ilinti ve sızıntı bekçisi için imza) ----
+  // 100-300 ms "konuşma" (rastgele 0.15-0.3), 50-400 ms "sus". --leak / --leak-viewer'da sus düzeyi 0 (WP2 benzetimi);
+  // tam koşuda 0.03: FFT ses matrisi medyanı sessiz aralıklara düşmesin. Kaynak düğüm e2e.micRef'te tutulur;
+  // envelopes() aynı AudioContext saatinde hem bu referansı hem alınan izleri kaydeder.
+  const micStream = () => {
+    const c = audioCtx()
+    const osc = c.createOscillator(); osc.frequency.value = cfg.tone
+    const gain = c.createGain(); gain.gain.value = 0.2
+    const dest = c.createMediaStreamDestination()
+    osc.connect(gain).connect(dest); osc.start()
+    let seed = cfg.tone
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32 }
+    const quiet = cfg.leak ? 0 : 0.03
+    const step = on => { gain.gain.setTargetAtTime(on ? 0.15 + rand() * 0.15 : quiet, c.currentTime, 0.01); setTimeout(() => step(!on), on ? 100 + rand() * 200 : 50 + rand() * 350) }
+    step(true)
+    e2e.micRef = gain
+    return dest.stream
+  }
   const md = navigator.mediaDevices
   const origGUM = md.getUserMedia.bind(md)
   md.getUserMedia = async constraints => {
-    if (constraints?.audio && !constraints?.video) return toneStream(cfg.tone, [], !!cfg.leak)
+    if (constraints?.audio && !constraints?.video) return micStream()
     return origGUM(constraints)
   }
 
@@ -84,7 +97,8 @@
       setTimeout(loop, Math.max(0, next - performance.now()))
     }
     loop()
-    track.getSettings = () => ({ width, height, frameRate: fps, displaySurface: 'monitor', deviceId: 'e2e-screen' })
+    const surface = e2e.surface
+    track.getSettings = () => ({ width, height, frameRate: fps, displaySurface: surface, deviceId: 'e2e-screen' })
     track.getCapabilities = () => ({ width: { min: 1, max: 3840 }, height: { min: 1, max: 2160 }, frameRate: { min: 1, max: 60 } })
     track.applyConstraints = async c => {
       width = pick(c?.width, width); height = pick(c?.height, height); fps = pick(c?.frameRate, fps)
@@ -92,20 +106,27 @@
       e2e.displayRequests.push({ at: performance.now(), applyConstraints: true, width, height, fps })
     }
     const origStop = track.stop.bind(track)
-    track.stop = () => { stopped = true; origStop() }
+    // Kim durdurdu: beklenmeyen yayın bitişlerinde çağrı yığını rapora girer
+    track.stop = () => { stopped = true; (e2e.trackStops ||= []).push({ at: Date.now(), stack: String(new Error().stack).split('\n').slice(2, 9).join(' | ') }); origStop() }
+    track.addEventListener('ended', () => (e2e.trackStops ||= []).push({ at: Date.now(), ended: true }))
     const tracks = [track]
-    if (ac) {
+    e2e.shareAudioTrack = null
+    // Windows Chrome pencere paylaşımında ses vermez; sahte yakalama da vermez.
+    if (ac && surface !== 'window') {
       // Gerçek sekme/ekran yakalamasını taklit: restrictOwnAudio istenmediyse sayfanın çaldığı uzak sesler de karışır.
-      // Sızıntı benzetimi (cfg.leak): Windows 10'daki Chrome gibi kısıtı "uygulandı" diye bildirip yine de karıştırır.
+      // Sızıntı benzetiminde (Windows 10 Chrome sistem döngüsü) istense de karışır.
       const restrict = typeof ac === 'object' && ac.restrictOwnAudio === true
-      const own = restrict && !cfg.leak ? [] : e2e.remoteTracks.filter(r => r.kind === 'audio').map(r => r.track)
+      const leak = e2e.leak
+      const own = restrict && !leak ? [] : e2e.remoteTracks.filter(r => r.kind === 'audio' && r.track.readyState === 'live').map(r => r.track)
       const audioTrack = toneStream(1200, own).getAudioTracks()[0]
+      const reported = leak ? leak === 'true' : restrict
+      const baseSettings = audioTrack.getSettings.bind(audioTrack)
+      audioTrack.getSettings = () => ({ ...baseSettings(), restrictOwnAudio: reported })
       audioTrack.__e2eShare = true
-      const settings = audioTrack.getSettings.bind(audioTrack)
-      audioTrack.getSettings = () => ({ ...settings(), restrictOwnAudio: restrict })
       tracks.push(audioTrack)
       e2e.shareAudioTrack = audioTrack
     }
+    e2e.captureCount++
     return new MediaStream(tracks)
   }
 
@@ -200,6 +221,57 @@
     return out
   }
 
+  // ---- Genlik zarfı kaydı (çapraz ilinti için) ----
+  // Kendi mikrofon referansı ve tüm alınan ses izleri tek ChannelMerger + ScriptProcessor ile aynı örnekte
+  // kaydedilir; her 10 ms'lik çerçevede (Hann) FREQS frekanslarındaki genlik Goertzel ile çıkarılır.
+  // İlinti Node tarafında hesaplanır (tarayıcılar arası referans da gerekebildiği için).
+  e2e.envelopes = async (ms = 8000) => {
+    const c = audioCtx()
+    const sources = [{ id: 'ref', node: e2e.micRef }]
+    for (const pc of e2e.pcs) {
+      if (pc.connectionState === 'closed') continue
+      const audios = pc.getTransceivers().filter(t => t.receiver?.track?.kind === 'audio' && t.direction !== 'stopped')
+      audios.forEach((t, i) => sources.push({ id: `${pc.__e2eIndex}:${t.mid}`, peer: pc.__e2ePeer || null, role: i === 0 ? 'mic' : 'share', node: c.createMediaStreamSource(new MediaStream([t.receiver.track])) }))
+    }
+    const live = sources.filter(s => s.node)
+    const merger = c.createChannelMerger(live.length)
+    live.forEach((s, i) => s.node.connect(merger, 0, i))
+    const proc = c.createScriptProcessor(4096, live.length, 1)
+    const sink = c.createGain(); sink.gain.value = 0
+    merger.connect(proc); proc.connect(sink).connect(c.destination)
+    const N = Math.round(c.sampleRate / 100)
+    const hann = Float32Array.from({ length: N }, (_, n) => 0.5 - 0.5 * Math.cos(2 * Math.PI * n / (N - 1)))
+    const coef = FREQS.map(f => 2 * Math.cos(2 * Math.PI * f / c.sampleRate))
+    const env = live.map(() => FREQS.map(() => []))
+    const carry = live.map(() => new Float32Array(0))
+    let startEpochMs = null
+    await new Promise(resolve => {
+      const end = performance.now() + ms
+      proc.onaudioprocess = ev => {
+        // shortcut: başlangıç zamanı ~±50 ms belirsiz; tarayıcılar arası hizalama yalnızca kaba, gecikme penceresi bunu kapsar
+        if (startEpochMs == null) startEpochMs = Date.now() - ev.inputBuffer.duration * 1000
+        live.forEach((s, ch) => {
+          const input = ev.inputBuffer.getChannelData(ch)
+          const buf = new Float32Array(carry[ch].length + input.length); buf.set(carry[ch]); buf.set(input, carry[ch].length)
+          let off = 0
+          for (; off + N <= buf.length; off += N) {
+            FREQS.forEach((_, k) => {
+              let s1 = 0, s2 = 0
+              for (let n = 0; n < N; n++) { const s0 = buf[off + n] * hann[n] + coef[k] * s1 - s2; s2 = s1; s1 = s0 }
+              env[ch][k].push(Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - coef[k] * s1 * s2)) / N)
+            })
+          }
+          carry[ch] = buf.slice(off)
+        })
+        if (performance.now() >= end) resolve()
+      }
+    })
+    proc.onaudioprocess = null
+    proc.disconnect(); merger.disconnect()
+    live.forEach(s => { if (s.id !== 'ref') s.node.disconnect(); else s.node.disconnect(merger) })
+    return { startEpochMs, frameMs: 10, tone: cfg.tone, tracks: live.map((s, ch) => ({ id: s.id, peer: s.peer, role: s.role || 'ref', env: Object.fromEntries(FREQS.map((f, k) => [f, env[ch][k].map(v => Math.round(v * 1e6) / 1e6)])) })) }
+  }
+
   // ---- İstatistik ----
   e2e.stats = async () => {
     const out = []
@@ -251,7 +323,9 @@
     const btn = ev.target?.closest?.('button')
     if (btn && /Yayını İzle/.test(btn.textContent || '')) e2e.watchClicks.push(performance.now())
   }, true)
-  const seen = new WeakSet()
+  let seen = new WeakSet()
+  // Her "Yayını İzle" tıklamasında yeniden say: uygulama aynı <video> öğesini yeniden kullanırsa da ilk kare ölçülsün
+  document.addEventListener('click', ev => { if (/Yayını İzle/.test(ev.target?.closest?.('button')?.textContent || '')) seen = new WeakSet() }, true)
   setInterval(() => {
     const v = watchedVideo()
     if (!v || seen.has(v) || !v.requestVideoFrameCallback) return
@@ -263,7 +337,7 @@
     let v = watchedVideo()
     if (!v && ownElement) {
       // Uygulama arayüzü videoyu göstermiyorsa: alınan izi testin kendi <video> öğesine bağla (RTP/çözücü donmasını yine ölçer)
-      const live = e2e.remoteTracks.filter(r => r.kind === 'video' && r.track.readyState === 'live' && e2e.pcs[r.pc]?.__e2ePeer === 'user-s').pop()
+      const live = e2e.remoteTracks.filter(r => r.kind === 'video' && r.track.readyState === 'live' && e2e.pcs[r.pc]?.__e2ePeer === cfg.streamerId).pop()
       if (!live) return false
       v = document.createElement('video'); v.muted = true; v.autoplay = true; v.playsInline = true
       v.style.cssText = 'position:fixed;right:0;bottom:0;width:320px;height:180px;z-index:99999'

@@ -1,9 +1,16 @@
 // Duckie uçtan uca yayın/ses doğrulama koşucusu.
-// Kullanım: cd e2e && npm test            (tam koşu, ~12 dk)
+// Kullanım: cd e2e && npm test            (tam koşu, ~25 dk)
 //           node run.mjs --quick          (kısa koşu, geliştirme için)
 //           node run.mjs --label baseline (rapor dosya adı öneki)
 //           node run.mjs --headed         (pencereleri göster)
 //           node run.mjs --rnnoise        (mikrofonda RNNoise açık kalsın)
+//           node run.mjs --leak-sim       (tam koşuya sızıntı benzetimi ekle: restrictOwnAudio false / true-ama-sızan)
+//           node run.mjs --leak           (yalnızca sızıntı bekçisi senaryosu; --leak-viewer: 900 ms gecikmeli, izleyici bekçisi)
+//           node run.mjs --throttle       (eski CDP 2 Mbps denemesi; WebRTC'yi etkilemediği için varsayılan kapalı)
+//           node run.mjs --target https://duckie.com.tr   (ya da E2E_TARGET): yayındaki siteye karşı koş.
+//               Hesaplar e2e/.env.live'dan (S_EMAIL, S_PASSWORD, A_EMAIL, ...). İlk koşuda S, "Duckie E2E Test"
+//               adlı davetle girilen özel bir sunucu ve "E2E Ses" kanalı açar; A ve B katılır. Sonraki koşular yeniden kullanır.
+//           node run.mjs --target ... --delete-test-server   (test sunucusunu siler ve çıkar)
 import { chromium } from '@playwright/test'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { randomBytes, scryptSync } from 'node:crypto'
@@ -19,10 +26,15 @@ const workTree = path.resolve(here, '..')
 const args = process.argv.slice(2)
 const flag = name => args.includes(`--${name}`)
 const option = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback }
+const TARGET = (option('target', process.env.E2E_TARGET || '') || '').replace(/\/+$/, '')
+const LIVE = Boolean(TARGET)
+const TEST_SERVER_NAME = 'Duckie E2E Test'
+const VOICE_CHANNEL = 'E2E Ses'
 
 // --ref <git ref>: uygulamayı çalışma ağacından değil, o committen (git archive) çalıştır.
 // Böylece başkaları kodu değiştirirken de taban ölçüm sabit bir sürüme karşı alınır.
 function prepareApp() {
+  if (LIVE) return { root: workTree, source: `canlı site ${TARGET}` }
   const ref = option('ref', null)
   if (!ref) return { root: workTree, source: 'çalışma ağacı (commit edilmemiş değişiklikler dahil)' }
   const sha = execFileSync('git', ['-C', workTree, 'rev-parse', '--short', ref]).toString().trim()
@@ -47,28 +59,34 @@ const QUICK = flag('quick')
 // --leak: yalnızca sızıntı benzetimi (L). S'nin sahte sistem sesi alınan konuşmaları da karıştırır, ama
 // restrictOwnAudio:true bildirir (Windows 10 Chrome davranışı). Sızıntı bekçisi yayın sesini kesmeli.
 // --leak-viewer: S'nin sızan sesi 900 ms gecikmeli (bekçisiz eski istemci gibi); izleyici bekçileri susturmalı.
+// --leak-sim: tam koşunun içinde aynı benzetimin iki değişkeni (restrictOwnAudio false / true-ama-sızan), ses matrisi + çapraz ilintiyle.
 const LEAK_VIEWER = flag('leak-viewer')
 const LEAK = flag('leak') || LEAK_VIEWER
+const LEAK_SIM = flag('leak-sim')
 const LABEL = option('label', LEAK ? 'leak' : QUICK ? 'quick' : 'run')
 const T = {
   qualitySample: QUICK ? 15 : 60,
   liveSample: QUICK ? 6 : 10,
-  freeze: QUICK ? 30 : 150,
+  freeze: QUICK ? 30 : 180,
   throttled: QUICK ? 20 : 90,
+  churnCycles: QUICK ? 4 : 10,
+  ttffClicks: QUICK ? 6 : 12,
+  envelopeMs: 8000,
 }
 const QUALITIES = [{ resolution: 720, fps: 30 }, { resolution: 1080, fps: 30 }, { resolution: 1080, fps: 60 }]
-const USERS = {
-  S: { id: 'user-s', name: 'yayinci', tone: 300 },
-  A: { id: 'user-a', name: 'izleyicia', tone: 600 },
-  B: { id: 'user-b', name: 'izleyicib', tone: 900 },
-}
-const byId = Object.fromEntries(Object.entries(USERS).map(([key, u]) => [u.id, key]))
 const PASSWORD = 'E2e-Duckie-sifre-1'
+const USERS = {
+  S: { id: 'user-s', name: 'yayinci', tone: 300, email: 'yayinci@example.com', password: PASSWORD },
+  A: { id: 'user-a', name: 'izleyicia', tone: 600, email: 'izleyicia@example.com', password: PASSWORD },
+  B: { id: 'user-b', name: 'izleyicib', tone: 900, email: 'izleyicib@example.com', password: PASSWORD },
+}
+const keyOf = id => Object.keys(USERS).find(key => USERS[key].id === id)
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
 const round = (v, d = 1) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d)
 const median = arr => { const s = arr.filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null }
 const mean = arr => { const s = arr.filter(v => v != null && Number.isFinite(v)); return s.length ? s.reduce((a, b) => a + b, 0) / s.length : null }
+const quantile = (arr, p) => { const s = arr.filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)] : null }
 
 async function freePort() {
   const server = net.createServer()
@@ -83,13 +101,13 @@ function seed() {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'duckie-e2e-'))
   const account = u => {
     const salt = randomBytes(16).toString('hex')
-    return { id: u.id, username: u.name, displayName: u.name, email: `${u.name}@example.com`, emailVerified: true, passwordSalt: salt, passwordHash: scryptSync(PASSWORD, salt, 64).toString('hex'), createdAt: Date.now(), status: 'online', avatarColor: '#5865f2' }
+    return { id: u.id, username: u.name, displayName: u.name, email: u.email, emailVerified: true, passwordSalt: salt, passwordHash: scryptSync(PASSWORD, salt, 64).toString('hex'), createdAt: Date.now(), status: 'online', avatarColor: '#5865f2' }
   }
   const now = Date.now()
   writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify({ users: Object.values(USERS).map(account), sessions: [], challenges: [], friendRequests: [], friendships: [], blockedUsers: [] }))
   const server = {
     id: 'srv1', ownerId: USERS.S.id, name: 'E2E Sunucu',
-    channels: [{ id: 'txt', name: 'genel', type: 'text' }, { id: 'vc', name: 'E2E Ses', type: 'voice' }],
+    channels: [{ id: 'txt', name: 'genel', type: 'text' }, { id: 'vc', name: VOICE_CHANNEL, type: 'voice' }],
     roles: [{ id: 'srv1-everyone', name: '@everyone', permissions: ['viewChannels', 'sendMessages', 'connect', 'speak'] }],
     members: Object.values(USERS).map(u => ({ id: u.id, username: u.name, roleIds: ['srv1-everyone'] })),
     invites: [], categories: [],
@@ -125,6 +143,65 @@ async function startVite(apiPort) {
   const server = await vite.createServer({ configFile: path.join(clientDir, 'vite.config.js'), root: clientDir, logLevel: 'warn', cacheDir: path.join(os.tmpdir(), `duckie-e2e-vite-${path.basename(repo)}`), server: { port, strictPort: true, host: '127.0.0.1', proxy } })
   await server.listen()
   return { server, url: `http://127.0.0.1:${port}` }
+}
+
+// ---------------- Canlı hedef: hesaplar ve test sunucusu (REST, cihaz kanıtıyla) ----------------
+function loadLiveAccounts() {
+  const file = path.join(here, '.env.live')
+  if (!existsSync(file)) throw new Error('e2e/.env.live yok (S_EMAIL, S_PASSWORD, A_EMAIL, A_PASSWORD, B_EMAIL, B_PASSWORD)')
+  const env = Object.fromEntries(readFileSync(file, 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && l.includes('=')).map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]))
+  for (const key of Object.keys(USERS)) {
+    if (!env[`${key}_EMAIL`] || !env[`${key}_PASSWORD`]) throw new Error(`e2e/.env.live içinde ${key}_EMAIL / ${key}_PASSWORD eksik`)
+    USERS[key].email = env[`${key}_EMAIL`]; USERS[key].password = env[`${key}_PASSWORD`]
+  }
+}
+async function apiSession(key, origin) {
+  const { createTestDevice } = await import(pathToFileURL(path.join(workTree, 'server', 'test', 'helpers', 'deviceProof.mjs')).href)
+  const device = createTestDevice()
+  const res = await fetch(`${origin}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: USERS[key].email, password: USERS[key].password, deviceKey: device.publicJwk }) })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || !body.token) throw new Error(`${key} API girişi başarısız (${res.status}${body.requiresTotp ? ', TOTP açık' : ''})`)
+  const call = async (method, route, data) => {
+    const r = await fetch(origin + route, { method, headers: { ...device.headers(method, route, body.token), ...(data ? { 'Content-Type': 'application/json' } : {}) }, body: data ? JSON.stringify(data) : undefined })
+    const json = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(`${key} ${method} ${route}: ${r.status} ${json.message || ''}`)
+    return json
+  }
+  return { user: body.user, call, logout: () => call('POST', '/auth/logout').catch(() => {}) }
+}
+// Yalnızca S'nin sahibi olduğu, adı TEST_SERVER_NAME olan sunucuya dokunur.
+async function findTestServer(s) {
+  const { servers = [] } = await s.call('GET', '/users/@me/servers')
+  return servers.find(item => item.name === TEST_SERVER_NAME && String(item.ownerId) === String(s.user.id)) || null
+}
+async function setupLive(origin) {
+  const sessions = {}
+  for (const key of Object.keys(USERS)) { sessions[key] = await apiSession(key, origin); USERS[key].id = String(sessions[key].user.id); USERS[key].name = sessions[key].user.username }
+  try {
+    const s = sessions.S
+    let server = await findTestServer(s)
+    if (!server) { server = (await s.call('POST', '/api/servers', { name: TEST_SERVER_NAME })).server; log('test sunucusu oluşturuldu', server.id) }
+    else log('test sunucusu yeniden kullanılıyor', server.id)
+    if (!server.channels?.some(c => c.type === 'voice' && c.name === VOICE_CHANNEL)) server = (await s.call('POST', `/api/servers/${server.id}/channels`, { name: VOICE_CHANNEL, type: 'voice' })).server
+    const missing = ['A', 'B'].filter(key => !server.members?.some(m => String(m.id) === USERS[key].id))
+    if (missing.length) {
+      // Tek kullanımlık rastgele özel davet: katılımdan hemen sonra kaldırılır
+      const code = `e2e-${randomBytes(8).toString('hex')}`
+      await s.call('PATCH', `/api/servers/${server.id}`, { customInviteCode: code })
+      try { for (const key of missing) { await sessions[key].call('POST', `/api/invites/${code}/join`); log(key, 'test sunucusuna katıldı') } }
+      finally { await s.call('PATCH', `/api/servers/${server.id}`, { customInviteCode: '' }).catch(er => log('davet kaldırılamadı:', er.message)) }
+    }
+    return { serverId: String(server.id) }
+  } finally { for (const x of Object.values(sessions)) await x.logout() }
+}
+async function deleteLiveServer(origin) {
+  const s = await apiSession('S', origin)
+  try {
+    const server = await findTestServer(s)
+    if (!server) return log('silinecek test sunucusu yok')
+    await s.call('DELETE', `/api/servers/${server.id}`)
+    log('test sunucusu silindi', server.id)
+  } finally { await s.logout() }
 }
 
 // ---------------- Kaynak ölçümü (Windows: süreç ağacı) ----------------
@@ -181,7 +258,7 @@ class ResourceSampler {
 
 // ---------------- Tarayıcı / kullanıcı ----------------
 const injectSource = readFileSync(path.join(here, 'inject.js'), 'utf8')
-async function launchUser(key, baseUrl) {
+async function launchUser(key) {
   const u = USERS[key]
   const browser = await chromium.launch({
     // shortcut: tam chrome.exe bu makinede SxS hatasıyla açılmıyor; headless-shell kullanılıyor. Düzelirse --full-chrome.
@@ -190,7 +267,7 @@ async function launchUser(key, baseUrl) {
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--e2e-user=${key}`],
   })
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, permissions: ['microphone', 'camera'] })
-  await context.addInitScript(cfg => { window.__E2E_CFG = cfg }, { tone: u.tone, rnnoise: flag('rnnoise'), userId: u.id, quality: key === 'S' ? QUALITIES[0] : null, leak: LEAK, leakDelayMs: key === 'S' && LEAK_VIEWER ? 900 : 0 })
+  await context.addInitScript(cfg => { window.__E2E_CFG = cfg }, { tone: u.tone, rnnoise: flag('rnnoise'), userId: u.id, streamerId: USERS.S.id, quality: key === 'S' ? QUALITIES[0] : null, leak: LEAK, leakSim: LEAK_SIM, leakDelayMs: key === 'S' && LEAK_VIEWER ? 900 : 0 })
   await context.addInitScript({ content: injectSource })
   const page = await context.newPage()
   page.on('pageerror', er => log(`[${key}] pageerror`, er.message))
@@ -206,16 +283,19 @@ async function launchUser(key, baseUrl) {
 async function login(user, baseUrl) {
   const { page } = user
   await page.goto(`${baseUrl}/login`)
-  await page.fill('#login-email', `${user.name}@example.com`)
-  await page.fill('#login-password', PASSWORD)
+  await page.fill('#login-email', USERS[user.key].email)
+  await page.fill('#login-password', USERS[user.key].password)
   await page.press('#login-password', 'Enter')
   await page.waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 20000 })
 }
 
+let SERVER_PATH = '/servers/srv1'
 async function joinVoice(user, baseUrl) {
-  const { page } = user
-  await page.goto(`${baseUrl}/servers/srv1`)
-  await page.getByText('E2E Ses', { exact: true }).first().click({ timeout: 20000 })
+  if (baseUrl) await user.page.goto(`${baseUrl}${SERVER_PATH}`)
+  await user.page.getByText(VOICE_CHANNEL, { exact: true }).first().click({ timeout: 20000 })
+}
+async function leaveVoice(user, timeout = 10000) {
+  await user.page.locator('button[title="Ses kanalından ayrıl"], button[title="Kanaldan Ayrıl"]').first().click({ timeout })
 }
 const ev = (user, fn, arg) => user.page.evaluate(fn, arg)
 async function waitFor(desc, fn, timeout = 30000, interval = 250) {
@@ -225,13 +305,15 @@ async function waitFor(desc, fn, timeout = 30000, interval = 250) {
   throw new Error(`Zaman aşımı: ${desc}`)
 }
 async function clickButton(user, selector, timeout = 10000) { await user.page.locator(selector).first().click({ timeout }) }
+const STOP_SEL = 'button[title="Yayını durdur"], button[title="Yayını Durdur"]'
 async function startStream(S) {
+  const before = await ev(S, () => window.__e2e.captureCount)
   await clickButton(S, 'button[title="Ekran paylaş"], button[title="Yayın Başlat"]')
-  await waitFor('yayın başladı', () => ev(S, () => !!window.__e2e.shareAudioTrack && document.querySelector('button[title="Yayını durdur"], button[title="Yayını Durdur"]') !== null), 15000)
+  await waitFor('yayın başladı', () => ev(S, ([n, sel]) => window.__e2e.captureCount > n && document.querySelector(sel) !== null, [before, STOP_SEL]), 15000)
 }
 async function stopStream(S) {
-  await clickButton(S, 'button[title="Yayını durdur"], button[title="Yayını Durdur"]')
-  await waitFor('yayın durdu', () => ev(S, () => !document.querySelector('button[title="Yayını durdur"], button[title="Yayını Durdur"]')), 10000)
+  await clickButton(S, STOP_SEL)
+  await waitFor('yayın durdu', () => ev(S, sel => !document.querySelector(sel), STOP_SEL), 10000)
 }
 async function clickWatch(user, timeout = 20000) {
   const button = user.page.getByRole('button', { name: /Yayını İzle/ }).first()
@@ -239,6 +321,47 @@ async function clickWatch(user, timeout = 20000) {
   const t = Date.now()
   await button.click()
   return t
+}
+async function stopWatching(user) {
+  const b = user.page.getByRole('button', { name: 'Yayından Çık' }).first()
+  if (await b.isVisible().catch(() => false)) { await b.click(); return true }
+  return false
+}
+// Son 1 sn içinde çözülen kare sayısı arttı mı (kapanmış eski izin istatistiği yanıltmasın)
+const decodedTotal = async user => (await ev(user, () => window.__e2e.stats())).flatMap(p => p.rows).filter(r => r.type === 'inbound-rtp').reduce((a, r) => a + (r.framesDecoded || 0), 0)
+async function receivingVideo(user) { const a = await decodedTotal(user); await wait(1000); return (await decodedTotal(user)) > a }
+const watchVisible = user => user.page.getByRole('button', { name: /Yayını İzle/ }).first().isVisible().catch(() => false)
+async function ensureWatching(user) {
+  if (await watchVisible(user)) await clickWatch(user, 5000).catch(() => {})
+  try { await waitFor(`${user.key} görüntü alıyor`, async () => !!activeInbound(await ev(user, () => window.__e2e.stats())), 20000, 300); return true } catch { log(`${user.key}: görüntü gelmedi`); return false }
+}
+// İzle tıklaması → yeni ilk kare (rVFC) süresi; tıklama yoksa null
+async function timedWatch(user, timeout = 15000) {
+  const count = await ev(user, () => window.__e2e.firstFrames.length)
+  let clicked
+  try { clicked = await clickWatch(user, timeout) } catch { return { ok: false, reason: 'Yayını İzle düğmesi yok' } }
+  try {
+    const f = await waitFor('ilk kare', () => ev(user, n => { const list = window.__e2e.firstFrames; return list.length > n ? list[list.length - 1] : null }, count), timeout, 50)
+    return { ok: true, clickToFirstFrameMs: f.lastClick != null ? Math.round(f.firstFrameAt - f.lastClick) : null, wallMs: Date.now() - clicked, width: f.width, height: f.height }
+  } catch { return { ok: false, reason: `${timeout} ms içinde ilk kare yok` } }
+}
+// Yayın kendiliğinden bittiyse (test durdurmadı) kanıtı kaydet, yeniden başlat ve koşuya devam et
+const streamDrops = []
+async function ensureStreaming(S, where) {
+  if (await S.page.locator(STOP_SEL).first().isVisible().catch(() => false)) return
+  const stops = await ev(S, () => window.__e2e.trackStops || [])
+  streamDrops.push({ where, at: new Date().toISOString(), lastStops: stops.slice(-3) })
+  log(`UYARI: yayın kendiliğinden bitmiş (${where}); yeniden başlatılıyor. Son durdurma: ${JSON.stringify(stops.slice(-1))}`)
+  await startStream(S)
+  await wait(2000)
+  await Promise.all([ensureWatching(users.A), ensureWatching(users.B)])
+}
+async function setQuality(S, q) {
+  await ensureStreaming(S, `kalite ${q.resolution}p${q.fps} öncesi`)
+  await clickButton(S, 'button[aria-label="Yayın ayarları"]')
+  await S.page.getByLabel('Çözünürlük').first().selectOption(String(q.resolution))
+  await S.page.getByLabel('Kare hızı').first().selectOption(String(q.fps))
+  await clickButton(S, 'button[aria-label="Yayın ayarları"]')
 }
 
 // ---------------- İstatistik yardımcıları ----------------
@@ -249,6 +372,7 @@ function pickRows(stats, type, peerId) {
 }
 function activeInbound(stats) { return stats.flatMap(p => p.rows.filter(r => r.type === 'inbound-rtp' && (r.framesDecoded || 0) > 0).map(r => ({ ...r, peer: p.peer }))).sort((a, b) => (b.bytesReceived || 0) - (a.bytesReceived || 0))[0] || null }
 function codecOf(stats, codecId) { for (const p of stats) for (const r of p.rows) if (r.type === 'codec' && r.id === codecId) return r.mimeType; return null }
+const outboundTo = (stats, peerId) => stats.filter(p => p.peer === peerId).flatMap(p => p.rows.filter(r => r.type === 'outbound-rtp')).sort((a, b) => (b.framesEncoded || 0) - (a.framesEncoded || 0))[0] || null
 
 async function sampleQuality(S, A, seconds, label) {
   const samples = []
@@ -289,14 +413,16 @@ async function sampleQuality(S, A, seconds, label) {
 
 // ---------------- Ses matrisi ----------------
 function present(r, f) { const db = r.tones[f]; return db >= -60 && db - r.floor >= 20 }
-function evaluateAudio(received, outgoing) {
+// expectShareAudio=false: pencere paylaşımı (Windows Chrome ses vermez) ya da uygulamanın sızan sesi attığı durum;
+// yayın sesi izi yoksa ya da sessizse geçer, ama hiçbir durumda sohbet sesi taşımamalı.
+function evaluateAudio(received, outgoing, { expectShareAudio = true } = {}) {
   const checks = []
   const rows = []
   const tones = { 300: 'S', 600: 'A', 900: 'B', 1200: 'S-yayın' }
   const heard = r => Object.keys(tones).filter(f => present(r, f)).map(Number)
   for (const viewer of ['A', 'B']) {
     for (const r of received[viewer]) {
-      const from = byId[r.peer] || (r.pcHasVideo ? 'S?' : '?')
+      const from = keyOf(r.peer) || (r.pcHasVideo ? 'S?' : '?')
       const h = heard(r)
       rows.push({ listener: viewer, from, role: r.role, mid: r.mid, heard: h.map(f => `${f}Hz(${tones[f]})`).join(', ') || '-', db: r.tones, floor: r.floor, muted: r.muted })
     }
@@ -304,9 +430,13 @@ function evaluateAudio(received, outgoing) {
     const share = fromS.filter(r => r.role === 'share')
     const other = viewer === 'A' ? 'B' : 'A'
     const own = USERS[viewer].tone, otherTone = USERS[other].tone
-    checks.push({ name: `${viewer}: S yayın sesi izi var`, ok: share.length > 0, detail: `${share.length} iz` })
+    if (expectShareAudio) {
+      checks.push({ name: `${viewer}: S yayın sesi izi var`, ok: share.length > 0, detail: `${share.length} iz` })
+      for (const r of share) checks.push({ name: `${viewer}: yayın sesinde 1200 Hz var`, ok: present(r, 1200), detail: `${r.tones[1200]} dB (taban ${r.floor})` })
+    } else {
+      checks.push({ name: `${viewer}: yayın sesi yok ya da sessiz (bilgi: ${share.some(r => present(r, 1200)) ? '1200 Hz VAR' : 'sessiz/yok'})`, ok: true, detail: `${share.length} iz` })
+    }
     for (const r of share) {
-      checks.push({ name: `${viewer}: yayın sesinde 1200 Hz var`, ok: present(r, 1200), detail: `${r.tones[1200]} dB (taban ${r.floor})` })
       checks.push({ name: `${viewer}: yayın sesinde kendi sesi (${own} Hz) YOK`, ok: !present(r, own), detail: `${r.tones[own]} dB` })
       checks.push({ name: `${viewer}: yayın sesinde S mikrofonu (300 Hz) YOK`, ok: !present(r, 300), detail: `${r.tones[300]} dB` })
       checks.push({ name: `${viewer}: yayın sesinde ${other} (${otherTone} Hz) YOK`, ok: !present(r, otherTone), detail: `${r.tones[otherTone]} dB` })
@@ -318,30 +448,110 @@ function evaluateAudio(received, outgoing) {
     checks.push({ name: `${viewer}: ${other} mikrofonunu (${otherTone} Hz) duyuyor`, ok: !!micOther && present(micOther, otherTone), detail: micOther ? `${micOther.tones[otherTone]} dB` : 'iz yok' })
     if (micOther) checks.push({ name: `${viewer}: ${other} mikrofon izinde 1200 Hz YOK`, ok: !present(micOther, 1200), detail: `${micOther.tones[1200]} dB` })
   }
-  for (const r of received.S) rows.push({ listener: 'S', from: byId[r.peer] || '?', role: r.role, mid: r.mid, heard: heard(r).map(f => `${f}Hz(${tones[f]})`).join(', ') || '-', db: r.tones, floor: r.floor, muted: r.muted })
+  for (const r of received.S) rows.push({ listener: 'S', from: keyOf(r.peer) || '?', role: r.role, mid: r.mid, heard: heard(r).map(f => `${f}Hz(${tones[f]})`).join(', ') || '-', db: r.tones, floor: r.floor, muted: r.muted })
   for (const who of ['A', 'B']) {
     const mic = received.S.find(r => r.peer === USERS[who].id && r.role === 'mic')
     checks.push({ name: `S: ${who} mikrofonunu (${USERS[who].tone} Hz) duyuyor`, ok: !!mic && present(mic, USERS[who].tone), detail: mic ? `${mic.tones[USERS[who].tone]} dB` : 'iz yok' })
   }
   const outShare = outgoing.filter(r => r.role === 'share')
-  checks.push({ name: 'S: giden yayın sesi izi var', ok: outShare.length > 0, detail: `${outShare.length} gönderici` })
+  if (expectShareAudio) checks.push({ name: 'S: giden yayın sesi izi var', ok: outShare.length > 0, detail: `${outShare.length} gönderici` })
   for (const r of outShare) {
     const h = heard(r)
-    checks.push({ name: `S → ${byId[r.peer] || '?'}: giden yayın sesi yalnızca 1200 Hz`, ok: h.length === 1 && h[0] === 1200, detail: h.join(',') || '-' })
+    checks.push({ name: `S → ${keyOf(r.peer) || '?'}: giden yayın sesi ${expectShareAudio ? 'yalnızca 1200 Hz' : 'sohbet sesi içermiyor'}`, ok: expectShareAudio ? h.length === 1 && h[0] === 1200 : !h.some(f => f !== 1200), detail: h.join(',') || '-' })
   }
   for (const r of outgoing.filter(r => r.role === 'mic')) {
     const h = heard(r)
-    checks.push({ name: `S → ${byId[r.peer] || '?'}: giden mikrofon yalnızca 300 Hz`, ok: h.length === 1 && h[0] === 300, detail: h.join(',') || '-' })
+    checks.push({ name: `S → ${keyOf(r.peer) || '?'}: giden mikrofon yalnızca 300 Hz`, ok: h.length === 1 && h[0] === 300, detail: h.join(',') || '-' })
   }
-  for (const r of outgoing) rows.push({ listener: `S (giden → ${byId[r.peer] || '?'})`, from: 'S', role: r.role, mid: r.mid, heard: heard(r).map(f => `${f}Hz(${tones[f]})`).join(', ') || '-', db: r.tones, floor: r.floor })
+  for (const r of outgoing) rows.push({ listener: `S (giden → ${keyOf(r.peer) || '?'})`, from: 'S', role: r.role, mid: r.mid, heard: heard(r).map(f => `${f}Hz(${tones[f]})`).join(', ') || '-', db: r.tones, floor: r.floor })
   return { rows, checks }
 }
 
-// ---------------- L) Sızıntı benzetimi ----------------
+// ---------------- Çapraz ilinti (zarf, 10 ms çerçeve) ----------------
+const XCORR_NOISE_MAX = 0.3   // gürültü düzeyi üst sınırı (|r|)
+const XCORR_CONTROL_MIN = 0.4 // pozitif kontrol alt sınırı (oturum başında jitter tamponu uyum sağlarken ~0.5 görüldü)
+// rec[i] (zaman recStart+10i) ile ref[j] (refStart+10j), rec referanstan L çerçeve sonra: j = i + offset - L
+function pearsonAtLag(ref, rec, offset, L) {
+  let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0
+  for (let i = 0; i < rec.length; i++) {
+    const j = i + offset - L
+    if (j < 0 || j >= ref.length) continue
+    const x = ref[j], y = rec[i]
+    n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y
+  }
+  if (n < 200) return null
+  const vx = sxx - sx * sx / n, vy = syy - sy * sy / n
+  if (vx <= 1e-15 || vy <= 1e-15) return 0
+  return (sxy - sx * sy / n) / Math.sqrt(vx * vy)
+}
+function xcorr(refRec, recRec, recTrack, freq, maxLagMs = 2000) {
+  const ref = refRec.tracks.find(t => t.role === 'ref')?.env[freq]
+  const rec = recTrack.env[freq]
+  if (!ref || !rec) return null
+  const offset = Math.round((recRec.startEpochMs - refRec.startEpochMs) / 10)
+  let best = { r: 0, lagMs: null }
+  for (let L = 0; L <= maxLagMs / 10; L++) { const r = pearsonAtLag(ref, rec, offset, L); if (r != null && Math.abs(r) > Math.abs(best.r)) best = { r, lagMs: L * 10 } }
+  return { maxAbsR: round(Math.abs(best.r), 3), r: round(best.r, 3), lagMs: best.lagMs }
+}
+function evaluateXcorr(env) {
+  const rows = [], checks = []
+  for (const viewer of ['A', 'B']) {
+    const other = viewer === 'A' ? 'B' : 'A'
+    const share = env[viewer].tracks.filter(t => t.peer === USERS.S.id && t.role === 'share')
+    const micS = env[viewer].tracks.find(t => t.peer === USERS.S.id && t.role === 'mic')
+    const micOther = env[viewer].tracks.find(t => t.peer === USERS[other].id && t.role === 'mic')
+    // gürültü tabanı: kendi referansı ile kendisini içermeyen S mikrofon izi
+    const noise = micS ? xcorr(env[viewer], env[viewer], micS, USERS[viewer].tone) : null
+    if (noise) rows.push({ viewer, what: `kendi sesi ↔ S mikrofon izi (gürültü tabanı)`, ...noise })
+    for (const t of share) {
+      const own = xcorr(env[viewer], env[viewer], t, USERS[viewer].tone)
+      const oth = xcorr(env[other], env[viewer], t, USERS[other].tone)
+      rows.push({ viewer, what: `kendi sesi (${USERS[viewer].tone} Hz) ↔ alınan yayın sesi`, ...own })
+      rows.push({ viewer, what: `${other} sesi (${USERS[other].tone} Hz) ↔ alınan yayın sesi`, ...oth })
+      checks.push({ name: `${viewer}: yayın sesi ↔ kendi sesi ilintisi gürültü düzeyinde (|r| < ${XCORR_NOISE_MAX})`, ok: (own?.maxAbsR ?? 0) < XCORR_NOISE_MAX, detail: `|r|=${own?.maxAbsR} @${own?.lagMs} ms; taban ${noise?.maxAbsR ?? '—'}` })
+      checks.push({ name: `${viewer}: yayın sesi ↔ ${other} sesi ilintisi gürültü düzeyinde (|r| < ${XCORR_NOISE_MAX})`, ok: (oth?.maxAbsR ?? 0) < XCORR_NOISE_MAX, detail: `|r|=${oth?.maxAbsR} @${oth?.lagMs} ms` })
+    }
+    // pozitif kontrol: diğer izleyicinin mikrofonu gerçekten ilintili çıkmalı (yöntem çalışıyor mu?)
+    if (micOther) {
+      const ctrl = xcorr(env[other], env[viewer], micOther, USERS[other].tone)
+      rows.push({ viewer, what: `${other} sesi ↔ ${other} mikrofon izi (pozitif kontrol)`, ...ctrl })
+      checks.push({ name: `${viewer}: pozitif kontrol, ${other} mikrofonu ↔ ${other} sesi |r| ≥ ${XCORR_CONTROL_MIN}`, ok: (ctrl?.maxAbsR ?? 0) >= XCORR_CONTROL_MIN, detail: `|r|=${ctrl?.maxAbsR} @${ctrl?.lagMs} ms` })
+    }
+  }
+  return { rows, checks }
+}
+const envelopeSummary = env => Object.fromEntries(Object.entries(env).map(([k, v]) => [k, { startEpochMs: v.startEpochMs, tracks: v.tracks.map(t => ({ id: t.id, peer: t.peer, role: t.role, frames: t.env[300]?.length })) }]))
+
+// Ses matrisi + çapraz ilinti tek ölçüm
+async function measureAudio(users, opts) {
+  const { S, A, B } = users
+  const [rS, rA, rB, eS, eA, eB] = await Promise.all([
+    ev(S, () => window.__e2e.audioReport(3000)), ev(A, () => window.__e2e.audioReport(3000)), ev(B, () => window.__e2e.audioReport(3000)),
+    ev(S, ms => window.__e2e.envelopes(ms), T.envelopeMs), ev(A, ms => window.__e2e.envelopes(ms), T.envelopeMs), ev(B, ms => window.__e2e.envelopes(ms), T.envelopeMs),
+  ])
+  const received = { S: rS, A: rA, B: rB }
+  const outgoing = await ev(S, () => window.__e2e.outgoingAudioReport(2000))
+  const env = { S: eS, A: eA, B: eB }
+  const matrix = evaluateAudio(received, outgoing, opts)
+  const x = evaluateXcorr(env)
+  return { ...matrix, xcorr: x.rows, checks: [...matrix.checks, ...x.checks], raw: { received, outgoing, envelopes: envelopeSummary(env) } }
+}
+async function restartStream(users, { surface = 'monitor', leak = null } = {}) {
+  const { S, A, B } = users
+  await ev(S, ([s, l]) => { window.__e2e.surface = s; window.__e2e.leak = l }, [surface, leak])
+  await stopStream(S)
+  await wait(1500)
+  await startStream(S)
+  await wait(2000)
+  await Promise.all([ensureWatching(A), ensureWatching(B)])
+  await wait(3000)
+}
+
+// ---------------- L) Sızıntı bekçisi senaryosu (--leak / --leak-viewer, tek başına) ----------------
+const shareTonesOf = rows => rows.filter(r => r.peer === USERS.S.id && r.role === 'share').map(r => ({ tones: r.tones, floor: r.floor, heard: [600, 900, 1200].filter(f => present(r, f)) }))
+const guardLog = user => ev(user, () => window.__duckieLeakGuard || null)
 async function leakScenario(S, A, B) {
   const checks = []
-  const shareTones = rows => rows.filter(r => r.peer === USERS.S.id && r.role === 'share').map(r => ({ tones: r.tones, floor: r.floor, heard: [600, 900, 1200].filter(f => present(r, f)) }))
-  const guardLog = user => ev(user, () => window.__duckieLeakGuard || null)
   await startStream(S)
   const startedAt = Date.now()
   log('L) S yayını başlattı (sızıntılı sistem sesi)')
@@ -349,10 +559,10 @@ async function leakScenario(S, A, B) {
   await clickWatch(A); await clickWatch(B)
   // Bekçi ~6,5 sn pencere doldurur; o ana kadar izleyiciler sızıntıyı duyar (benzetimin çalıştığını gösterir)
   await wait(1500)
-  const before = Object.fromEntries(await Promise.all([['A', A], ['B', B]].map(async ([k, u]) => [k, shareTones(await ev(u, () => window.__e2e.audioReport(1500)))])))
+  const before = Object.fromEntries(await Promise.all([['A', A], ['B', B]].map(async ([k, u]) => [k, shareTonesOf(await ev(u, () => window.__e2e.audioReport(1500)))])))
   if (LEAK_VIEWER) {
     // Yayıncı bekçisi gecikmeyi (900 ms) aralığı dışında görür; her izleyici yayın sesini kendinde susturmalı
-    const viewerLeak = async user => { try { return await waitFor('izleyici bekçisi', async () => (await guardLog(user))?.leaks?.find(item => item.label === 'izleyici:user-s'), 30000, 250) } catch { return null } }
+    const viewerLeak = async user => { try { return await waitFor('izleyici bekçisi', async () => (await guardLog(user))?.leaks?.find(item => item.label === `izleyici:${USERS.S.id}`), 30000, 250) } catch { return null } }
     const [leakA, leakB] = await Promise.all([viewerLeak(A), viewerLeak(B)])
     const detectMs = Date.now() - startedAt
     await wait(500)
@@ -373,7 +583,7 @@ async function leakScenario(S, A, B) {
   const detectMs = leak ? Date.now() - startedAt : null
   await wait(1500)
   const outShare = (await ev(S, () => window.__e2e.outgoingAudioReport(500))).filter(r => r.role === 'share')
-  const after = Object.fromEntries(await Promise.all([['A', A], ['B', B]].map(async ([k, u]) => [k, shareTones(await ev(u, () => window.__e2e.audioReport(2500)))])))
+  const after = Object.fromEntries(await Promise.all([['A', A], ['B', B]].map(async ([k, u]) => [k, shareTonesOf(await ev(u, () => window.__e2e.audioReport(2500)))])))
   const logs = { S: await guardLog(S), A: await guardLog(A), B: await guardLog(B), series: { S: S.audioDebug.slice(-15), A: A.audioDebug.slice(-15), B: B.audioDebug.slice(-15) } }
   checks.push({ name: 'Benzetim: bekçiden önce A yayın sesinde 600 veya 900 Hz var', ok: before.A.some(r => r.heard.includes(600) || r.heard.includes(900)), detail: JSON.stringify(before.A) })
   checks.push({ name: 'S: sızıntı bekçisi yayın sesini kesti', ok: !!leak, detail: leak ? `skor ${leak.score}, gecikme ${leak.lagMs} ms, yayın başından ${detectMs} ms` : `son: ${JSON.stringify(logs.S?.last || null)}` })
@@ -384,30 +594,41 @@ async function leakScenario(S, A, B) {
 }
 
 // ---------------- Ana akış ----------------
-const result = { label: LABEL, appSource: app.source, startedAt: new Date().toISOString(), quick: QUICK, durations: T, host: { platform: `${os.platform()} ${os.release()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model, memGB: round(os.totalmem() / 2 ** 30) }, scenarios: {}, errors: [] }
-let server, vite, users = {}, sampler
+if (LIVE && flag('delete-test-server')) { loadLiveAccounts(); await deleteLiveServer(TARGET); process.exit(0) }
+const result = { label: LABEL, appSource: app.source, live: LIVE, target: TARGET || null, startedAt: new Date().toISOString(), quick: QUICK, leak: LEAK ? (LEAK_VIEWER ? 'viewer' : 'streamer') : null, leakSim: LEAK_SIM, durations: T, host: { platform: `${os.platform()} ${os.release()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model, memGB: round(os.totalmem() / 2 ** 30) }, scenarios: {}, errors: [] }
+let server, vite, users = {}, sampler, baseUrl
 try {
-  const dataDir = seed()
-  server = await startServer(dataDir)
-  vite = await startVite(server.port)
-  log('sunucu', server.port, 'istemci', vite.url)
-  for (const key of ['S', 'A', 'B']) users[key] = await launchUser(key, vite.url)
+  if (LIVE) {
+    loadLiveAccounts()
+    if (!(await fetch(`${TARGET}/api/health`).catch(() => null))?.ok) throw new Error(`${TARGET}/api/health yanıt vermiyor`)
+    const { serverId } = await setupLive(TARGET)
+    SERVER_PATH = `/servers/${serverId}`
+    baseUrl = TARGET
+    log('canlı hedef', TARGET, 'sunucu', serverId)
+  } else {
+    const dataDir = seed()
+    server = await startServer(dataDir)
+    vite = await startVite(server.port)
+    baseUrl = vite.url
+    log('sunucu', server.port, 'istemci', vite.url)
+  }
+  for (const key of ['S', 'A', 'B']) users[key] = await launchUser(key)
   result.browser = users.S.browser.version()
   sampler = new ResourceSampler(Object.fromEntries(Object.entries(users).map(([k, u]) => [k, u.pid])))
   sampler.start()
-  for (const key of ['S', 'A', 'B']) { await login(users[key], vite.url); log(key, 'giriş yaptı') }
+  for (const key of ['S', 'A', 'B']) { await login(users[key], baseUrl); log(key, 'giriş yaptı') }
   sampler.phase = 'ses-katılım'
-  for (const key of ['S', 'A', 'B']) { await joinVoice(users[key], vite.url); await wait(1500) }
+  for (const key of ['S', 'A', 'B']) { await joinVoice(users[key], baseUrl); await wait(1500) }
   await waitFor('herkes birbirine bağlı', async () => (await Promise.all(Object.values(users).map(u => ev(u, () => window.__e2e.connectedPeers().length)))).every(n => n >= 2), 45000)
   log('3 kişi ses kanalında, P2P bağlı')
   const { S, A, B } = users
   main: {
   if (LEAK) { result.scenarios.L = await leakScenario(S, A, B); break main }
 
-  // ---- A) Ses matrisi + D) ilk kare ----
+  // ---- A) Ses matrisi (tüm ekran) + çapraz ilinti + D) ilk kare ----
   sampler.phase = 'A-ses-matrisi'
   await startStream(S)
-  log('S yayını başlattı (720p30)')
+  log('S yayını başlattı (720p30, tüm ekran)')
   await wait(3000)
   const watchA = await clickWatch(A)
   const watchB = await clickWatch(B)
@@ -419,12 +640,51 @@ try {
   await wait(5000)
   const firstFrame = async user => ev(user, () => window.__e2e.firstFrames.map(f => ({ clickToFirstFrameMs: f.lastClick != null ? Math.round(f.firstFrameAt - f.lastClick) : null, attachToFirstFrameMs: Math.round(f.firstFrameAt - f.attachedAt), width: f.width, height: f.height })))
   result.scenarios.D = { runs: [{ viewer: 'A', quality: '720p30', frames: await firstFrame(A), clickToFullResMs: fullA }, { viewer: 'B', quality: '720p30', frames: await firstFrame(B), clickToFullResMs: fullB }] }
-  const received = {}
-  ;[received.S, received.A, received.B] = await Promise.all([ev(S, () => window.__e2e.audioReport(3000)), ev(A, () => window.__e2e.audioReport(3000)), ev(B, () => window.__e2e.audioReport(3000))])
-  const outgoing = await ev(S, () => window.__e2e.outgoingAudioReport(2000))
   const displayRequests = await ev(S, () => window.__e2e.displayRequests)
-  result.scenarios.A = { ...evaluateAudio(received, outgoing), displayAudioConstraints: displayRequests[0]?.audio, firstCaptureRequest: displayRequests[0], raw: { received, outgoing } }
-  log('A) ses matrisi:', result.scenarios.A.checks.filter(c => !c.ok).length, 'başarısız kontrol')
+  result.scenarios.A = { surface: 'monitor', ...(await measureAudio(users)), displayAudioConstraints: displayRequests[0]?.audio, firstCaptureRequest: displayRequests[0] }
+  log('A) ses matrisi (tüm ekran):', result.scenarios.A.checks.filter(c => !c.ok).length, 'başarısız kontrol')
+
+  // ---- A2) Tek pencere paylaşımı (displaySurface 'window', Windows Chrome gibi sessiz) ----
+  sampler.phase = 'A2-pencere'
+  await restartStream(users, { surface: 'window' })
+  const [videoA, videoB] = await Promise.all([receivingVideo(A), receivingVideo(B)])
+  const win = await measureAudio(users, { expectShareAudio: false })
+  win.checks.unshift({ name: 'A: pencere yayınının görüntüsü geliyor', ok: videoA, detail: '' }, { name: 'B: pencere yayınının görüntüsü geliyor', ok: videoB, detail: '' })
+  result.scenarios.A2 = { surface: 'window', ...win }
+  log('A2) ses matrisi (pencere):', win.checks.filter(c => !c.ok).length, 'başarısız kontrol')
+
+  // ---- L) Sızıntı benzetimi (negatif kontrol) ----
+  if (LEAK_SIM) {
+    result.scenarios.L = { variants: [] }
+    for (const leak of ['false', 'true']) {
+      sampler.phase = `L-sızıntı-${leak}`
+      const leaksBefore = (await guardLog(S))?.leaks?.length || 0
+      const startedAt = Date.now()
+      await restartStream(users, { surface: 'monitor', leak })
+      // Benzetim çalışıyor mu: bekçi devreye girmeden hemen önceki yayın sesi (A tarafı)
+      const early = shareTonesOf(await ev(A, () => window.__e2e.audioReport(1000)))
+      // restrictOwnAudio:true bildirildiğinde ses korunur; sızıntı bekçisinin ~6,5 sn penceresi dolsun (en çok 30 sn)
+      let guardHit = null
+      try { guardHit = await waitFor('yayıncı bekçisi', async () => (await guardLog(S))?.leaks?.slice(leaksBefore).find(item => item.label === 'yayinci'), leak === 'true' ? 30000 : 1000, 250) } catch {}
+      const detectMs = guardHit ? Date.now() - startedAt : null
+      if (guardHit) await wait(1500)
+      const m = await measureAudio(users, { expectShareAudio: false })
+      const outShare = m.raw.outgoing.filter(r => r.role === 'share')
+      const reported = await ev(S, () => window.__e2e.shareAudioTrack?.getSettings?.().restrictOwnAudio ?? null)
+      const keptAudio = outShare.length > 0 && outShare.some(r => present(r, 1200))
+      const leakChecks = m.checks.filter(c => /YOK|ilintisi|sohbet sesi/.test(c.name))
+      leakChecks.unshift({ name: `Benzetim etkin: getSettings().restrictOwnAudio=${leak} bildirildi`, ok: String(reported) === leak || reported === null, detail: `bildirilen ${reported}${reported === null ? ' (ses izi uygulamaca atıldı)' : ''}` })
+      if (leak === 'true') {
+        leakChecks.push({ name: 'Benzetim: bekçiden önce A yayın sesinde 600 veya 900 Hz var', ok: early.some(r => r.heard.includes(600) || r.heard.includes(900)), detail: JSON.stringify(early) })
+        leakChecks.push({ name: 'S: sızıntı bekçisi yayın sesini kesti', ok: !!guardHit, detail: guardHit ? `skor ${guardHit.score}, gecikme ${guardHit.lagMs} ms, yeniden başlatmadan ${detectMs} ms` : `son: ${JSON.stringify((await guardLog(S))?.last || null)}` })
+      }
+      leakChecks.push({ name: 'S: giden yayın sesi sohbet sesi taşımıyor (iz yok ya da yalnız 1200 Hz)', ok: outShare.every(r => ![600, 900].some(f => present(r, f))), detail: `${outShare.length} iz` })
+      result.scenarios.L.variants.push({ leak, reportedRestrictOwnAudio: reported, appKeptSystemAudio: keptAudio, guard: guardHit, detectMs, early, outgoingShareHeard: outShare.map(r => ({ to: keyOf(r.peer), heard: Object.keys(r.tones).filter(f => present(r, f)) })), ...m, checks: leakChecks, pass: leakChecks.every(c => c.ok) })
+      log(`L) sızıntı benzetimi restrictOwnAudio=${leak}:`, leakChecks.every(c => c.ok) ? 'GEÇTİ' : 'KALDI', `(sistem sesi ${keptAudio ? 'korundu' : 'atıldı'}${guardHit ? `, bekçi ${detectMs} ms` : ''})`)
+    }
+  }
+  sampler.phase = 'A-geri-dönüş'
+  await restartStream(users, { surface: 'monitor' })
 
   // ---- B) Kalite ----
   result.scenarios.B = { runs: [] }
@@ -432,10 +692,7 @@ try {
     const name = `${q.resolution}p${q.fps}`
     sampler.phase = `B-${name}`
     // 1) Canlı değişim (yayın sürerken menüden)
-    await clickButton(S, 'button[aria-label="Yayın ayarları"]')
-    await S.page.getByLabel('Çözünürlük').first().selectOption(String(q.resolution))
-    await S.page.getByLabel('Kare hızı').first().selectOption(String(q.fps))
-    await clickButton(S, 'button[aria-label="Yayın ayarları"]')
+    await setQuality(S, q)
     const params = await ev(S, () => window.__e2e.senderParams())
     await wait(6000)
     const live = await sampleQuality(S, A, T.liveSample, `${name} canlı değişim`)
@@ -456,12 +713,11 @@ try {
     const restartRecord = { resumeMsForContinuingViewer: resumeMs, stuckOnLoading: resumeMs == null && diagLate.loadingText, diagAfter3s: diagEarly, diagFinal: diagLate, engineA: await ev(A, () => window.__e2e.engineDiag()), engineS: await ev(S, () => window.__e2e.engineDiag()) }
     if (resumeMs == null) log(`A: yeniden başlatmadan sonra ${Math.round((Date.now() - restartAt) / 1000)} sn içinde görüntü gelmedi (yükleniyor yazısı: ${diagLate.loadingText})`)
     // A yayından çıkıp yeniden izler: ilk kare süresi örneği
-    const stopWatch = A.page.getByRole('button', { name: 'Yayından Çık' }).first()
-    if (await stopWatch.isVisible().catch(() => false)) { await stopWatch.click(); await wait(2000) }
+    if (await stopWatching(A)) await wait(2000)
     let clickAt = null
     try { clickAt = await clickWatch(A, 5000) } catch { log('A için Yayını İzle düğmesi yok (izleme durumu takılı)') }
     const full = clickAt ? await toFull(A, clickAt, q.resolution) : null
-    if (await B.page.getByRole('button', { name: /Yayını İzle/ }).first().isVisible().catch(() => false)) await clickWatch(B)
+    if (await watchVisible(B)) await clickWatch(B)
     await wait(5000)
     const frames = await firstFrame(A)
     result.scenarios.D.runs.push({ viewer: 'A', quality: name, frames: clickAt ? frames.slice(-1) : [], clickToFullResMs: full, rewatchClicked: !!clickAt, ...restartRecord })
@@ -473,41 +729,115 @@ try {
     log(`B) ${name}: gönderen ${steady.sender.frameHeightMedian}p@${steady.sender.fpsMedian} alan ${steady.receiver?.frameHeightMedian}p@${steady.receiver?.fpsMedian} sınır=${JSON.stringify(steady.sender.qualityLimitationReasons)}`)
   }
 
-  // ---- C) Donma ----
-  sampler.phase = 'C-donma'
-  const lastQ = QUALITIES[QUALITIES.length - 1]
-  let videoFound = true
-  try { await waitFor('A video öğesi', () => ev(A, () => window.__e2e.startFrameLog()), 20000) } catch {
-    videoFound = false
-    result.scenarios.Cdiag = await ev(A, () => window.__e2e.videoDiag())
-    result.scenarios.CdiagEngine = await ev(A, () => window.__e2e.engineDiag())
-    videoFound = await ev(A, () => window.__e2e.startFrameLog(true))
-    log(`C) A arayüzünde yayın görüntüsü yok; kare aralığı ${videoFound ? 'testin kendi video öğesiyle' : 'ölçülemedi'}`)
+  // ---- T) İlk kare p50/p95 (≥10 izle tıklaması, 720p30) ----
+  sampler.phase = 'T-ilk-kare'
+  await setQuality(S, QUALITIES[0])
+  await wait(4000)
+  const ttff = []
+  for (let i = 0; i < T.ttffClicks; i++) {
+    const user = i % 2 ? B : A
+    if (await stopWatching(user)) await wait(1500)
+    ttff.push({ viewer: user.key, ...(await timedWatch(user)) })
+    await wait(1000)
   }
-  const freeze = await sampleQuality(S, A, T.freeze, `${lastQ.resolution}p${lastQ.fps} uzun yayın`)
-  const freezeFrames = await ev(A, () => window.__e2e.stopFrameLog())
-  sampler.phase = 'C-kısıtlı'
-  const cdp = await S.context.newCDPSession(S.page)
-  await cdp.send('Network.enable')
-  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 50, downloadThroughput: -1, uploadThroughput: 2_000_000 / 8 })
-  if (videoFound) await ev(A, () => window.__e2e.startFrameLog(true))
-  const throttled = await sampleQuality(S, A, T.throttled, `${lastQ.resolution}p${lastQ.fps} CDP 2 Mbps/50 ms`)
-  const throttledFrames = await ev(A, () => window.__e2e.stopFrameLog())
-  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
-  result.scenarios.C = {
-    normal: { ...freeze, frameIntervals: freezeFrames },
-    throttled: { ...throttled, frameIntervals: throttledFrames, cdpAffectedWebRTC: (throttled.sender.bitrateKbpsMedian ?? 0) < 0.8 * (freeze.sender.bitrateKbpsMedian ?? 0) },
+  const tt = ttff.filter(x => x.ok).map(x => x.clickToFirstFrameMs)
+  result.scenarios.T = { quality: '720p30', clicks: ttff, p50: quantile(tt, 0.5), p95: quantile(tt, 0.95), max: tt.length ? Math.max(...tt) : null, okCount: tt.length }
+  log(`T) ilk kare: ${tt.length}/${ttff.length} tıklama, p50 ${result.scenarios.T.p50} ms, p95 ${result.scenarios.T.p95} ms`)
+
+  // ---- F) Katıl/ayrıl + izle aç/kapa döngüsü (yayın sürerken) ----
+  sampler.phase = 'F-churn'
+  await Promise.all([ensureWatching(A), ensureWatching(B)])
+  const churn = { cycles: [], encoderSamples: [] }
+  let churning = true
+  const encLoop = (async () => {
+    while (churning) {
+      const st = await ev(S, () => window.__e2e.stats()).catch(() => [])
+      churn.encoderSamples.push({ t: Date.now(), A: outboundTo(st, USERS.A.id)?.framesEncoded ?? null, B: outboundTo(st, USERS.B.id)?.framesEncoded ?? null })
+      await wait(250)
+    }
+  })()
+  for (let k = 0; k < T.churnCycles; k++) {
+    const churner = k % 2 ? B : A, stayer = k % 2 ? A : B
+    const t0 = Date.now()
+    const before = activeInbound(await ev(stayer, () => window.__e2e.stats()))
+    const step = {}
+    try {
+      await leaveVoice(churner)
+      await wait(1500)
+      await joinVoice(churner)
+      await waitFor(`${churner.key} S'ye bağlandı`, () => ev(churner, id => window.__e2e.connectedPeers().includes(id), USERS.S.id), 20000)
+      step.rejoinWatch = await timedWatch(churner)
+      await wait(1000)
+      if (await stopWatching(churner)) await wait(800)
+      step.toggleWatch = await timedWatch(churner)
+      await wait(1500)
+    } catch (er) { step.error = er.message }
+    const after = activeInbound(await ev(stayer, () => window.__e2e.stats()))
+    const t1 = Date.now()
+    const enc = churn.encoderSamples.filter(s => s.t >= t0 && s.t <= t1).map(s => ({ t: s.t, f: s[stayer.key] })).filter(s => s.f != null)
+    let maxStallMs = 0, stallStart = null
+    for (let i = 1; i < enc.length; i++) {
+      if (enc[i].f <= enc[i - 1].f) { stallStart ??= enc[i - 1].t; maxStallMs = Math.max(maxStallMs, enc[i].t - stallStart) } else stallStart = null
+    }
+    const sameTrack = before && after && before.trackIdentifier === after.trackIdentifier
+    churn.cycles.push({
+      cycle: k + 1, churner: churner.key, stayer: stayer.key, seconds: round((t1 - t0) / 1000), ...step,
+      stayerFreezeCount: sameTrack ? (after.freezeCount || 0) - (before.freezeCount || 0) : null,
+      stayerFreezeSec: sameTrack ? round((after.totalFreezesDuration || 0) - (before.totalFreezesDuration || 0), 2) : null,
+      stayerDecodedFps: sameTrack ? round(((after.framesDecoded || 0) - (before.framesDecoded || 0)) / ((t1 - t0) / 1000)) : null,
+      stayerSameTrack: !!sameTrack,
+      encoderToStayerFps: enc.length > 1 ? round((enc[enc.length - 1].f - enc[0].f) / ((enc[enc.length - 1].t - enc[0].t) / 1000)) : null,
+      encoderToStayerMaxStallMs: maxStallMs,
+    })
+    log(`F) döngü ${k + 1}: ${churner.key} ayrıl/katıl/izle, ${stayer.key} donma ${churn.cycles.at(-1).stayerFreezeCount} (kodlayıcı ${churn.cycles.at(-1).encoderToStayerFps} fps, en uzun duraklama ${maxStallMs} ms)${step.error ? ' HATA ' + step.error : ''}`)
   }
-  log('C) donma:', JSON.stringify(freezeFrames))
+  churning = false
+  await encLoop
+  delete churn.encoderSamples
+  result.scenarios.F = churn
+
+  // ---- C) Donma: 3 dk × 720p30 / 1080p30 / 1080p60 ----
+  result.scenarios.C = { runs: [] }
+  for (const q of QUALITIES) {
+    const name = `${q.resolution}p${q.fps}`
+    sampler.phase = `C-donma-${name}`
+    await Promise.all([ensureWatching(A), ensureWatching(B)])
+    await setQuality(S, q)
+    await wait(6000)
+    let own = false
+    try { await waitFor('A video öğesi', () => ev(A, () => window.__e2e.startFrameLog()), 20000) } catch {
+      own = await ev(A, () => window.__e2e.startFrameLog(true))
+      log(`C) ${name}: A arayüzünde yayın görüntüsü yok; kare aralığı ${own ? 'testin kendi video öğesiyle' : 'ölçülemedi'}`)
+      result.scenarios.Cdiag = await ev(A, () => window.__e2e.videoDiag())
+    }
+    const run = await sampleQuality(S, A, T.freeze, `${name} uzun yayın`)
+    result.scenarios.C.runs.push({ name, selected: q, ...run, frameIntervals: await ev(A, () => window.__e2e.stopFrameLog()) })
+    log(`C) ${name}: donma ${run.receiver?.freezeCount}, ${run.receiver?.totalFreezesDuration} sn`)
+  }
+  if (flag('throttle')) {
+    sampler.phase = 'C-kısıtlı'
+    const cdp = await S.context.newCDPSession(S.page)
+    await cdp.send('Network.enable')
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 50, downloadThroughput: -1, uploadThroughput: 2_000_000 / 8 })
+    await ev(A, () => window.__e2e.startFrameLog(true))
+    const throttled = await sampleQuality(S, A, T.throttled, 'CDP 2 Mbps/50 ms')
+    result.scenarios.C.throttled = { ...throttled, frameIntervals: await ev(A, () => window.__e2e.stopFrameLog()) }
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  }
+  await stopStream(S).catch(() => {})
   } // main
 } catch (er) {
   result.errors.push(String(er?.stack || er))
   log('HATA', er?.message || er)
-  for (const u of Object.values(users)) await u.page?.screenshot({ path: path.join(here, 'results', `hata-${u.key}.png` ) }).catch(() => {})
+  for (const u of Object.values(users)) await u.page?.screenshot({ path: path.join(here, 'results', `hata-${u.key}.png`) }).catch(() => {})
 } finally {
   sampler?.stop()
   result.scenarios.E = { perPhase: sampler?.summary() || [] }
+  result.streamDrops = streamDrops
   result.finishedAt = new Date().toISOString()
+  // Ses kanalından çık (canlıda kanal boş kalsın)
+  for (const u of Object.values(users)) await leaveVoice(u, 3000).catch(() => {})
+  await wait(1000)
   for (const u of Object.values(users)) await u.browser?.close().catch(() => {})
   await vite?.server.close().catch(() => {})
   server?.child.kill()
