@@ -6,6 +6,7 @@
 // (REST + Socket.IO) ve React'e durum bildirimi eklidir.
 
 import { keepFramesFlowing } from '../../utils/keepFramesFlowing'
+import { isGameRunning } from '../../utils/performanceMode'
 import { applyRnnoise } from '../../utils/noiseSuppression'
 
 const screenShareOptions = { source: 'screen', fps: 30, width: 1280, height: 720, audio: false }
@@ -610,7 +611,12 @@ async function handleVoiceSignal(userId, signal) {
   if (typeof signal?.watch === 'boolean') {
     viewerWatchState.set(idOf(userId), signal.watch)
     const peer = voicePeers.get(idOf(userId))
-    if (peer && screenStream) await applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)
+    if (peer && screenStream) {
+      await applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)
+      // Çözünürlük değişimi kodlayıcıyı yeniden kurar ve sonraki kare anahtar kare olur; ekran durağansa o kare
+      // 1 sn sonra gelirdi. Son kare hemen tekrarlanır. Her izleyicinin kodlayıcısı ayrı olduğu için yalnız bu kişi etkilenir.
+      if (signal.watch) screenStream.getVideoTracks()[0]?.duckieRefresh?.()
+    }
     return
   }
   const isOffer = signal.description?.type === 'offer'
@@ -1137,8 +1143,9 @@ async function applyScreenShareSenderSettings(sender, options = screenShareOptio
     // bit hızı ver, çözünürlüğü düşürmek yerine kare hızından feragat et.
     const bitrateByHeight = { 480: 1_200_000, 720: 3_000_000, 1080: 6_000_000, 1440: 10_000_000, 2160: 16_000_000 }
     const fpsFactor = options.fps >= 60 ? 1.5 : options.fps <= 15 ? 0.6 : 1
-    parameters.encodings[0].maxBitrate = Math.round((bitrateByHeight[options.height] || 3_000_000) * fpsFactor)
-    parameters.encodings[0].maxFramerate = options.fps
+    const step = CAPTURE_STEPS[captureStep]
+    parameters.encodings[0].maxBitrate = Math.round((bitrateByHeight[options.height] || 3_000_000) * fpsFactor * step.bitrate)
+    parameters.encodings[0].maxFramerate = Math.max(10, Math.round(options.fps * step.fps))
     parameters.encodings[0].scaleResolutionDownBy = 1
     parameters.encodings[0].priority = 'high'
     parameters.encodings[0].networkPriority = 'high'
@@ -1150,10 +1157,18 @@ async function applyScreenShareSenderSettings(sender, options = screenShareOptio
     await sender.setParameters(parameters)
   } catch {}
 }
-// Yayıncının işlemcisi yetişemiyorsa (getStats: qualityLimitationReason = 'cpu') masaüstü yakalaması kademeli
-// hafifletilir: önce kare hızı, en son çözünürlük. 30 sn sorunsuz geçerse bir kademe geri çıkılır.
-const CAPTURE_STEPS = [{ fps: 1, height: 1 }, { fps: 0.75, height: 1 }, { fps: 0.5, height: 1 }, { fps: 0.5, height: 0.67 }]
-let captureStep = 0, cpuStrikes = 0, cpuCalm = 0, cpuMonitor = 0
+// Otomatik kalite denetimi (kullanıcıya açık ayar yok). Yayıncının bilgisayarı zorlanıyorsa (oyun / video GPU'yu ve
+// işlemciyi dolduruyorsa) kademeli hafifletilir: önce bit hızı, sonra kare hızı (eşit aralıklı), en son çözünürlük.
+// 30 sn sorunsuz geçerse bir kademe geri çıkılır; hedef her zaman kullanıcının seçtiği kalitedir. Oyun algılanması tek
+// başına kaliteyi düşürmez, yalnızca ölçülen baskıya tepki verilir.
+const CAPTURE_STEPS = [
+  { bitrate: 1, fps: 1, height: 1 },
+  { bitrate: 0.7, fps: 1, height: 1 },
+  { bitrate: 0.7, fps: 0.75, height: 1 },
+  { bitrate: 0.6, fps: 0.5, height: 1 },
+  { bitrate: 0.6, fps: 0.5, height: 0.67 },
+]
+let captureStep = 0, cpuStrikes = 0, cpuCalm = 0, cpuMonitor = 0, lastCaptureStats = null
 // Bağlantısı sıkışan izleyiciler: bu kişilere giden görüntüde akıcılık çözünürlükten önce gelir
 const congestedPeers = new Set()
 const congestionScore = new Map()
@@ -1178,9 +1193,30 @@ async function watchCongestion() {
   }
 }
 function captureHeightNow(options = screenShareOptions) { return Math.round((options.height || 1080) * CAPTURE_STEPS[captureStep].height) }
+// Baskı sinyalleri: kodlayıcı işlemci sınırı, yerel yakalamada meşguliyetten atılan kareler (GPU / arayüz / tampon),
+// kodlayıcıya yetişemeyen kareler ve kodlanan kare hızının gelen kare hızının çok altında kalması.
+// Masaüstü durağanken Windows az kare verir; düşük kare hızı tek başına baskı sayılmaz.
+export function measureStreamPressure(report, stats, previous, targetFps, seconds) {
+  const reasons = []
+  if (report?.qualityLimitationReason === 'cpu') reasons.push('cpu')
+  let deliveredFps = null
+  if (stats && previous && seconds > 0) {
+    const delivered = Math.max(0, stats.delivered - previous.delivered)
+    const dropped = Math.max(0, stats.nativeDrops - previous.nativeDrops)
+    const sinkDropped = Math.max(0, stats.sinkDrops - previous.sinkDrops)
+    deliveredFps = delivered / seconds
+    if (dropped + delivered >= targetFps && dropped / (dropped + delivered) > 0.15) reasons.push('capture-drops')
+    if (delivered > 0 && sinkDropped / delivered > 0.1) reasons.push('encoder-backlog')
+    const encodedFps = Number(report?.framesPerSecond || 0)
+    if (deliveredFps >= targetFps * 0.8 && encodedFps > 0 && encodedFps < deliveredFps * 0.6) reasons.push('encoder-slow')
+  }
+  return { reasons, deliveredFps }
+}
+function streamDebugEnabled() { try { return Boolean(localStorage.getItem('duckie:debug-stream')) } catch { return false } }
 async function adaptCaptureToCpu() {
   const track = screenStream?.getVideoTracks()[0]
-  if (!track?.duckieSetCaptureLimits) return
+  const debug = streamDebugEnabled()
+  if (!track?.duckieSetCaptureLimits && !debug) return
   // Tam kalite alan (izleyen) kişinin kodlayıcısı önce bakılır; tek örnek yeterli, getStats ucuz değil
   const peers = [...voicePeers].sort(([a], [b]) => (viewerWatchState.get(idOf(a)) === false) - (viewerWatchState.get(idOf(b)) === false))
   let report = null
@@ -1191,19 +1227,35 @@ async function adaptCaptureToCpu() {
     stats?.forEach(item => { if (item.type === 'outbound-rtp' && item.kind === 'video') report = item })
     if (report) break
   }
-  if (!report || screenStream?.getVideoTracks()[0] !== track) return
-  const cpu = report.qualityLimitationReason === 'cpu'
-  cpuStrikes = cpu ? cpuStrikes + 1 : 0
-  cpuCalm = cpu ? 0 : cpuCalm + 1
+  if (screenStream?.getVideoTracks()[0] !== track) return
+  const now = performance.now()
+  const stats = track.duckieCaptureStats?.() || null
+  const previous = lastCaptureStats
+  lastCaptureStats = stats ? { ...stats, at: now } : null
+  const targetFps = Math.max(10, Math.round(screenShareOptions.fps * CAPTURE_STEPS[captureStep].fps))
+  const { reasons, deliveredFps } = measureStreamPressure(report, stats, previous, targetFps, previous ? (now - previous.at) / 1000 : 0)
+  // Donanım kodlayıcı gerçekten kullanılıyor mu: localStorage'da 'duckie:debug-stream' varsa konsola yazılır
+  if (debug) {
+    console.info('[stream]', {
+      encoder: report?.encoderImplementation, powerEfficient: report?.powerEfficientEncoder, limitation: report?.qualityLimitationReason,
+      encodedFps: report?.framesPerSecond, deliveredFps, targetFps, step: captureStep, pressure: reasons, game: isGameRunning(),
+      native: stats, frameSize: report && `${report.frameWidth}x${report.frameHeight}`,
+    })
+  }
+  if (!track.duckieSetCaptureLimits || !report) return
+  const pressured = reasons.length > 0
+  cpuStrikes = pressured ? cpuStrikes + 1 : 0
+  cpuCalm = pressured ? 0 : cpuCalm + 1
   const next = cpuStrikes >= 2 ? Math.min(captureStep + 1, CAPTURE_STEPS.length - 1) : cpuCalm >= 10 ? Math.max(captureStep - 1, 0) : captureStep
   if (next === captureStep) return
   captureStep = next; cpuStrikes = 0; cpuCalm = 0
-  track.duckieSetCaptureLimits(captureStep ? { fps: Math.max(15, Math.round(screenShareOptions.fps * CAPTURE_STEPS[captureStep].fps)), height: captureHeightNow() } : {})
+  const step = CAPTURE_STEPS[captureStep]
+  track.duckieSetCaptureLimits(step.fps < 1 || step.height < 1 ? { fps: Math.max(15, Math.round(screenShareOptions.fps * step.fps)), height: captureHeightNow() } : {})
   await Promise.all([...voicePeers].map(([userId, peer]) => applyScreenShareSenderSettings(peer.videoTransceiver?.sender, screenShareOptions, userId)))
 }
 function startCpuMonitor() {
   clearInterval(cpuMonitor)
-  captureStep = 0; cpuStrikes = 0; cpuCalm = 0
+  captureStep = 0; cpuStrikes = 0; cpuCalm = 0; lastCaptureStats = null
   congestedPeers.clear(); congestionScore.clear()
   cpuMonitor = setInterval(() => {
     if (!screenStream) { clearInterval(cpuMonitor); return }

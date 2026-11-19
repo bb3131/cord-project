@@ -17,6 +17,22 @@ function pauseLoop(video) {
   pausedLoops.add(video)
 }
 
+// Yayıncının kendi önizlemesi (VoiceBar): tam çözünürlüklü izi her karede yeniden çizer. Oyun öndeyken veya
+// pencere gizliyken kimse bakmaz; duraklatılır, böylece GPU'yu oyunla ve kodlayıcıyla paylaşmaz. Yayın etkilenmez.
+const selfPreviews = new Set()
+function syncSelfPreviews() {
+  const idle = gameRunning || document.hidden
+  for (const video of selfPreviews) {
+    if (!video.isConnected) { selfPreviews.delete(video); continue }
+    if (idle) { if (!video.paused) video.pause() } else if (video.paused) video.play().catch(() => {})
+  }
+}
+export function registerSelfPreview(video) {
+  if (!video) return
+  selfPreviews.add(video)
+  syncSelfPreviews()
+}
+
 function streamActive(state) {
   if (state.streaming || state.screenStream) return true
   const myId = state.me?.id
@@ -24,6 +40,7 @@ function streamActive(state) {
 }
 
 function apply() {
+  syncSelfPreviews()
   const next = gameRunning || document.hidden || streamActive(useStore.getState())
   if (next === active) return
   active = next
@@ -45,6 +62,7 @@ export function setGameRunning(running) {
 }
 
 export function isPerformanceModeActive() { return Boolean(active) }
+export function isGameRunning() { return gameRunning }
 
 export function startAutoPerformanceMode() {
   // Eski sürümlerin elle seçilen tercih anahtarını temizle
