@@ -147,3 +147,16 @@ Ayrıntılar `DENETIM_RAPORU.md` → Masaüstü bölümünde. Kısaca:
 
   Tarayıcı yolunda `keepFramesFlowing.js` de her kareyi `new VideoFrame` ile yeniden yazıyor; bu ek bir kopya demek.
 - **Düzeltme:** Bkz. yayın yeniden düzenleme raporu (`YAYIN_RAPORU.md`). Ölçekleme ve renk dönüşümü GPU'ya, kare aktarımı WebView2 paylaşımlı belleğine taşınıyor; JPEG kodlama ve çözme kalkıyor.
+
+---
+
+# Yayın P0 turu — 2026-11-19 (WP1–WP4)
+
+## B-26 İzleyiciler yayında kendi seslerini gecikmeli duyuyor (WP2)
+- **Yer:** `client/src/components/Voice/voiceEngine.js` → `dropLeakySystemAudio`, tarayıcı yayın yolu.
+- **Belirti:** Tarayıcıdan "tüm ekran + sistem sesi" ile yayın açılınca izleyiciler kendi seslerini yayının içinden gecikmeli duyuyor.
+- **Kök neden:** Önceki commit `26d3cc9`, sistem sesini tarayıcının `getSupportedConstraints().restrictOwnAudio === true` demesine güvenerek tutmaya başladı. Ama Chrome, Windows 10'da bu kısıtı desteklenmiş gösteriyor, sesi ayırmıyor ve sessizce tüm-sistem loopback'ine düşüyor. İzin ayarı da `restrictOwnAudio: false` bildiriyor; gerçek ayırma yalnızca Windows 11 / macOS 14.2+'da var. Sonuçta yayıncının hoparlöründen çıkan sohbet sesleri yayına giriyor. Kaynaklar: Vesktop PR #1309, datasetto PR #27, Sharkord #637.
+- **Düzeltme:** WP2'de yapılıyor:
+  - Ses yalnızca izin ayarı `restrictOwnAudio === true` ise ya da sekme paylaşımında tutulacak.
+  - Ek olarak yayıncı ve izleyici tarafında zarf korelasyonuna dayalı bir sızıntı dedektörü eklenecek.
+- **Doğrulama:** Düzeltme sonrasında eklenecek.
