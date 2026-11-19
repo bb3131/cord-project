@@ -59,6 +59,8 @@ export function keepFramesFlowing(stream) {
   generator.getSettings = () => source.getSettings()
   generator.getCapabilities = () => source.getCapabilities?.() || {}
   generator.applyConstraints = constraints => source.applyConstraints(constraints)
+  // İzleyici tam kaliteye geçince son kare hemen tekrarlansın (durağan ekranda anahtar kare 1 sn beklemesin)
+  generator.duckieRefresh = () => { lastAt = 0 }
   const stopGenerated = generator.stop.bind(generator)
   generator.stop = () => { close(); source.stop(); stopGenerated() }
   source.addEventListener('ended', () => { close(); generator.dispatchEvent(new Event('ended')) }, { once: true })

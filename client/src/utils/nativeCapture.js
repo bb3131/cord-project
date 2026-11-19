@@ -43,7 +43,7 @@ const NV12_COLOR = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', ful
 // Tüm zaman damgaları tek saatten (performance.now, mikro saniye) ve artan sırada verilir; karışık saat
 // izleyicide siyah ekrana yol açmıştı. Generator yoksa canvas.captureStream yedeği kullanılır.
 function createFrameSink(fps, height) {
-  let lastStamp = 0, last = null, lastAt = 0, pending = 0, closed = false, hostBase = null
+  let lastStamp = 0, last = null, lastAt = 0, pending = 0, closed = false, hostBase = null, drops = 0
   const stamp = micros => { lastStamp = Math.max(Math.round(micros), lastStamp + 1); return lastStamp }
   let track, emit
   if (typeof window.MediaStreamTrackGenerator === 'function' && typeof window.VideoFrame === 'function') {
@@ -51,7 +51,7 @@ function createFrameSink(fps, height) {
     const writer = track.writable.getWriter()
     emit = frame => {
       // Kodlayıcı yetişemiyorsa kuyruk biriktirme, kareyi at (gecikme artmasın)
-      if (pending >= 2) { frame.close(); return }
+      if (pending >= 2) { drops += 1; frame.close(); return }
       pending += 1
       writer.write(frame).catch(() => { try { frame.close() } catch {} }).finally(() => { pending -= 1 })
     }
@@ -85,6 +85,10 @@ function createFrameSink(fps, height) {
       last = frame.clone(); lastAt = performance.now()
       emit(frame)
     },
+    // Kodlayıcı yetişemediği için atılan kareler (otomatik kalite ayarı için)
+    drops: () => drops,
+    // Yeni izleyici / tam kaliteye geçiş: son kare hemen tekrarlansın ki anahtar kare beklemeden gelsin
+    refresh() { lastAt = 0 },
     close() { if (closed) return; closed = true; clearInterval(timer); try { last?.close() } catch {} last = null; track.__close?.() },
   }
 }
@@ -103,6 +107,8 @@ export async function startNativeCapture({ sourceId, fps = 30, height = 1080, au
   let finished = false
   let decoding = 0
   let newestSeq = -1
+  // Otomatik kalite ayarı için: arayüze ulaşan kareler ve Rust'ın meşguliyet yüzünden attığı kareler (toplam)
+  let delivered = 0, nativeDrops = 0, blankWarned = false
   let firstFrame
   const firstFrameReady = new Promise(resolve => { firstFrame = resolve })
   const webview = window.chrome?.webview
@@ -135,6 +141,13 @@ export async function startNativeCapture({ sourceId, fps = 30, height = 1080, au
       if (!finished) {
         sink.push(new VideoFrame(buffer, { format: 'NV12', codedWidth: info.width, codedHeight: info.height, timestamp: sink.hostStamp(info.timestamp), colorSpace: NV12_COLOR }))
         firstFrame()
+        delivered += 1
+        nativeDrops = Number(info.drops) || 0
+        // Tarayıcı / oynatıcı penceresinin ortası ~3 sn siyah: içerik kopya korumalı olabilir (aşılmaya çalışılmaz)
+        if (info.blank && !blankWarned) {
+          blankWarned = true
+          warn('Paylaştığın pencerede oynatılan dizi veya film kopya korumalı olabilir. Bu tür içerik yakalanamıyor, izleyenler video alanını siyah görüyor. Yayının geri kalanı görünmeye devam ediyor.')
+        }
       }
     } catch (error) {
       console.warn('[capture] Kare alınamadı:', error)
@@ -210,6 +223,8 @@ export async function startNativeCapture({ sourceId, fps = 30, height = 1080, au
     track.stop = () => { stop(); if (!finished) { finished = true; stopNative() } }
   }
   for (const track of stream.getTracks()) wrapStop(track)
+  videoTrack.duckieCaptureStats = () => ({ delivered, nativeDrops, sinkDrops: sink.drops() })
+  videoTrack.duckieRefresh = () => sink.refresh()
   // İşlemci zorlanınca motor yakalamayı hafifletir (voiceEngine.js adaptCaptureToCpu); seçilen kaliteyi aşmaz
   videoTrack.duckieSetCaptureLimits = ({ fps: limitFps = 0, height: limitHeight = 0 } = {}) => {
     if (isActive() && !finished) invoke('set_screen_capture_limits', { fps: limitFps, maxHeight: limitHeight }).catch(() => {})

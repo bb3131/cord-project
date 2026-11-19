@@ -44,6 +44,7 @@ import GameIcon from '../../world3d/GameIcons'
 import { useUserAudioMenu } from './UserAudioMenu'
 import ScreenSharePicker from './ScreenSharePicker'
 import { nativeCaptureAvailable } from '../../utils/nativeCapture'
+import { registerSelfPreview } from '../../utils/performanceMode'
 const World3D = lazy(() => import('../../world3d/World3D'))
 
 export async function voiceApi(path, method = 'GET', body) {
@@ -66,7 +67,8 @@ export async function voiceApi(path, method = 'GET', body) {
   }
   return result
 }
-
+
+
 function readStreamQuality(userId) {
   try {
     const saved = JSON.parse((userId && localStorage.getItem(`cord-stream-quality:${userId}`)) || '{}')
@@ -586,6 +588,8 @@ export default function VoiceBar() {
           <video className={styles.preview} ref={element => {
             const next = screenStream || cameraStream
             if (element && element.srcObject !== next) element.srcObject = next
+            // Oyun öndeyken / pencere gizliyken duraklatılır (performanceMode.js)
+            registerSelfPreview(element)
           }} autoPlay playsInline muted onClick={() => setVoiceViewOpen(true)} title="Yayını büyüt" />
           {screenStream && <div className={styles.compactShareMenuAnchor}>
             <button type="button" className={styles.shareMenuToggle} aria-label="Yayın ayarları" aria-expanded={compactShareMenuOpen} onClick={() => setCompactShareMenuOpen(open => !open)}>•••</button>
