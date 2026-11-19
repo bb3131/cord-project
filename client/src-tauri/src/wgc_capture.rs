@@ -15,7 +15,19 @@
 // Yedek yol (eski WebView2 çalışma zamanı veya GPU dönüştürücüsü yoksa): kare BGRA okunur, birden çok iş
 // parçacığında ölçeklenip JPEG kodlanır ve Tauri kanalıyla gönderilir. Her JPEG kare "DK" + 2 boş bayt +
 // sıra numarası (u32, little endian) başlığı taşır; arayüz sıra numarasıyla eski kalan kareleri atar.
+//
+// GPU'yu yoğun kullanan bir oyun veya video açıkken takılmamak için:
+//   * kareler yalnızca seçilen kare hızında işlenir; arada gelenler GPU'ya hiç dokunmadan atılır
+//     (Windows 11 24H2+: MinUpdateInterval ile Windows fazla kareyi hiç üretmez),
+//   * GPU'dan okuma bekletmez: 3 staging dokusu sırayla kullanılır, kare GPU'da bitince (DO_NOT_WAIT) okunur.
+//     Eskiden Map, kopyalamanın hemen ardından çağrılıyor ve GPU oyunla meşgulken yakalama iş parçacığı
+//     onlarca ms bekliyordu,
+//   * yakalama aygıtının GPU iş önceliği yükseltilir (oyunun önceliğine dokunulmaz), iş parçacığı MMCSS
+//     "Capture" görevine alınır,
+//   * arayüz iş parçacığına aynı anda en çok bir kare gönderimi bekler; meşgulse yeni kare GPU işinden önce atılır.
 
+use std::collections::VecDeque;
+use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
@@ -27,7 +39,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Environment12, ICoreWebView2SharedBuffer, ICoreWebView2_17, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_WRITE,
 };
 use windows::core::{factory, Interface, PCWSTR};
-use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem};
+use windows::Foundation::TimeSpan;
+use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
@@ -37,7 +50,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, ID3D11VideoContext, ID3D11VideoContext1, ID3D11VideoDevice,
     ID3D11VideoProcessor, ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
     D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_FLAG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC, D3D11_USAGE,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_SDK_VERSION, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC, D3D11_USAGE,
     D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC,
     D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC,
     D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_OPTIMAL_SPEED, D3D11_VPIV_DIMENSION_TEXTURE2D,
@@ -47,12 +60,110 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM,
     DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
 };
-use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIDevice};
+use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIDevice, DXGI_ERROR_WAS_STILL_DRAWING};
 use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
-use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow};
+
+// İmzalar lib.rs'tekiyle aynı (clashing_extern_declarations uyarısı olmasın)
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(access: u32, inherit_handle: i32, process_id: u32) -> *mut c_void;
+    fn QueryFullProcessImageNameW(process: *mut c_void, flags: u32, exe_name: *mut u16, size: *mut u32) -> i32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+}
+
+#[link(name = "avrt")]
+extern "system" {
+    fn AvSetMmThreadCharacteristicsW(task: *const u16, task_index: *mut u32) -> *mut c_void;
+    fn AvSetMmThreadPriority(handle: *mut c_void, priority: i32) -> i32;
+    fn AvRevertMmThreadCharacteristics(handle: *mut c_void) -> i32;
+}
+
+// MMCSS "Capture" görevi, görev içinde düşük öncelik: kare zamanında alınır ama oyunun iş parçacıklarıyla yarışmaz
+struct MmcssGuard(*mut c_void);
+
+impl MmcssGuard {
+    fn capture() -> Self {
+        let task: Vec<u16> = "Capture".encode_utf16().chain(std::iter::once(0)).collect();
+        let mut index = 0u32;
+        let handle = unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index) };
+        // AVRT_PRIORITY_LOW = -1
+        if !handle.is_null() { unsafe { AvSetMmThreadPriority(handle, -1) }; }
+        MmcssGuard(handle)
+    }
+}
+
+impl Drop for MmcssGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() { unsafe { AvRevertMmThreadCharacteristics(self.0) }; }
+    }
+}
+
+// Dizi/film oynatan uygulamalar: kopya korumalı içerik bunlarda siyah yakalanır
+const MEDIA_APPS: &[&str] = &[
+    "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "opera_gx.exe", "brave.exe", "vivaldi.exe", "yandex.exe",
+    "applicationframehost.exe", "netflix.exe", "vlc.exe", "mpc-hc.exe", "mpc-hc64.exe", "mpc-be.exe", "mpc-be64.exe",
+    "potplayer.exe", "potplayer64.exe", "potplayermini.exe", "potplayermini64.exe", "wmplayer.exe", "microsoft.media.player.exe",
+    "video.ui.exe", "disneyplus.exe", "primevideo.exe",
+];
+
+fn is_media_window(hwnd: HWND) -> bool {
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 { return false; }
+        // PROCESS_QUERY_LIMITED_INFORMATION
+        let process = OpenProcess(0x1000, 0, pid);
+        if process.is_null() { return false; }
+        let mut buffer = [0u16; 520];
+        let mut size = buffer.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut size) != 0;
+        CloseHandle(process);
+        if !ok { return false; }
+        let path = String::from_utf16_lossy(&buffer[..size as usize]).to_lowercase();
+        let name = path.rsplit('\\').next().unwrap_or("");
+        MEDIA_APPS.contains(&name)
+    }
+}
+
+// Ortadaki bölgenin (kenarlardan %20 içeride) Y değerleri koyu ve neredeyse sabit mi. Kopya korumalı video
+// yakalamada siyah gelir; pencerenin geri kalanı (sekme çubuğu vb.) görünse de video alanı ortadadır.
+fn center_is_blank(y_plane: &[u8], pitch: usize, width: usize, height: usize) -> bool {
+    if width < 10 || height < 10 || y_plane.len() < pitch * height { return false; }
+    let (mut low, mut high) = (u8::MAX, 0u8);
+    for row_step in 0..9 {
+        let row = height / 5 + row_step * (height * 3 / 5) / 8;
+        let line = &y_plane[row.min(height - 1) * pitch..];
+        for column_step in 0..48 {
+            let value = line[(width / 5 + column_step * (width * 3 / 5) / 47).min(width - 1)];
+            low = low.min(value);
+            high = high.max(value);
+        }
+    }
+    // Sınırlı aralıkta siyah = 16; gerçek karanlık sahnelerde gren / sıkıştırma gürültüsü bu farkı aşar
+    high <= 24 && high - low <= 4
+}
+
+#[cfg(test)]
+mod tests {
+    use super::center_is_blank;
+
+    #[test]
+    fn blank_detection() {
+        let (width, height, pitch) = (64usize, 48usize, 80usize);
+        let mut plane = vec![16u8; pitch * height];
+        assert!(center_is_blank(&plane, pitch, width, height));
+        for row in 0..height { for column in width / 4..width * 3 / 4 { plane[row * pitch + column] = (row * 3 + column) as u8; } }
+        assert!(!center_is_blank(&plane, pitch, width, height));
+        // Kenarlar parlak, orta siyah (pencerede oynayan korumalı video)
+        let mut windowed = vec![200u8; pitch * height];
+        for row in height / 5..height * 4 / 5 + 1 { for column in width / 5..width * 4 / 5 + 1 { windowed[row * pitch + column] = 16; } }
+        assert!(center_is_blank(&windowed, pitch, width, height));
+    }
+}
 
 pub enum WgcTarget {
     Monitor { center_x: i32, center_y: i32 },
@@ -206,7 +317,19 @@ unsafe fn texture(device: &ID3D11Device, width: u32, height: u32, format: DXGI_F
     result.ok_or_else(windows::core::Error::empty)
 }
 
+// GPU'da bekleyen (okunmayı bekleyen) bir kare
+#[derive(Clone, Copy)]
+struct Pending {
+    index: usize,
+    seq: u32,
+    timestamp: u128,
+}
+
+// GPU'da aynı anda en çok bu kadar kare dönüştürülür; hepsi doluysa GPU yetişemiyordur, yeni kare atılır
+const STAGING: usize = 3;
+
 // GPU'da ölçekleme + BGRA -> NV12 (BT.709, sınırlı aralık). Boyut değişince yeniden kurulur.
+// Ölçekleme ve renk dönüşümü tek VideoProcessorBlt ile, doğrudan hedef boyuta yapılır (çoğu GPU'da video motorunda).
 struct Converter {
     in_size: (u32, u32),
     out_size: (u32, u32),
@@ -215,7 +338,9 @@ struct Converter {
     input_view: ID3D11VideoProcessorInputView,
     output: ID3D11Texture2D,
     output_view: ID3D11VideoProcessorOutputView,
-    staging: ID3D11Texture2D,
+    staging: Vec<ID3D11Texture2D>,
+    next_staging: usize,
+    in_flight: VecDeque<Pending>,
 }
 
 impl Converter {
@@ -237,7 +362,9 @@ impl Converter {
             // WGC dokusu doğrudan kullanılmaz: havuzdaki dokular döner ve içerik alanı dokudan küçük olabilir
             let input = texture(device, in_size.0, in_size.1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32, 0)?;
             let output = texture(device, out_size.0, out_size.1, DXGI_FORMAT_NV12, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?;
-            let staging = texture(device, out_size.0, out_size.1, DXGI_FORMAT_NV12, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?;
+            let staging = (0..STAGING)
+                .map(|_| texture(device, out_size.0, out_size.1, DXGI_FORMAT_NV12, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32))
+                .collect::<windows::core::Result<Vec<_>>>()?;
             let input_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
                 FourCC: 0,
                 ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
@@ -267,12 +394,17 @@ impl Converter {
                 output,
                 output_view: output_view.ok_or_else(windows::core::Error::empty)?,
                 staging,
+                next_staging: 0,
+                in_flight: VecDeque::new(),
             })
         }
     }
 
-    // Kareyi dönüştürüp NV12 olarak (Y düzlemi, ardından UV; satır boşluksuz) `dst`'ye yazar
-    unsafe fn convert(&self, context: &ID3D11DeviceContext, video: &ID3D11VideoContext, source: &ID3D11Texture2D, dst: *mut u8) -> windows::core::Result<()> {
+    fn gpu_full(&self) -> bool { self.in_flight.len() >= STAGING }
+
+    // Kopyalama + dönüştürme + staging kopyasını GPU kuyruğuna koyar; CPU GPU'yu beklemez.
+    // Çağıran önce gpu_full() bakar: GPU önceki kareleri bitirmediyse kare buraya hiç gelmez.
+    unsafe fn submit(&mut self, context: &ID3D11DeviceContext, video: &ID3D11VideoContext, source: &ID3D11Texture2D, seq: u32, timestamp: u128) -> windows::core::Result<()> {
         unsafe {
             let (in_width, in_height) = self.in_size;
             let region = D3D11_BOX { left: 0, top: 0, front: 0, right: in_width, bottom: in_height, back: 1 };
@@ -281,19 +413,46 @@ impl Converter {
             let blit = video.VideoProcessorBlt(&self.processor, &self.output_view, 0, &streams);
             ManuallyDrop::drop(&mut streams[0].pInputSurface);
             blit?;
-            // shortcut: kopyalamanın hemen ardından Map, GPU'yu ~1 ms bekletir; 1440p120 gerekirse iki staging dokusuyla bir kare geriden oku
-            context.CopyResource(&self.staging, &self.output);
+            let index = self.next_staging;
+            self.next_staging = (index + 1) % STAGING;
+            context.CopyResource(&self.staging[index], &self.output);
+            // Komutlar hemen GPU'ya gitsin; yoksa sürücü bir sonraki Map'e kadar biriktirebilir
+            context.Flush();
+            self.in_flight.push_back(Pending { index, seq, timestamp });
+            Ok(())
+        }
+    }
+
+    // En eski bekleyen kare GPU'da bittiyse (beklemeden, DO_NOT_WAIT) NV12 olarak (Y, ardından UV; satır boşluksuz)
+    // `dst(pending)`'nin verdiği adrese yazar. `dst` None dönerse kare atılır. Ok(None): GPU henüz bitirmedi.
+    // Dönüş: (kare, yazıldı mı, orta bölge siyah mı)
+    unsafe fn read_ready(&mut self, context: &ID3D11DeviceContext, check_blank: bool, dst: impl FnOnce() -> Option<*mut u8>) -> windows::core::Result<Option<(Pending, bool, bool)>> {
+        unsafe {
+            let Some(pending) = self.in_flight.front().copied() else { return Ok(None) };
+            let staging = &self.staging[pending.index];
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            context.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            match context.Map(staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32, Some(&mut mapped)) {
+                Ok(()) => {}
+                Err(error) if error.code() == DXGI_ERROR_WAS_STILL_DRAWING => return Ok(None),
+                Err(error) => { self.in_flight.pop_front(); return Err(error); }
+            }
+            self.in_flight.pop_front();
             let (width, height) = (self.out_size.0 as usize, self.out_size.1 as usize);
             let pitch = mapped.RowPitch as usize;
             let source = mapped.pData as *const u8;
-            // NV12 eşlemesinde UV düzlemi, Y düzleminin (RowPitch x yükseklik) hemen ardından gelir
-            for row in 0..height + height / 2 {
-                std::ptr::copy_nonoverlapping(source.add(row * pitch), dst.add(row * width), width);
-            }
-            context.Unmap(&self.staging, 0);
-            Ok(())
+            let blank = check_blank && center_is_blank(std::slice::from_raw_parts(source, pitch * height), pitch, width, height);
+            let written = match dst() {
+                Some(dst) => {
+                    // NV12 eşlemesinde UV düzlemi, Y düzleminin (RowPitch x yükseklik) hemen ardından gelir
+                    for row in 0..height + height / 2 {
+                        std::ptr::copy_nonoverlapping(source.add(row * pitch), dst.add(row * width), width);
+                    }
+                    true
+                }
+                None => false,
+            };
+            context.Unmap(staging, 0);
+            Ok(Some((pending, written, blank)))
         }
     }
 }
@@ -314,6 +473,8 @@ struct SharedRing {
     flag_offset: usize,
     next: usize,
     stalled_since: Option<Instant>,
+    // Arayüz iş parçacığında henüz çalışmamış bir gönderim var: yenisi kuyruğa eklenmez (kare atılır)
+    ui_pending: Arc<AtomicBool>,
 }
 
 impl SharedRing {
@@ -348,14 +509,19 @@ impl SharedRing {
             })
             .map_err(|error| error.to_string())?;
         let slots = receiver.recv_timeout(Duration::from_secs(3)).map_err(|_| "paylaşılan bellek oluşturulamadı (zaman aşımı)".to_string())??;
-        Ok(SharedRing { webview: webview.clone(), buffers, slots, frame_bytes, flag_offset, next: 0, stalled_since: None })
+        Ok(SharedRing { webview: webview.clone(), buffers, slots, frame_bytes, flag_offset, next: 0, stalled_since: None, ui_pending: Arc::new(AtomicBool::new(false)) })
     }
 
     fn flag(&self, slot: usize) -> &AtomicU32 {
         unsafe { &*((self.slots[slot] + self.flag_offset) as *const AtomicU32) }
     }
 
+    fn ui_busy(&self) -> bool { self.ui_pending.load(Ordering::Acquire) }
+
+    fn has_free_slot(&self) -> bool { (0..RING).any(|slot| self.flag(slot).load(Ordering::Acquire) == 0) }
+
     fn free_slot(&mut self) -> Option<usize> {
+        if self.ui_busy() { return None; }
         let slot = (0..RING).map(|step| (self.next + step) % RING).find(|slot| self.flag(*slot).load(Ordering::Acquire) == 0)?;
         self.next = (slot + 1) % RING;
         Some(slot)
@@ -363,9 +529,12 @@ impl SharedRing {
 
     fn post(&self, slot: usize, json: String) {
         self.flag(slot).store(1, Ordering::Release);
+        self.ui_pending.store(true, Ordering::Release);
         let buffers = self.buffers.clone();
         let flag_address = self.slots[slot] + self.flag_offset;
+        let ui_pending = self.ui_pending.clone();
         let posted = self.webview.with_webview(move |platform| {
+            ui_pending.store(false, Ordering::Release);
             let Ok(list) = buffers.lock() else { return };
             // Halka kapatıldıysa (boyut değişti) bellek artık geçersiz: dokunma
             let Some(buffer) = list.0.get(slot) else { return };
@@ -383,6 +552,7 @@ impl SharedRing {
         });
         if posted.is_err() {
             self.flag(slot).store(0, Ordering::Release);
+            self.ui_pending.store(false, Ordering::Release);
         }
     }
 }
@@ -405,11 +575,23 @@ struct SharedPath {
     video_context: ID3D11VideoContext,
     converter: Option<Converter>,
     ring: Option<SharedRing>,
+    // Meşguliyet yüzünden atılan kareler (toplam); arayüz bunu otomatik kalite ayarında kullanır
+    drops: u32,
+    // Pencere paylaşımında pencere; ekran paylaşımında None (öndeki pencereye bakılır)
+    window: Option<isize>,
+    last_blank_check: Instant,
+    blank_since: Option<Instant>,
+    blank_decided: bool,
+    blank: bool,
 }
 
 impl SharedPath {
-    // Ok(false): arayüz önceki kareleri henüz kopyalamadı, bu kare atlandı. Err: bu yol kullanılamıyor.
-    fn send(&mut self, capture: &Capture, source: &ID3D11Texture2D, in_size: (u32, u32), out_size: (u32, u32), seq: u32, timestamp: u128) -> Result<bool, String> {
+    fn new(webview: tauri::Webview, video: ID3D11VideoDevice, video_context: ID3D11VideoContext, window: Option<isize>) -> Self {
+        SharedPath { webview, video, video_context, converter: None, ring: None, drops: 0, window, last_blank_check: Instant::now(), blank_since: None, blank_decided: false, blank: false }
+    }
+
+    // Ok(false): GPU, arayüz veya tamponlar meşgul; kare GPU'ya hiç dokunmadan atıldı. Err: bu yol kullanılamıyor.
+    fn submit(&mut self, capture: &Capture, source: &ID3D11Texture2D, in_size: (u32, u32), out_size: (u32, u32), seq: u32, timestamp: u128) -> Result<bool, String> {
         if self.converter.as_ref().map_or(true, |converter| converter.in_size != in_size || converter.out_size != out_size) {
             self.converter = None;
             self.converter = Some(unsafe { Converter::new(&capture.device, &self.video, &self.video_context, in_size, out_size) }.map_err(|error| error.to_string())?);
@@ -419,20 +601,60 @@ impl SharedPath {
             self.ring = None;
             self.ring = Some(SharedRing::new(&self.webview, frame_bytes)?);
         }
-        let (Some(converter), Some(ring)) = (self.converter.as_ref(), self.ring.as_mut()) else { return Ok(false) };
-        let Some(slot) = ring.free_slot() else {
+        let (Some(converter), Some(ring)) = (self.converter.as_mut(), self.ring.as_mut()) else { return Ok(false) };
+        if !ring.has_free_slot() {
             // Arayüz tamponları hiç geri vermiyorsa (dinleyici yok / eski sayfa) yedek yola geç
             let since = *ring.stalled_since.get_or_insert_with(Instant::now);
-            return if since.elapsed() > Duration::from_secs(4) { Err("arayüz paylaşılan tamponları geri vermiyor".into()) } else { Ok(false) };
-        };
+            if since.elapsed() > Duration::from_secs(4) { return Err("arayüz paylaşılan tamponları geri vermiyor".into()); }
+            self.drops = self.drops.wrapping_add(1);
+            return Ok(false);
+        }
         ring.stalled_since = None;
-        unsafe { converter.convert(&capture.context, &self.video_context, source, ring.slots[slot] as *mut u8) }.map_err(|error| error.to_string())?;
+        if ring.ui_busy() || converter.gpu_full() {
+            self.drops = self.drops.wrapping_add(1);
+            return Ok(false);
+        }
+        unsafe { converter.submit(&capture.context, &self.video_context, source, seq, timestamp) }.map_err(|error| error.to_string())?;
+        Ok(true)
+    }
+
+    fn waiting(&self) -> bool { self.converter.as_ref().is_some_and(|converter| !converter.in_flight.is_empty()) }
+
+    // GPU'da biten en eski kareyi arayüze gönderir (bekleme yok)
+    fn poll(&mut self, capture: &Capture) -> Result<(), String> {
+        let check_blank = self.last_blank_check.elapsed() >= Duration::from_millis(250);
+        let (Some(converter), Some(ring)) = (self.converter.as_mut(), self.ring.as_mut()) else { return Ok(()) };
+        let mut slot = None;
+        let result = unsafe {
+            converter.read_ready(&capture.context, check_blank, || {
+                slot = ring.free_slot();
+                slot.map(|slot| ring.slots[slot] as *mut u8)
+            })
+        }
+        .map_err(|error| error.to_string())?;
+        let Some((pending, written, blank_now)) = result else { return Ok(()) };
+        let out_size = converter.out_size;
+        if check_blank {
+            self.last_blank_check = Instant::now();
+            if !blank_now {
+                (self.blank_since, self.blank_decided, self.blank) = (None, false, false);
+            } else if !self.blank_decided && self.blank_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(3) {
+                // ~3 sn süren siyah: kaynak tarayıcı / oynatıcıysa içerik büyük olasılıkla kopya korumalıdır
+                let window = self.window.unwrap_or_else(|| unsafe { GetForegroundWindow() }.0 as isize);
+                self.blank = is_media_window(HWND(window as *mut _));
+                self.blank_decided = true;
+            }
+        }
+        let (Some(slot), true) = (slot, written) else {
+            self.drops = self.drops.wrapping_add(1);
+            return Ok(());
+        };
         let json = format!(
-            "{{\"duckie\":1,\"seq\":{seq},\"width\":{},\"height\":{},\"format\":\"NV12\",\"timestamp\":{timestamp},\"flag\":{}}}",
-            out_size.0, out_size.1, ring.flag_offset
+            "{{\"duckie\":1,\"seq\":{},\"width\":{},\"height\":{},\"format\":\"NV12\",\"timestamp\":{},\"flag\":{},\"drops\":{},\"blank\":{}}}",
+            pending.seq, out_size.0, out_size.1, pending.timestamp, ring.flag_offset, self.drops, u8::from(self.blank)
         );
         ring.post(slot, json);
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -443,7 +665,7 @@ struct Capture {
     d3d_device: IDirect3DDevice,
     item: GraphicsCaptureItem,
     pool: Direct3D11CaptureFramePool,
-    _session: windows::Graphics::Capture::GraphicsCaptureSession,
+    session: GraphicsCaptureSession,
     pool_size: SizeInt32,
     staging: Option<(ID3D11Texture2D, u32, u32)>,
 }
@@ -466,6 +688,9 @@ impl Capture {
                 .or_else(|_| create_device(D3D11_CREATE_DEVICE_BGRA_SUPPORT))?;
             let video = device.cast::<ID3D11VideoDevice>().ok().zip(context.cast::<ID3D11VideoContext>().ok());
             let dxgi: IDXGIDevice = device.cast()?;
+            // Yalnızca bu (yakalama) aygıtının GPU iş önceliği: oyun GPU'yu doldururken kopya/dönüştürme sırada
+            // beklemesin (OBS da aynısını yapar). Oyunun önceliği değişmez; olmazsa (yetki/sürücü) önemsiz.
+            let _ = dxgi.SetGPUThreadPriority(7);
             let d3d_device: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
             let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
             let item: GraphicsCaptureItem = match target {
@@ -478,11 +703,12 @@ impl Capture {
             let size = item.Size()?;
             let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)?;
             let session = pool.CreateCaptureSession(&item)?;
-            // Sarı çerçeve (Windows 11) ve imleç: başarısız olursa (eski Windows) önemsizdir
+            // Sarı çerçeve (Windows 11) ve imleç: başarısız olursa (eski Windows) önemsizdir. İkisi de DWM'nin
+            // zaten yaptığı birleştirmenin parçası; kare başına ek maliyetleri ölçülemeyecek kadar küçük.
             let _ = session.SetIsBorderRequired(false);
             let _ = session.SetIsCursorCaptureEnabled(true);
             session.StartCapture()?;
-            Ok(Capture { device, context, video, d3d_device, item, pool, _session: session, pool_size: size, staging: None })
+            Ok(Capture { device, context, video, d3d_device, item, pool, session, pool_size: size, staging: None })
         }
     }
 
@@ -561,8 +787,10 @@ pub fn run(
     };
     let _ = ready.send(Ok(()));
     set_limits(0, 0);
+    let _mmcss = MmcssGuard::capture();
+    let window = match target { WgcTarget::Window(hwnd) => Some(hwnd), _ => None };
     let mut shared = match (webview, capture.video.clone()) {
-        (Some(webview), Some((video, video_context))) => Some(SharedPath { webview, video, video_context, converter: None, ring: None }),
+        (Some(webview), Some((video, video_context))) => Some(SharedPath::new(webview, video, video_context, window)),
         _ => None,
     };
     let mut jpeg: Option<JpegPool> = None;
@@ -570,25 +798,47 @@ pub fn run(
     let mut next_tick = Instant::now();
     let mut seq: u32 = 0;
     let mut last_alive_check = Instant::now();
-    let window = match target { WgcTarget::Window(hwnd) => Some(hwnd), _ => None };
+    let mut update_fps = 0;
     while !stop.load(Ordering::Relaxed) && !jpeg.as_ref().is_some_and(|pool| pool.failed.load(Ordering::Relaxed)) {
-        let height_now = limited(max_height, &HEIGHT_LIMIT, 360);
-        if let Some((frame, texture, width, height)) = capture.latest() {
-            let out_size = output_size(width, height, height_now);
-            seq = seq.wrapping_add(1);
-            if let Some(path) = shared.as_mut() {
-                if let Err(error) = path.send(&capture, &texture, (width, height), out_size, seq, started.elapsed().as_micros()) {
-                    eprintln!("[duckie] Paylaşılan bellekle kare gönderilemedi, JPEG yoluna geçiliyor: {error}");
-                    shared = None;
-                }
+        // Önce GPU'da biten kareyi gönder (hazır değilse beklemeden geç)
+        if let Some(path) = shared.as_mut() {
+            if let Err(error) = path.poll(&capture) {
+                eprintln!("[duckie] Paylaşılan bellekle kare gönderilemedi, JPEG yoluna geçiliyor: {error}");
+                shared = None;
             }
-            if shared.is_none() {
-                let pool = jpeg.get_or_insert_with(|| JpegPool::start(&channel, max_height));
-                if let Some(pixels) = capture.read_bgra(&texture, width, height) {
-                    if !pool.push(Job { seq, width, height, pixels, out_width: out_size.0, out_height: out_size.1 }) { break; }
+        }
+        let fps_now = limited(fps, &FPS_LIMIT, 10).clamp(5, 60);
+        if fps_now != update_fps {
+            // Windows 11 24H2+: Windows seçilen hızdan fazla kare üretmez (144/240 Hz ekranda boşa kopya olmaz).
+            // Aralık %80: saat kaymasında kare kaçırılmasın. Eski Windows'ta hata döner, fazla kareler aşağıda atılır.
+            let _ = capture.session.SetMinUpdateInterval(TimeSpan { Duration: 8_000_000 / fps_now as i64 });
+            update_fps = fps_now;
+        }
+        let now = Instant::now();
+        if now >= next_tick {
+            // Sabit aralıklı saat: işlem süresi ne olursa olsun kareler eşit aralıkla alınır
+            next_tick += Duration::from_secs_f64(1.0 / fps_now as f64);
+            if next_tick < now { next_tick = now; }
+            let height_now = limited(max_height, &HEIGHT_LIMIT, 360);
+            // Yalnızca en yeni kare alınır; aradaki kareler GPU işi yapılmadan havuza geri döner
+            if let Some((frame, texture, width, height)) = capture.latest() {
+                let out_size = output_size(width, height, height_now);
+                seq = seq.wrapping_add(1);
+                if let Some(path) = shared.as_mut() {
+                    if let Err(error) = path.submit(&capture, &texture, (width, height), out_size, seq, started.elapsed().as_micros()) {
+                        eprintln!("[duckie] Paylaşılan bellekle kare gönderilemedi, JPEG yoluna geçiliyor: {error}");
+                        shared = None;
+                    }
                 }
+                if shared.is_none() {
+                    let pool = jpeg.get_or_insert_with(|| JpegPool::start(&channel, max_height));
+                    if let Some(pixels) = capture.read_bgra(&texture, width, height) {
+                        if !pool.push(Job { seq, width, height, pixels, out_width: out_size.0, out_height: out_size.1 }) { break; }
+                    }
+                }
+                // Kopya komutu kuyrukta; WGC yüzeyi kapatılabilir (OBS de kopyadan hemen sonra kapatır)
+                drop(frame);
             }
-            drop(frame);
         }
         // Pencere kapandıysa arayüze bitti bilgisi (boş mesaj) gönder
         if last_alive_check.elapsed() > Duration::from_millis(500) {
@@ -600,11 +850,11 @@ pub fn run(
                 }
             }
         }
-        // Sabit aralıklı saat: işlem süresi ne olursa olsun kareler eşit aralıkla alınır
-        let interval = Duration::from_secs_f64(1.0 / limited(fps, &FPS_LIMIT, 10).clamp(5, 60) as f64);
-        next_tick += interval;
+        // GPU'da bekleyen kare varsa kısa aralıklarla bak (gecikme birikmesin), yoksa sonraki kareye kadar uyu
         let now = Instant::now();
-        if next_tick > now { std::thread::sleep(next_tick - now); } else { next_tick = now; }
+        let mut wake = next_tick;
+        if shared.as_ref().is_some_and(|path| path.waiting()) { wake = wake.min(now + Duration::from_millis(2)); }
+        if wake > now { std::thread::sleep(wake - now); }
     }
     // Paylaşılan tamponlar arayüz iş parçacığında kapatılır (SharedRing::drop)
     drop(shared);
