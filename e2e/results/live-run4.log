@@ -1,0 +1,40 @@
+
+> live
+> node run.mjs --target https://duckie.com.tr --label live
+
+22:47:59 test sunucusu yeniden kullanılıyor 1795125517618197
+22:47:59 canlı hedef https://duckie.com.tr sunucu 1795125517618197
+22:48:03 S giriş yaptı
+22:48:04 A giriş yaptı
+22:48:06 B giriş yaptı
+22:48:06 [S] console.error Failed to load resource: the server responded with a status of 401 ()
+22:48:08 [A] console.error Failed to load resource: the server responded with a status of 401 ()
+22:48:10 [B] console.error Failed to load resource: the server responded with a status of 401 ()
+22:48:12 3 kişi ses kanalında, P2P bağlı
+22:48:12 S yayını başlattı (720p30, tüm ekran)
+22:48:37 A) ses matrisi (tüm ekran): 0 başarısız kontrol
+22:48:57 A2) ses matrisi (pencere): 0 başarısız kontrol
+22:49:26 [A] console.error Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts per HTML sp
+22:49:27 [S] console.error Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts per HTML sp
+22:50:36 B) 720p30: gönderen 720p@30 alan 720p@30 sınır={"none":61}
+22:50:58 [A] console.error Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts per HTML sp
+22:50:58 [S] console.error Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts per HTML sp
+22:52:07 B) 1080p30: gönderen 1080p@21 alan 1080p@20 sınır={"none":12,"cpu":49}
+22:52:29 [A] console.error Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts per HTML sp
+22:52:29 [S] console.error Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts per HTML sp
+22:53:38 B) 1080p60: gönderen 1080p@20 alan 1080p@20 sınır={"cpu":61}
+22:54:15 T) ilk kare: 12/12 tıklama, p50 102 ms, p95 188 ms
+22:54:21 F) döngü 1: A ayrıl/katıl/izle, B donma 0 (kodlayıcı 20.1 fps, en uzun duraklama 0 ms)
+22:54:27 F) döngü 2: B ayrıl/katıl/izle, A donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:54:33 F) döngü 3: A ayrıl/katıl/izle, B donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:54:39 F) döngü 4: B ayrıl/katıl/izle, A donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:54:45 F) döngü 5: A ayrıl/katıl/izle, B donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:54:51 F) döngü 6: B ayrıl/katıl/izle, A donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:54:57 F) döngü 7: A ayrıl/katıl/izle, B donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:55:03 F) döngü 8: B ayrıl/katıl/izle, A donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:55:09 F) döngü 9: A ayrıl/katıl/izle, B donma 0 (kodlayıcı 30 fps, en uzun duraklama 0 ms)
+22:55:15 F) döngü 10: B ayrıl/katıl/izle, A donma 0 (kodlayıcı 30.1 fps, en uzun duraklama 0 ms)
+22:58:23 C) 720p30: donma 0, 0 sn
+23:01:32 C) 1080p30: donma 0, 0 sn
+23:04:41 C) 1080p60: donma 0, 0 sn
+23:04:43 rapor: C:\Projects\cord\e2e\results\live-2026-11-19T22-47-57.md | başarısız kontrol: 2

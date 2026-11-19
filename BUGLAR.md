@@ -226,3 +226,25 @@ Ayrıntılar `DENETIM_RAPORU.md` → Masaüstü bölümünde. Kısaca:
 
 ## B-33 Yayın yeniden açılınca izleyici takılıyordu (önceki turda düzeltildi)
 - **Kayıt:** `9536d0d`.
+
+## B-34 `/servers/<id>` sayfası yenilenince "Cannot GET" (canlı e2e'de bulundu)
+- **Yer:** nginx `location ~ ^/(api|auth|users|admin|servers|invites|v1)/` + `server/src/index.js`
+- **Kök neden:** `/servers/...` arayüzün kendi rotası, ama nginx bu öneki API'ye yönlendiriyor. Sayfa yenilenince ya da bağlantı doğrudan açılınca Express "Cannot GET" döndürüyordu.
+- **Düzeltme:** HTML isteyen ve eşleşen bir API rotası olmayan `/servers/*` GET istekleri `client/dist/index.html` alıyor. nginx'e dokunulmadı.
+- **Doğrulama:**
+  - `server/test/spa-fallback.test.js`.
+  - Canlıda `https://duckie.com.tr/servers/x` (HTML) → 200.
+
+## B-35 Bir izleyici yayın sesini hiç almıyordu (canlı e2e'de bulundu)
+- **Yer:** `voiceEngine.js` → `pc.onnegotiationneeded`
+- **Kök neden:** `negotiationneeded` olayı, bağlantı kararsızken veya ilk müzakere bitmeden gelirse yok sayılıyordu. Tarayıcı olayı yeniden tetiklemeyince yayın sesi vericisi o izleyiciyle hiç müzakere edilmiyordu (`mid` yok, iz yok).
+- **Düzeltme:** `ensureShareNegotiated`: yayın başladıktan 2 sn sonra, en çok 4 kez, müzakere edilmemiş verici kontrol ediliyor. Bulunursa ve bağlantı kararlıysa teklif yeniden gönderiliyor.
+- **Doğrulama:**
+  - Düzeltme öncesi canlı koşu: A'da "yayın sesi izi var" kontrolü KALDI.
+  - Düzeltme sonrası iki canlı koşuda ses matrisi 0 hata.
+
+## B-36 Aynı IP'deki kullanıcılar ses kanalına girerken 429 alıp yasaklanıyordu (canlı e2e'de bulundu)
+- **Yer:** `server/src/shield.js`
+- **Kök neden:** Ses sinyalleşmesi (teklif/cevap/ICE adayı) HTTP POST ile gidiyor ve IP başına genel yazma kotasından düşüyordu (60 başlangıç hakkı, saniyede 5 yenileme). Aynı IP'nin arkasındaki (CGNAT, ev ağı) birkaç kullanıcı kanala girip çıkınca kota doluyor, 429 ve giderek uzayan yasaklar geliyordu. Canlı testte B ~10 dk boyunca bağlanamadı.
+- **Düzeltme:** Sinyal uçları (`/api/voice/servers/:id/channels/:id/signal`, `/api/dm-calls/:id/signal`) ayrı bir `signal` kotası kullanıyor: 600 başlangıç hakkı, saniyede 60 yenileme. Diğer yazma istekleri eski sınırda kalıyor.
+- **Doğrulama:** `server/test/shield-signal.test.js`; 44/44 sunucu testi geçiyor; canlı yeniden koşu (bkz. rapor).
