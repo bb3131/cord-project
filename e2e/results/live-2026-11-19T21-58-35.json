@@ -1,0 +1,87 @@
+{
+  "label": "live",
+  "appSource": "canlı site https://duckie.com.tr",
+  "live": true,
+  "target": "https://duckie.com.tr",
+  "startedAt": "2026-11-19T21:58:35.527Z",
+  "quick": false,
+  "leak": null,
+  "leakSim": false,
+  "durations": {
+    "qualitySample": 60,
+    "liveSample": 10,
+    "freeze": 180,
+    "throttled": 90,
+    "churnCycles": 10,
+    "ttffClicks": 12,
+    "envelopeMs": 8000
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "E": {
+      "perPhase": [
+        {
+          "phase": "init",
+          "samples": 1,
+          "S": {
+            "cpuCorePctAvg": 15.4,
+            "cpuCorePctMax": 15.4,
+            "cpuTotalPctAvg": 1.9,
+            "memMBAvg": 262,
+            "memMBMax": 262
+          },
+          "A": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 232,
+            "memMBMax": 232
+          },
+          "B": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 234,
+            "memMBMax": 234
+          }
+        },
+        {
+          "phase": "ses-katılım",
+          "samples": 6,
+          "S": {
+            "cpuCorePctAvg": 3.7,
+            "cpuCorePctMax": 20.9,
+            "cpuTotalPctAvg": 0.5,
+            "memMBAvg": 293,
+            "memMBMax": 303
+          },
+          "A": {
+            "cpuCorePctAvg": 4.7,
+            "cpuCorePctMax": 28,
+            "cpuTotalPctAvg": 0.6,
+            "memMBAvg": 375,
+            "memMBMax": 398
+          },
+          "B": {
+            "cpuCorePctAvg": 5.4,
+            "cpuCorePctMax": 25.8,
+            "cpuTotalPctAvg": 0.7,
+            "memMBAvg": 376,
+            "memMBMax": 400
+          }
+        }
+      ]
+    }
+  },
+  "errors": [
+    "locator.click: Timeout 20000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByText('E2E Ses', { exact: true }).first()\u001b[22m\n\n    at joinVoice (C:\\Projects\\cord\\e2e\\run.mjs:295:69)\n    at async file:///C:/Projects/cord/e2e/run.mjs:621:40"
+  ],
+  "browser": "159.0.8154.6",
+  "streamDrops": [],
+  "finishedAt": "2026-11-19T21:59:09.974Z"
+}

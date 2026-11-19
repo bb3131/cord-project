@@ -1,0 +1,17 @@
+
+> live
+> node run.mjs --target https://duckie.com.tr --label live
+
+21:58:38 test sunucusu oluşturuldu 1795125517618197
+21:58:39 A test sunucusuna katıldı
+21:58:39 B test sunucusuna katıldı
+21:58:39 canlı hedef https://duckie.com.tr sunucu 1795125517618197
+21:58:46 S giriş yaptı
+21:58:48 A giriş yaptı
+21:58:49 B giriş yaptı
+21:58:49 [S] console.error Loading the script 'https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092' violates the following Content Security Policy directive: "default-src 'none'". 
+21:59:09 HATA locator.click: Timeout 20000ms exceeded.
+Call log:
+[2m  - waiting for getByText('E2E Ses', { exact: true }).first()[22m
+
+21:59:20 rapor: C:\Projects\cord\e2e\results\live-2026-11-19T21-58-35.md | başarısız kontrol: 0

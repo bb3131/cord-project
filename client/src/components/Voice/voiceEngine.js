@@ -1315,6 +1315,25 @@ async function connectScreenStreamToPeers(stream, shareAudio = screenShareOption
     for (const [sender, previous] of changes.reverse()) await sender.replaceTrack(previous).catch(() => {})
     throw er
   }
+  ensureShareNegotiated(stream)
+}
+// negotiationneeded, bağlantı kararsızken veya ilk müzakere bitmeden gelirse yok sayılıyordu; tarayıcı olayı bir daha
+// tetiklemeyince yayın sesi vericisi hiç müzakere edilmiyor ve o izleyici yayının sesini hiç duymuyordu (canlı e2e).
+// Yayın başlayınca her bağlantı kontrol edilir; müzakere edilmemiş verici varsa teklif yeniden gönderilir.
+function ensureShareNegotiated(stream, attempt = 0) {
+  if (attempt >= 4) return
+  setTimeout(() => {
+    if (screenStream !== stream) return
+    let pending = false
+    for (const peer of voicePeers.values()) {
+      const audioMissing = peer.shareAudioTransceiver && !peer.shareAudioTransceiver.mid && peer.shareAudioTransceiver.sender.track
+      const videoMissing = peer.videoTransceiver && !['sendrecv', 'sendonly'].includes(peer.videoTransceiver.currentDirection)
+      if (!audioMissing && !videoMissing) continue
+      pending = true
+      if (peer.pc.signalingState === 'stable' && !peer.makingOffer) peer.pc.onnegotiationneeded?.()
+    }
+    if (pending) ensureShareNegotiated(stream, attempt + 1)
+  }, 2000)
 }
 function bindScreenStream(stream) {
   const track = stream.getVideoTracks()[0]
