@@ -44,7 +44,12 @@ function prepareApp() {
 const app = prepareApp()
 const repo = app.root
 const QUICK = flag('quick')
-const LABEL = option('label', QUICK ? 'quick' : 'run')
+// --leak: yalnızca sızıntı benzetimi (L). S'nin sahte sistem sesi alınan konuşmaları da karıştırır, ama
+// restrictOwnAudio:true bildirir (Windows 10 Chrome davranışı). Sızıntı bekçisi yayın sesini kesmeli.
+// --leak-viewer: S'nin sızan sesi 900 ms gecikmeli (bekçisiz eski istemci gibi); izleyici bekçileri susturmalı.
+const LEAK_VIEWER = flag('leak-viewer')
+const LEAK = flag('leak') || LEAK_VIEWER
+const LABEL = option('label', LEAK ? 'leak' : QUICK ? 'quick' : 'run')
 const T = {
   qualitySample: QUICK ? 15 : 60,
   liveSample: QUICK ? 6 : 10,
@@ -185,14 +190,17 @@ async function launchUser(key, baseUrl) {
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--e2e-user=${key}`],
   })
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, permissions: ['microphone', 'camera'] })
-  await context.addInitScript(cfg => { window.__E2E_CFG = cfg }, { tone: u.tone, rnnoise: flag('rnnoise'), userId: u.id, quality: key === 'S' ? QUALITIES[0] : null })
+  await context.addInitScript(cfg => { window.__E2E_CFG = cfg }, { tone: u.tone, rnnoise: flag('rnnoise'), userId: u.id, quality: key === 'S' ? QUALITIES[0] : null, leak: LEAK, leakDelayMs: key === 'S' && LEAK_VIEWER ? 900 : 0 })
   await context.addInitScript({ content: injectSource })
   const page = await context.newPage()
   page.on('pageerror', er => log(`[${key}] pageerror`, er.message))
   page.on('console', msg => { if (msg.type() === 'error' && !/favicon|404/.test(msg.text())) log(`[${key}] console.error`, msg.text().slice(0, 200)) })
+  // Sızıntı bekçisinin her değerlendirmesi (duckie:debug-audio)
+  const audioDebug = []
+  page.on('console', msg => { const text = msg.text(); if (text.startsWith('[duckie:debug-audio]')) audioDebug.push(text.slice(22)) })
   const rows = await processSnapshot()
   const pid = rows.find(r => (r.CommandLine || '').includes(`--e2e-user=${key}`) && !/--type=/.test(r.CommandLine || ''))?.ProcessId
-  return { key, ...u, browser, context, page, pid }
+  return { key, ...u, browser, context, page, pid, audioDebug }
 }
 
 async function login(user, baseUrl) {
@@ -329,6 +337,52 @@ function evaluateAudio(received, outgoing) {
   return { rows, checks }
 }
 
+// ---------------- L) Sızıntı benzetimi ----------------
+async function leakScenario(S, A, B) {
+  const checks = []
+  const shareTones = rows => rows.filter(r => r.peer === USERS.S.id && r.role === 'share').map(r => ({ tones: r.tones, floor: r.floor, heard: [600, 900, 1200].filter(f => present(r, f)) }))
+  const guardLog = user => ev(user, () => window.__duckieLeakGuard || null)
+  await startStream(S)
+  const startedAt = Date.now()
+  log('L) S yayını başlattı (sızıntılı sistem sesi)')
+  await wait(1500)
+  await clickWatch(A); await clickWatch(B)
+  // Bekçi ~6,5 sn pencere doldurur; o ana kadar izleyiciler sızıntıyı duyar (benzetimin çalıştığını gösterir)
+  await wait(1500)
+  const before = Object.fromEntries(await Promise.all([['A', A], ['B', B]].map(async ([k, u]) => [k, shareTones(await ev(u, () => window.__e2e.audioReport(1500)))])))
+  if (LEAK_VIEWER) {
+    // Yayıncı bekçisi gecikmeyi (900 ms) aralığı dışında görür; her izleyici yayın sesini kendinde susturmalı
+    const viewerLeak = async user => { try { return await waitFor('izleyici bekçisi', async () => (await guardLog(user))?.leaks?.find(item => item.label === 'izleyici:user-s'), 30000, 250) } catch { return null } }
+    const [leakA, leakB] = await Promise.all([viewerLeak(A), viewerLeak(B)])
+    const detectMs = Date.now() - startedAt
+    await wait(500)
+    const shareMuted = user => ev(user, () => [...document.querySelectorAll('audio[data-share-audio-track]')].map(audio => audio.muted))
+    const muted = { A: await shareMuted(A), B: await shareMuted(B) }
+    const logs = { S: await guardLog(S), A: await guardLog(A), B: await guardLog(B), series: { S: S.audioDebug.slice(-15), A: A.audioDebug.slice(-15), B: B.audioDebug.slice(-15) } }
+    checks.push({ name: 'Benzetim: bekçiden önce A yayın sesinde 600 Hz var', ok: before.A.some(r => r.heard.includes(600)), detail: JSON.stringify(before.A) })
+    for (const [k, leak] of [['A', leakA], ['B', leakB]]) {
+      checks.push({ name: `${k}: izleyici bekçisi kendi sesini yayında buldu`, ok: !!leak, detail: leak ? `skor ${leak.score}, gecikme ${leak.lagMs} ms` : JSON.stringify(logs[k]?.last || null) })
+      checks.push({ name: `${k}: yayın sesi öğesi susturuldu`, ok: muted[k].length > 0 && muted[k].every(Boolean), detail: JSON.stringify(muted[k]) })
+    }
+    checks.push({ name: 'S: yayıncı bekçisi 900 ms gecikmeli sızıntıyı kesmedi (aralık dışı, beklenen)', ok: !logs.S?.leaks?.length, detail: JSON.stringify(logs.S?.last || null) })
+    log('L-izleyici:', `A ${leakA ? 'susturdu' : 'SUSTURMADI'}, B ${leakB ? 'susturdu' : 'SUSTURMADI'} (${detectMs} ms)`, '| başarısız:', checks.filter(c => !c.ok).length)
+    return { mode: 'viewer', checks, detectMs, before, muted, logs }
+  }
+  let leak = null
+  try { leak = await waitFor('yayıncı bekçisi', async () => (await guardLog(S))?.leaks?.find(item => item.label === 'yayinci'), 30000, 250) } catch {}
+  const detectMs = leak ? Date.now() - startedAt : null
+  await wait(1500)
+  const outShare = (await ev(S, () => window.__e2e.outgoingAudioReport(500))).filter(r => r.role === 'share')
+  const after = Object.fromEntries(await Promise.all([['A', A], ['B', B]].map(async ([k, u]) => [k, shareTones(await ev(u, () => window.__e2e.audioReport(2500)))])))
+  const logs = { S: await guardLog(S), A: await guardLog(A), B: await guardLog(B), series: { S: S.audioDebug.slice(-15), A: A.audioDebug.slice(-15), B: B.audioDebug.slice(-15) } }
+  checks.push({ name: 'Benzetim: bekçiden önce A yayın sesinde 600 veya 900 Hz var', ok: before.A.some(r => r.heard.includes(600) || r.heard.includes(900)), detail: JSON.stringify(before.A) })
+  checks.push({ name: 'S: sızıntı bekçisi yayın sesini kesti', ok: !!leak, detail: leak ? `skor ${leak.score}, gecikme ${leak.lagMs} ms, yayın başından ${detectMs} ms` : `son: ${JSON.stringify(logs.S?.last || null)}` })
+  checks.push({ name: 'S: giden yayın sesi göndericisi boş', ok: outShare.length === 0, detail: `${outShare.length} iz` })
+  for (const k of ['A', 'B']) for (const f of [600, 900]) checks.push({ name: `${k}: kesildikten sonra yayın sesinde ${f} Hz YOK`, ok: after[k].every(r => !r.heard.includes(f)), detail: JSON.stringify(after[k].map(r => r.tones[f])) })
+  log('L) sızıntı:', leak ? `kesildi (${detectMs} ms, skor ${leak.score})` : 'KESİLMEDİ', '| başarısız:', checks.filter(c => !c.ok).length)
+  return { checks, detectMs, leak, before, after, logs }
+}
+
 // ---------------- Ana akış ----------------
 const result = { label: LABEL, appSource: app.source, startedAt: new Date().toISOString(), quick: QUICK, durations: T, host: { platform: `${os.platform()} ${os.release()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model, memGB: round(os.totalmem() / 2 ** 30) }, scenarios: {}, errors: [] }
 let server, vite, users = {}, sampler
@@ -347,6 +401,8 @@ try {
   await waitFor('herkes birbirine bağlı', async () => (await Promise.all(Object.values(users).map(u => ev(u, () => window.__e2e.connectedPeers().length)))).every(n => n >= 2), 45000)
   log('3 kişi ses kanalında, P2P bağlı')
   const { S, A, B } = users
+  main: {
+  if (LEAK) { result.scenarios.L = await leakScenario(S, A, B); break main }
 
   // ---- A) Ses matrisi + D) ilk kare ----
   sampler.phase = 'A-ses-matrisi'
@@ -443,6 +499,7 @@ try {
     throttled: { ...throttled, frameIntervals: throttledFrames, cdpAffectedWebRTC: (throttled.sender.bitrateKbpsMedian ?? 0) < 0.8 * (freeze.sender.bitrateKbpsMedian ?? 0) },
   }
   log('C) donma:', JSON.stringify(freezeFrames))
+  } // main
 } catch (er) {
   result.errors.push(String(er?.stack || er))
   log('HATA', er?.message || er)

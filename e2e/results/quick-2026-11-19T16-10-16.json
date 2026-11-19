@@ -1,0 +1,2381 @@
+{
+  "label": "quick",
+  "appSource": "çalışma ağacı (commit edilmemiş değişiklikler dahil)",
+  "startedAt": "2026-11-19T16:10:16.271Z",
+  "quick": true,
+  "durations": {
+    "qualitySample": 15,
+    "liveSample": 6,
+    "freeze": 30,
+    "throttled": 20
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "D": {
+      "runs": [
+        {
+          "viewer": "A",
+          "quality": "720p30",
+          "frames": [
+            {
+              "clickToFirstFrameMs": 349,
+              "attachToFirstFrameMs": 312,
+              "width": 1280,
+              "height": 720
+            }
+          ],
+          "clickToFullResMs": 543
+        },
+        {
+          "viewer": "B",
+          "quality": "720p30",
+          "frames": [
+            {
+              "clickToFirstFrameMs": 190,
+              "attachToFirstFrameMs": 150,
+              "width": 1280,
+              "height": 720
+            }
+          ],
+          "clickToFullResMs": 454
+        },
+        {
+          "viewer": "A",
+          "quality": "720p30",
+          "frames": [
+            {
+              "clickToFirstFrameMs": 81,
+              "attachToFirstFrameMs": 65,
+              "width": 1280,
+              "height": 720
+            }
+          ],
+          "clickToFullResMs": 192,
+          "rewatchClicked": true,
+          "resumeMsForContinuingViewer": 3317,
+          "stuckOnLoading": false,
+          "diagAfter3s": {
+            "loadingText": false,
+            "watchButton": false,
+            "stopWatchButton": true,
+            "videoElements": [
+              {
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "remote": true,
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ],
+                "w": 1280,
+                "h": 720
+              }
+            ],
+            "remoteVideo": [
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 1,
+                "pcState": "connected",
+                "id": "da5f14ad",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              }
+            ],
+            "pcs": [
+              {
+                "i": 0,
+                "peer": "user-s",
+                "state": "connected"
+              },
+              {
+                "i": 1,
+                "peer": "user-b",
+                "state": "connected"
+              }
+            ]
+          },
+          "diagFinal": {
+            "loadingText": false,
+            "watchButton": false,
+            "stopWatchButton": true,
+            "videoElements": [
+              {
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "remote": true,
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ],
+                "w": 1280,
+                "h": 720
+              }
+            ],
+            "remoteVideo": [
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 1,
+                "pcState": "connected",
+                "id": "da5f14ad",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              }
+            ],
+            "pcs": [
+              {
+                "i": 0,
+                "peer": "user-s",
+                "state": "connected"
+              },
+              {
+                "i": 1,
+                "peer": "user-b",
+                "state": "connected"
+              }
+            ]
+          },
+          "engineA": {
+            "members": [
+              {
+                "id": "user-s",
+                "streaming": true,
+                "streamId": "73f34c7b"
+              },
+              {
+                "id": "user-a",
+                "streaming": false
+              },
+              {
+                "id": "user-b",
+                "streaming": false
+              }
+            ],
+            "videoStreams": [
+              {
+                "id": "user-s",
+                "streamId": "24a65c2a",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              },
+              {
+                "id": "user-b",
+                "streamId": "eed53ea4",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "da5f14ad",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              }
+            ],
+            "remoteTrackStreams": [
+              {
+                "id": "5a5b256d",
+                "streamIds": []
+              },
+              {
+                "id": "da5f14ad",
+                "streamIds": []
+              },
+              {
+                "id": "5a5b256d",
+                "streamIds": [
+                  "73f34c7b"
+                ]
+              }
+            ]
+          },
+          "engineS": {
+            "members": [
+              {
+                "id": "user-s",
+                "streaming": true,
+                "streamId": "73f34c7b"
+              },
+              {
+                "id": "user-a",
+                "streaming": false
+              },
+              {
+                "id": "user-b",
+                "streaming": false
+              }
+            ],
+            "videoStreams": [
+              {
+                "id": "user-a",
+                "streamId": "5cc26122",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "fe648c2f",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              },
+              {
+                "id": "user-b",
+                "streamId": "a6f92bd9",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "2816aab9",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              }
+            ],
+            "remoteTrackStreams": [
+              {
+                "id": "fe648c2f",
+                "streamIds": []
+              },
+              {
+                "id": "2816aab9",
+                "streamIds": []
+              }
+            ]
+          }
+        },
+        {
+          "viewer": "A",
+          "quality": "1080p30",
+          "frames": [
+            {
+              "clickToFirstFrameMs": 230,
+              "attachToFirstFrameMs": 220,
+              "width": 1920,
+              "height": 1080
+            }
+          ],
+          "clickToFullResMs": 276,
+          "rewatchClicked": true,
+          "resumeMsForContinuingViewer": 3387,
+          "stuckOnLoading": false,
+          "diagAfter3s": {
+            "loadingText": false,
+            "watchButton": false,
+            "stopWatchButton": true,
+            "videoElements": [
+              {
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "remote": true,
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ],
+                "w": 1920,
+                "h": 1080
+              }
+            ],
+            "remoteVideo": [
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 1,
+                "pcState": "connected",
+                "id": "da5f14ad",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              }
+            ],
+            "pcs": [
+              {
+                "i": 0,
+                "peer": "user-s",
+                "state": "connected"
+              },
+              {
+                "i": 1,
+                "peer": "user-b",
+                "state": "connected"
+              }
+            ]
+          },
+          "diagFinal": {
+            "loadingText": false,
+            "watchButton": false,
+            "stopWatchButton": true,
+            "videoElements": [
+              {
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "remote": true,
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ],
+                "w": 1920,
+                "h": 1080
+              }
+            ],
+            "remoteVideo": [
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 1,
+                "pcState": "connected",
+                "id": "da5f14ad",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              }
+            ],
+            "pcs": [
+              {
+                "i": 0,
+                "peer": "user-s",
+                "state": "connected"
+              },
+              {
+                "i": 1,
+                "peer": "user-b",
+                "state": "connected"
+              }
+            ]
+          },
+          "engineA": {
+            "members": [
+              {
+                "id": "user-s",
+                "streaming": true,
+                "streamId": "e293cae6"
+              },
+              {
+                "id": "user-a",
+                "streaming": false
+              },
+              {
+                "id": "user-b",
+                "streaming": false
+              }
+            ],
+            "videoStreams": [
+              {
+                "id": "user-s",
+                "streamId": "2038b375",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              },
+              {
+                "id": "user-b",
+                "streamId": "eed53ea4",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "da5f14ad",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              }
+            ],
+            "remoteTrackStreams": [
+              {
+                "id": "5a5b256d",
+                "streamIds": []
+              },
+              {
+                "id": "da5f14ad",
+                "streamIds": []
+              },
+              {
+                "id": "5a5b256d",
+                "streamIds": [
+                  "73f34c7b"
+                ]
+              },
+              {
+                "id": "5a5b256d",
+                "streamIds": [
+                  "e293cae6"
+                ]
+              }
+            ]
+          },
+          "engineS": {
+            "members": [
+              {
+                "id": "user-s",
+                "streaming": true,
+                "streamId": "e293cae6"
+              },
+              {
+                "id": "user-a",
+                "streaming": false
+              },
+              {
+                "id": "user-b",
+                "streaming": false
+              }
+            ],
+            "videoStreams": [
+              {
+                "id": "user-a",
+                "streamId": "5cc26122",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "fe648c2f",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              },
+              {
+                "id": "user-b",
+                "streamId": "a6f92bd9",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "2816aab9",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              }
+            ],
+            "remoteTrackStreams": [
+              {
+                "id": "fe648c2f",
+                "streamIds": []
+              },
+              {
+                "id": "2816aab9",
+                "streamIds": []
+              }
+            ]
+          }
+        },
+        {
+          "viewer": "A",
+          "quality": "1080p60",
+          "frames": [
+            {
+              "clickToFirstFrameMs": 23,
+              "attachToFirstFrameMs": 10,
+              "width": 480,
+              "height": 270
+            }
+          ],
+          "clickToFullResMs": 401,
+          "rewatchClicked": true,
+          "resumeMsForContinuingViewer": 3898,
+          "stuckOnLoading": false,
+          "diagAfter3s": {
+            "loadingText": false,
+            "watchButton": false,
+            "stopWatchButton": true,
+            "videoElements": [
+              {
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "remote": true,
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ],
+                "w": 1920,
+                "h": 1080
+              }
+            ],
+            "remoteVideo": [
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 1,
+                "pcState": "connected",
+                "id": "da5f14ad",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              }
+            ],
+            "pcs": [
+              {
+                "i": 0,
+                "peer": "user-s",
+                "state": "connected"
+              },
+              {
+                "i": 1,
+                "peer": "user-b",
+                "state": "connected"
+              }
+            ]
+          },
+          "diagFinal": {
+            "loadingText": false,
+            "watchButton": false,
+            "stopWatchButton": true,
+            "videoElements": [
+              {
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "remote": true,
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ],
+                "w": 1920,
+                "h": 1080
+              }
+            ],
+            "remoteVideo": [
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 1,
+                "pcState": "connected",
+                "id": "da5f14ad",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              },
+              {
+                "pc": 0,
+                "pcState": "connected",
+                "id": "5a5b256d",
+                "readyState": "live",
+                "muted": false,
+                "dir": "sendrecv"
+              }
+            ],
+            "pcs": [
+              {
+                "i": 0,
+                "peer": "user-s",
+                "state": "connected"
+              },
+              {
+                "i": 1,
+                "peer": "user-b",
+                "state": "connected"
+              }
+            ]
+          },
+          "engineA": {
+            "members": [
+              {
+                "id": "user-s",
+                "streaming": true,
+                "streamId": "7666eaaa"
+              },
+              {
+                "id": "user-a",
+                "streaming": false
+              },
+              {
+                "id": "user-b",
+                "streaming": false
+              }
+            ],
+            "videoStreams": [
+              {
+                "id": "user-s",
+                "streamId": "670e8e38",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "5a5b256d",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              },
+              {
+                "id": "user-b",
+                "streamId": "eed53ea4",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "da5f14ad",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              }
+            ],
+            "remoteTrackStreams": [
+              {
+                "id": "5a5b256d",
+                "streamIds": []
+              },
+              {
+                "id": "da5f14ad",
+                "streamIds": []
+              },
+              {
+                "id": "5a5b256d",
+                "streamIds": [
+                  "73f34c7b"
+                ]
+              },
+              {
+                "id": "5a5b256d",
+                "streamIds": [
+                  "e293cae6"
+                ]
+              },
+              {
+                "id": "5a5b256d",
+                "streamIds": [
+                  "7666eaaa"
+                ]
+              }
+            ]
+          },
+          "engineS": {
+            "members": [
+              {
+                "id": "user-s",
+                "streaming": true,
+                "streamId": "7666eaaa"
+              },
+              {
+                "id": "user-a",
+                "streaming": false
+              },
+              {
+                "id": "user-b",
+                "streaming": false
+              }
+            ],
+            "videoStreams": [
+              {
+                "id": "user-a",
+                "streamId": "5cc26122",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "fe648c2f",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              },
+              {
+                "id": "user-b",
+                "streamId": "a6f92bd9",
+                "active": true,
+                "tracks": [
+                  {
+                    "id": "2816aab9",
+                    "readyState": "live",
+                    "muted": false
+                  }
+                ]
+              }
+            ],
+            "remoteTrackStreams": [
+              {
+                "id": "fe648c2f",
+                "streamIds": []
+              },
+              {
+                "id": "2816aab9",
+                "streamIds": []
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "A": {
+      "rows": [
+        {
+          "listener": "A",
+          "from": "S",
+          "role": "mic",
+          "mid": "0",
+          "heard": "300Hz(S)",
+          "db": {
+            "300": -24.2,
+            "600": -99.1,
+            "900": -120,
+            "1200": -122.9
+          },
+          "floor": -146.2,
+          "muted": false
+        },
+        {
+          "listener": "A",
+          "from": "S",
+          "role": "share",
+          "mid": "2",
+          "heard": "1200Hz(S-yayın)",
+          "db": {
+            "300": -138.5,
+            "600": -133.1,
+            "900": -108.8,
+            "1200": -24.2
+          },
+          "floor": -146.3,
+          "muted": false
+        },
+        {
+          "listener": "A",
+          "from": "B",
+          "role": "mic",
+          "mid": "0",
+          "heard": "900Hz(B)",
+          "db": {
+            "300": -126.2,
+            "600": -109.9,
+            "900": -24.7,
+            "1200": -124.6
+          },
+          "floor": -146.1,
+          "muted": false
+        },
+        {
+          "listener": "B",
+          "from": "S",
+          "role": "mic",
+          "mid": "0",
+          "heard": "300Hz(S)",
+          "db": {
+            "300": -24.2,
+            "600": -99.1,
+            "900": -120,
+            "1200": -122.9
+          },
+          "floor": -146.1,
+          "muted": false
+        },
+        {
+          "listener": "B",
+          "from": "S",
+          "role": "share",
+          "mid": "2",
+          "heard": "1200Hz(S-yayın)",
+          "db": {
+            "300": -138.9,
+            "600": -132.9,
+            "900": -108.9,
+            "1200": -24.2
+          },
+          "floor": -146.1,
+          "muted": false
+        },
+        {
+          "listener": "B",
+          "from": "A",
+          "role": "mic",
+          "mid": "0",
+          "heard": "600Hz(A)",
+          "db": {
+            "300": -107.5,
+            "600": -24.7,
+            "900": -121.6,
+            "1200": -123.3
+          },
+          "floor": -146.5,
+          "muted": false
+        },
+        {
+          "listener": "S",
+          "from": "A",
+          "role": "mic",
+          "mid": "0",
+          "heard": "600Hz(A)",
+          "db": {
+            "300": -107.9,
+            "600": -24.7,
+            "900": -121.1,
+            "1200": -125.5
+          },
+          "floor": -146.6,
+          "muted": false
+        },
+        {
+          "listener": "S",
+          "from": "A",
+          "role": "share",
+          "mid": "2",
+          "heard": "-",
+          "db": {
+            "300": -200,
+            "600": -200,
+            "900": -200,
+            "1200": -200
+          },
+          "floor": -200,
+          "muted": true
+        },
+        {
+          "listener": "S",
+          "from": "B",
+          "role": "mic",
+          "mid": "0",
+          "heard": "900Hz(B)",
+          "db": {
+            "300": -125.9,
+            "600": -109.6,
+            "900": -24.7,
+            "1200": -125.2
+          },
+          "floor": -146.3,
+          "muted": false
+        },
+        {
+          "listener": "S",
+          "from": "B",
+          "role": "share",
+          "mid": "2",
+          "heard": "-",
+          "db": {
+            "300": -200,
+            "600": -200,
+            "900": -200,
+            "1200": -200
+          },
+          "floor": -200,
+          "muted": true
+        },
+        {
+          "listener": "S (giden → A)",
+          "from": "S",
+          "role": "mic",
+          "mid": "0",
+          "heard": "300Hz(S)",
+          "db": {
+            "300": -24.2,
+            "600": -123.6,
+            "900": -132.7,
+            "1200": -138.3
+          },
+          "floor": -154.8
+        },
+        {
+          "listener": "S (giden → A)",
+          "from": "S",
+          "role": "share",
+          "mid": "2",
+          "heard": "1200Hz(S-yayın)",
+          "db": {
+            "300": -127.1,
+            "600": -125.1,
+            "900": -119.9,
+            "1200": -24.2
+          },
+          "floor": -142
+        },
+        {
+          "listener": "S (giden → B)",
+          "from": "S",
+          "role": "mic",
+          "mid": "0",
+          "heard": "300Hz(S)",
+          "db": {
+            "300": -24.2,
+            "600": -146.1,
+            "900": -165,
+            "1200": -163.6
+          },
+          "floor": -196
+        },
+        {
+          "listener": "S (giden → B)",
+          "from": "S",
+          "role": "share",
+          "mid": "2",
+          "heard": "1200Hz(S-yayın)",
+          "db": {
+            "300": -165.3,
+            "600": -165.8,
+            "900": -147.2,
+            "1200": -24.2
+          },
+          "floor": -191.4
+        }
+      ],
+      "checks": [
+        {
+          "name": "A: S yayın sesi izi var",
+          "ok": true,
+          "detail": "1 iz"
+        },
+        {
+          "name": "A: yayın sesinde 1200 Hz var",
+          "ok": true,
+          "detail": "-24.2 dB (taban -146.3)"
+        },
+        {
+          "name": "A: yayın sesinde kendi sesi (600 Hz) YOK",
+          "ok": true,
+          "detail": "-133.1 dB"
+        },
+        {
+          "name": "A: yayın sesinde S mikrofonu (300 Hz) YOK",
+          "ok": true,
+          "detail": "-138.5 dB"
+        },
+        {
+          "name": "A: yayın sesinde B (900 Hz) YOK",
+          "ok": true,
+          "detail": "-108.8 dB"
+        },
+        {
+          "name": "A: S mikrofonunu (300 Hz) duyuyor",
+          "ok": true,
+          "detail": "-24.2 dB"
+        },
+        {
+          "name": "A: S mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-122.9 dB"
+        },
+        {
+          "name": "A: B mikrofonunu (900 Hz) duyuyor",
+          "ok": true,
+          "detail": "-24.7 dB"
+        },
+        {
+          "name": "A: B mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-124.6 dB"
+        },
+        {
+          "name": "B: S yayın sesi izi var",
+          "ok": true,
+          "detail": "1 iz"
+        },
+        {
+          "name": "B: yayın sesinde 1200 Hz var",
+          "ok": true,
+          "detail": "-24.2 dB (taban -146.1)"
+        },
+        {
+          "name": "B: yayın sesinde kendi sesi (900 Hz) YOK",
+          "ok": true,
+          "detail": "-108.9 dB"
+        },
+        {
+          "name": "B: yayın sesinde S mikrofonu (300 Hz) YOK",
+          "ok": true,
+          "detail": "-138.9 dB"
+        },
+        {
+          "name": "B: yayın sesinde A (600 Hz) YOK",
+          "ok": true,
+          "detail": "-132.9 dB"
+        },
+        {
+          "name": "B: S mikrofonunu (300 Hz) duyuyor",
+          "ok": true,
+          "detail": "-24.2 dB"
+        },
+        {
+          "name": "B: S mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-122.9 dB"
+        },
+        {
+          "name": "B: A mikrofonunu (600 Hz) duyuyor",
+          "ok": true,
+          "detail": "-24.7 dB"
+        },
+        {
+          "name": "B: A mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-123.3 dB"
+        },
+        {
+          "name": "S: A mikrofonunu (600 Hz) duyuyor",
+          "ok": true,
+          "detail": "-24.7 dB"
+        },
+        {
+          "name": "S: B mikrofonunu (900 Hz) duyuyor",
+          "ok": true,
+          "detail": "-24.7 dB"
+        },
+        {
+          "name": "S: giden yayın sesi izi var",
+          "ok": true,
+          "detail": "2 gönderici"
+        },
+        {
+          "name": "S → A: giden yayın sesi yalnızca 1200 Hz",
+          "ok": true,
+          "detail": "1200"
+        },
+        {
+          "name": "S → B: giden yayın sesi yalnızca 1200 Hz",
+          "ok": true,
+          "detail": "1200"
+        },
+        {
+          "name": "S → A: giden mikrofon yalnızca 300 Hz",
+          "ok": true,
+          "detail": "300"
+        },
+        {
+          "name": "S → B: giden mikrofon yalnızca 300 Hz",
+          "ok": true,
+          "detail": "300"
+        }
+      ],
+      "displayAudioConstraints": {
+        "echoCancellation": false,
+        "noiseSuppression": false,
+        "autoGainControl": false,
+        "channelCount": 2,
+        "sampleRate": 48000,
+        "restrictOwnAudio": true,
+        "suppressLocalAudioPlayback": false
+      },
+      "firstCaptureRequest": {
+        "at": 6978.100000000093,
+        "width": 1280,
+        "height": 720,
+        "fps": 30,
+        "audio": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false,
+          "channelCount": 2,
+          "sampleRate": 48000,
+          "restrictOwnAudio": true,
+          "suppressLocalAudioPlayback": false
+        },
+        "systemAudio": "include"
+      },
+      "raw": {
+        "received": {
+          "S": [
+            {
+              "pc": 0,
+              "peer": "user-a",
+              "mid": "0",
+              "role": "mic",
+              "direction": "sendrecv",
+              "tones": {
+                "300": -107.9,
+                "600": -24.7,
+                "900": -121.1,
+                "1200": -125.5
+              },
+              "floor": -146.6,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            },
+            {
+              "pc": 0,
+              "peer": "user-a",
+              "mid": "2",
+              "role": "share",
+              "direction": "sendonly",
+              "tones": {
+                "300": -200,
+                "600": -200,
+                "900": -200,
+                "1200": -200
+              },
+              "floor": -200,
+              "muted": true,
+              "readyState": "live",
+              "pcHasVideo": true
+            },
+            {
+              "pc": 1,
+              "peer": "user-b",
+              "mid": "0",
+              "role": "mic",
+              "direction": "sendrecv",
+              "tones": {
+                "300": -125.9,
+                "600": -109.6,
+                "900": -24.7,
+                "1200": -125.2
+              },
+              "floor": -146.3,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            },
+            {
+              "pc": 1,
+              "peer": "user-b",
+              "mid": "2",
+              "role": "share",
+              "direction": "sendonly",
+              "tones": {
+                "300": -200,
+                "600": -200,
+                "900": -200,
+                "1200": -200
+              },
+              "floor": -200,
+              "muted": true,
+              "readyState": "live",
+              "pcHasVideo": true
+            }
+          ],
+          "A": [
+            {
+              "pc": 0,
+              "peer": "user-s",
+              "mid": "0",
+              "role": "mic",
+              "direction": "sendrecv",
+              "tones": {
+                "300": -24.2,
+                "600": -99.1,
+                "900": -120,
+                "1200": -122.9
+              },
+              "floor": -146.2,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            },
+            {
+              "pc": 0,
+              "peer": "user-s",
+              "mid": "2",
+              "role": "share",
+              "direction": "recvonly",
+              "tones": {
+                "300": -138.5,
+                "600": -133.1,
+                "900": -108.8,
+                "1200": -24.2
+              },
+              "floor": -146.3,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            },
+            {
+              "pc": 1,
+              "peer": "user-b",
+              "mid": "0",
+              "role": "mic",
+              "direction": "sendrecv",
+              "tones": {
+                "300": -126.2,
+                "600": -109.9,
+                "900": -24.7,
+                "1200": -124.6
+              },
+              "floor": -146.1,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            }
+          ],
+          "B": [
+            {
+              "pc": 0,
+              "peer": "user-s",
+              "mid": "0",
+              "role": "mic",
+              "direction": "sendrecv",
+              "tones": {
+                "300": -24.2,
+                "600": -99.1,
+                "900": -120,
+                "1200": -122.9
+              },
+              "floor": -146.1,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            },
+            {
+              "pc": 0,
+              "peer": "user-s",
+              "mid": "2",
+              "role": "share",
+              "direction": "recvonly",
+              "tones": {
+                "300": -138.9,
+                "600": -132.9,
+                "900": -108.9,
+                "1200": -24.2
+              },
+              "floor": -146.1,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            },
+            {
+              "pc": 1,
+              "peer": "user-a",
+              "mid": "0",
+              "role": "mic",
+              "direction": "sendrecv",
+              "tones": {
+                "300": -107.5,
+                "600": -24.7,
+                "900": -121.6,
+                "1200": -123.3
+              },
+              "floor": -146.5,
+              "muted": false,
+              "readyState": "live",
+              "pcHasVideo": true
+            }
+          ]
+        },
+        "outgoing": [
+          {
+            "pc": 0,
+            "peer": "user-a",
+            "mid": "0",
+            "role": "mic",
+            "tones": {
+              "300": -24.2,
+              "600": -123.6,
+              "900": -132.7,
+              "1200": -138.3
+            },
+            "floor": -154.8,
+            "muted": false,
+            "readyState": "live"
+          },
+          {
+            "pc": 0,
+            "peer": "user-a",
+            "mid": "2",
+            "role": "share",
+            "tones": {
+              "300": -127.1,
+              "600": -125.1,
+              "900": -119.9,
+              "1200": -24.2
+            },
+            "floor": -142,
+            "muted": false,
+            "readyState": "live"
+          },
+          {
+            "pc": 1,
+            "peer": "user-b",
+            "mid": "0",
+            "role": "mic",
+            "tones": {
+              "300": -24.2,
+              "600": -146.1,
+              "900": -165,
+              "1200": -163.6
+            },
+            "floor": -196,
+            "muted": false,
+            "readyState": "live"
+          },
+          {
+            "pc": 1,
+            "peer": "user-b",
+            "mid": "2",
+            "role": "share",
+            "tones": {
+              "300": -165.3,
+              "600": -165.8,
+              "900": -147.2,
+              "1200": -24.2
+            },
+            "floor": -191.4,
+            "muted": false,
+            "readyState": "live"
+          }
+        ]
+      }
+    },
+    "B": {
+      "runs": [
+        {
+          "selected": {
+            "resolution": 720,
+            "fps": 30
+          },
+          "name": "720p30",
+          "liveChange": {
+            "label": "720p30 canlı değişim",
+            "seconds": 6,
+            "sender": {
+              "frameWidthMedian": 1280,
+              "frameHeightMedian": 720,
+              "frameHeightMin": 720,
+              "fpsMedian": 30,
+              "fpsMean": 30.1,
+              "captureFpsMedian": 30,
+              "captureHeightMedian": 720,
+              "bitrateKbpsMedian": 1588,
+              "bitrateKbpsMean": 1646,
+              "availableOutgoingKbpsMedian": 6197,
+              "qualityLimitationReasons": {
+                "none": 7
+              },
+              "qualityLimitationDurations": {
+                "bandwidth": 0,
+                "cpu": 0,
+                "none": 39.337,
+                "other": 0
+              },
+              "codec": "video/H264",
+              "targetBitrateKbps": 3000
+            },
+            "receiver": {
+              "frameWidthMedian": 1280,
+              "frameHeightMedian": 720,
+              "fpsMedian": 30,
+              "fpsMean": 30,
+              "framesDecoded": 182,
+              "framesDropped": 0,
+              "freezeCount": 0,
+              "totalFreezesDuration": 0,
+              "pauseCount": 0,
+              "jitterMsMedian": 5,
+              "packetsLost": 0,
+              "packetsReceived": 1162,
+              "jitterBufferMsAvg": 24.3,
+              "codec": "video/H264"
+            },
+            "senderParams": [
+              {
+                "pc": 0,
+                "peer": "user-a",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 3000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "pc": 1,
+                "peer": "user-b",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 3000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "match": {
+              "resolution": true,
+              "fps": true
+            }
+          },
+          "restart": {
+            "label": "720p30 yeniden başlatma",
+            "seconds": 15,
+            "sender": {
+              "frameWidthMedian": 1280,
+              "frameHeightMedian": 720,
+              "frameHeightMin": 720,
+              "fpsMedian": 30,
+              "fpsMean": 29.9,
+              "captureFpsMedian": 30,
+              "captureHeightMedian": 720,
+              "bitrateKbpsMedian": 1390,
+              "bitrateKbpsMean": 1504,
+              "availableOutgoingKbpsMedian": 5602,
+              "qualityLimitationReasons": {
+                "none": 16
+              },
+              "qualityLimitationDurations": {
+                "bandwidth": 2.45,
+                "cpu": 0,
+                "none": 65.277,
+                "other": 0
+              },
+              "codec": "video/H264",
+              "targetBitrateKbps": 3000
+            },
+            "receiver": {
+              "frameWidthMedian": 1280,
+              "frameHeightMedian": 720,
+              "fpsMedian": 30,
+              "fpsMean": 30,
+              "framesDecoded": 454,
+              "framesDropped": 0,
+              "freezeCount": 0,
+              "totalFreezesDuration": 0,
+              "pauseCount": 0,
+              "jitterMsMedian": 4,
+              "packetsLost": 0,
+              "packetsReceived": 2657,
+              "jitterBufferMsAvg": 31.9,
+              "codec": "video/H264"
+            },
+            "captureRequest": {
+              "at": 45225.40000000037,
+              "width": 1280,
+              "height": 720,
+              "fps": 30,
+              "audio": {
+                "echoCancellation": false,
+                "noiseSuppression": false,
+                "autoGainControl": false,
+                "channelCount": 2,
+                "sampleRate": 48000,
+                "restrictOwnAudio": true,
+                "suppressLocalAudioPlayback": false
+              },
+              "systemAudio": "include"
+            },
+            "senderParams": [
+              {
+                "pc": 0,
+                "peer": "user-a",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 3000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "pc": 1,
+                "peer": "user-b",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 3000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "match": {
+              "resolution": true,
+              "fps": true
+            }
+          }
+        },
+        {
+          "selected": {
+            "resolution": 1080,
+            "fps": 30
+          },
+          "name": "1080p30",
+          "liveChange": {
+            "label": "1080p30 canlı değişim",
+            "seconds": 6,
+            "sender": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "frameHeightMin": 1080,
+              "fpsMedian": 17,
+              "fpsMean": 17.6,
+              "captureFpsMedian": 30,
+              "captureHeightMedian": 1080,
+              "bitrateKbpsMedian": 1894,
+              "bitrateKbpsMean": 1842,
+              "availableOutgoingKbpsMedian": 5463,
+              "qualityLimitationReasons": {
+                "none": 7
+              },
+              "qualityLimitationDurations": {
+                "bandwidth": 2.45,
+                "cpu": 0,
+                "none": 78.533,
+                "other": 0
+              },
+              "codec": "video/H264",
+              "targetBitrateKbps": 4884
+            },
+            "receiver": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "fpsMedian": 17,
+              "fpsMean": 17.4,
+              "framesDecoded": 106,
+              "framesDropped": 0,
+              "freezeCount": 0,
+              "totalFreezesDuration": 0,
+              "pauseCount": 0,
+              "jitterMsMedian": 12,
+              "packetsLost": 0,
+              "packetsReceived": 1239,
+              "jitterBufferMsAvg": 0.7,
+              "codec": "video/H264"
+            },
+            "senderParams": [
+              {
+                "pc": 0,
+                "peer": "user-a",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 6000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "pc": 1,
+                "peer": "user-b",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 6000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "match": {
+              "resolution": true,
+              "fps": false
+            }
+          },
+          "restart": {
+            "label": "1080p30 yeniden başlatma",
+            "seconds": 15,
+            "sender": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "frameHeightMin": 1080,
+              "fpsMedian": 17,
+              "fpsMean": 17.1,
+              "captureFpsMedian": 30,
+              "captureHeightMedian": 1080,
+              "bitrateKbpsMedian": 1827,
+              "bitrateKbpsMean": 1870,
+              "availableOutgoingKbpsMedian": 5617,
+              "qualityLimitationReasons": {
+                "none": 16
+              },
+              "qualityLimitationDurations": {
+                "bandwidth": 5.109,
+                "cpu": 0,
+                "none": 104.515,
+                "other": 0
+              },
+              "codec": "video/H264",
+              "targetBitrateKbps": 4770
+            },
+            "receiver": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "fpsMedian": 17,
+              "fpsMean": 16.9,
+              "framesDecoded": 257,
+              "framesDropped": 0,
+              "freezeCount": 0,
+              "totalFreezesDuration": 0,
+              "pauseCount": 0,
+              "jitterMsMedian": 13,
+              "packetsLost": 0,
+              "packetsReceived": 3135,
+              "jitterBufferMsAvg": 8.8,
+              "codec": "video/H264"
+            },
+            "captureRequest": {
+              "at": 86892,
+              "width": 1920,
+              "height": 1080,
+              "fps": 30,
+              "audio": {
+                "echoCancellation": false,
+                "noiseSuppression": false,
+                "autoGainControl": false,
+                "channelCount": 2,
+                "sampleRate": 48000,
+                "restrictOwnAudio": true,
+                "suppressLocalAudioPlayback": false
+              },
+              "systemAudio": "include"
+            },
+            "senderParams": [
+              {
+                "pc": 0,
+                "peer": "user-a",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 6000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "pc": 1,
+                "peer": "user-b",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 6000000,
+                        "maxFramerate": 30,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "match": {
+              "resolution": true,
+              "fps": false
+            }
+          }
+        },
+        {
+          "selected": {
+            "resolution": 1080,
+            "fps": 60
+          },
+          "name": "1080p60",
+          "liveChange": {
+            "label": "1080p60 canlı değişim",
+            "seconds": 6,
+            "sender": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "frameHeightMin": 1080,
+              "fpsMedian": 16,
+              "fpsMean": 15.9,
+              "captureFpsMedian": 30,
+              "captureHeightMedian": 1080,
+              "bitrateKbpsMedian": 1926,
+              "bitrateKbpsMean": 1933,
+              "availableOutgoingKbpsMedian": 5433,
+              "qualityLimitationReasons": {
+                "cpu": 7
+              },
+              "qualityLimitationDurations": {
+                "bandwidth": 5.109,
+                "cpu": 9.584,
+                "none": 108.804,
+                "other": 0
+              },
+              "codec": "video/H264",
+              "targetBitrateKbps": 4854
+            },
+            "receiver": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "fpsMedian": 16,
+              "fpsMean": 16,
+              "framesDecoded": 95,
+              "framesDropped": 0,
+              "freezeCount": 0,
+              "totalFreezesDuration": 0,
+              "pauseCount": 0,
+              "jitterMsMedian": 12,
+              "packetsLost": 0,
+              "packetsReceived": 1319,
+              "jitterBufferMsAvg": 16.1,
+              "codec": "video/H264"
+            },
+            "senderParams": [
+              {
+                "pc": 0,
+                "peer": "user-a",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 9000000,
+                        "maxFramerate": 60,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "pc": 1,
+                "peer": "user-b",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 9000000,
+                        "maxFramerate": 60,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "match": {
+              "resolution": true,
+              "fps": false
+            }
+          },
+          "restart": {
+            "label": "1080p60 yeniden başlatma",
+            "seconds": 15,
+            "sender": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "frameHeightMin": 1080,
+              "fpsMedian": 15,
+              "fpsMean": 15.1,
+              "captureFpsMedian": 20,
+              "captureHeightMedian": 1080,
+              "bitrateKbpsMedian": 1853,
+              "bitrateKbpsMean": 1871,
+              "availableOutgoingKbpsMedian": 5420,
+              "qualityLimitationReasons": {
+                "cpu": 16
+              },
+              "qualityLimitationDurations": {
+                "bandwidth": 7.46,
+                "cpu": 35.778,
+                "none": 110.367,
+                "other": 0
+              },
+              "codec": "video/H264",
+              "targetBitrateKbps": 5237
+            },
+            "receiver": {
+              "frameWidthMedian": 1920,
+              "frameHeightMedian": 1080,
+              "fpsMedian": 15,
+              "fpsMean": 15.1,
+              "framesDecoded": 228,
+              "framesDropped": 0,
+              "freezeCount": 0,
+              "totalFreezesDuration": 0,
+              "pauseCount": 0,
+              "jitterMsMedian": 18,
+              "packetsLost": 0,
+              "packetsReceived": 3146,
+              "jitterBufferMsAvg": 29.4,
+              "codec": "video/H264"
+            },
+            "captureRequest": {
+              "at": 129658,
+              "width": 1920,
+              "height": 1080,
+              "fps": 60,
+              "audio": {
+                "echoCancellation": false,
+                "noiseSuppression": false,
+                "autoGainControl": false,
+                "channelCount": 2,
+                "sampleRate": 48000,
+                "restrictOwnAudio": true,
+                "suppressLocalAudioPlayback": false
+              },
+              "systemAudio": "include"
+            },
+            "senderParams": [
+              {
+                "pc": 0,
+                "peer": "user-a",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 9000000,
+                        "maxFramerate": 60,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "pc": 1,
+                "peer": "user-b",
+                "video": [
+                  {
+                    "mid": "1",
+                    "hasTrack": true,
+                    "contentHint": "detail",
+                    "degradationPreference": "maintain-resolution",
+                    "encodings": [
+                      {
+                        "maxBitrate": 9000000,
+                        "maxFramerate": 60,
+                        "scaleResolutionDownBy": 1,
+                        "priority": "high"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "match": {
+              "resolution": true,
+              "fps": false
+            }
+          }
+        }
+      ]
+    },
+    "C": {
+      "normal": {
+        "label": "1080p60 uzun yayın",
+        "seconds": 30,
+        "sender": {
+          "frameWidthMedian": 1920,
+          "frameHeightMedian": 1080,
+          "frameHeightMin": 1080,
+          "fpsMedian": 7,
+          "fpsMean": 8.6,
+          "captureFpsMedian": 8,
+          "captureHeightMedian": 1080,
+          "bitrateKbpsMedian": 1439,
+          "bitrateKbpsMean": 1596,
+          "availableOutgoingKbpsMedian": 5264,
+          "qualityLimitationReasons": {
+            "cpu": 31
+          },
+          "qualityLimitationDurations": {
+            "bandwidth": 7.46,
+            "cpu": 67.109,
+            "none": 110.367,
+            "other": 0
+          },
+          "codec": "video/H264",
+          "targetBitrateKbps": 4429
+        },
+        "receiver": {
+          "frameWidthMedian": 1920,
+          "frameHeightMedian": 1080,
+          "fpsMedian": 7,
+          "fpsMean": 8.7,
+          "framesDecoded": 258,
+          "framesDropped": 0,
+          "freezeCount": 0,
+          "totalFreezesDuration": 0,
+          "pauseCount": 0,
+          "jitterMsMedian": 27,
+          "packetsLost": 0,
+          "packetsReceived": 5313,
+          "jitterBufferMsAvg": 42,
+          "codec": "video/H264"
+        },
+        "frameIntervals": {
+          "ownTestElement": false,
+          "durationMs": 31338,
+          "callbacks": 266,
+          "presentedFrames": 265,
+          "mean": 117.8,
+          "p50": 116.6,
+          "p95": 183.3,
+          "p99": 200,
+          "max": 216.7,
+          "over100ms": 151,
+          "over250ms": 0,
+          "over1000ms": 0,
+          "width": 1920,
+          "height": 1080
+        }
+      },
+      "throttled": {
+        "label": "1080p60 CDP 2 Mbps/50 ms",
+        "seconds": 20,
+        "sender": {
+          "frameWidthMedian": 1920,
+          "frameHeightMedian": 1080,
+          "frameHeightMin": 1080,
+          "fpsMedian": 7,
+          "fpsMean": 5.9,
+          "captureFpsMedian": 7,
+          "captureHeightMedian": 1080,
+          "bitrateKbpsMedian": 1084,
+          "bitrateKbpsMean": 1248,
+          "availableOutgoingKbpsMedian": 5006,
+          "qualityLimitationReasons": {
+            "cpu": 21
+          },
+          "qualityLimitationDurations": {
+            "bandwidth": 7.46,
+            "cpu": 89.096,
+            "none": 110.367,
+            "other": 0
+          },
+          "codec": "video/H264",
+          "targetBitrateKbps": 4450
+        },
+        "receiver": {
+          "frameWidthMedian": 1920,
+          "frameHeightMedian": 1080,
+          "fpsMedian": 7,
+          "fpsMean": 5.8,
+          "framesDecoded": 119,
+          "framesDropped": 0,
+          "freezeCount": 0,
+          "totalFreezesDuration": 0,
+          "pauseCount": 0,
+          "jitterMsMedian": 32,
+          "packetsLost": 0,
+          "packetsReceived": 2794,
+          "jitterBufferMsAvg": 30.5,
+          "codec": "video/H264"
+        },
+        "frameIntervals": {
+          "ownTestElement": false,
+          "durationMs": 21348,
+          "callbacks": 123,
+          "presentedFrames": 122,
+          "mean": 173.5,
+          "p50": 150,
+          "p95": 299.9,
+          "p99": 400.1,
+          "max": 466.7,
+          "over100ms": 114,
+          "over250ms": 13,
+          "over1000ms": 0,
+          "width": 1920,
+          "height": 1080
+        },
+        "cdpAffectedWebRTC": true
+      }
+    },
+    "E": {
+      "perPhase": [
+        {
+          "phase": "init",
+          "samples": 1,
+          "S": {
+            "cpuCorePctAvg": 13.2,
+            "cpuCorePctMax": 13.2,
+            "cpuTotalPctAvg": 1.6,
+            "memMBAvg": 277,
+            "memMBMax": 277
+          },
+          "A": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 229,
+            "memMBMax": 229
+          },
+          "B": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 232,
+            "memMBMax": 232
+          }
+        },
+        {
+          "phase": "ses-katılım",
+          "samples": 2,
+          "S": {
+            "cpuCorePctAvg": 50.2,
+            "cpuCorePctMax": 77.8,
+            "cpuTotalPctAvg": 6.3,
+            "memMBAvg": 507,
+            "memMBMax": 514
+          },
+          "A": {
+            "cpuCorePctAvg": 53.5,
+            "cpuCorePctMax": 57.5,
+            "cpuTotalPctAvg": 6.7,
+            "memMBAvg": 514,
+            "memMBMax": 587
+          },
+          "B": {
+            "cpuCorePctAvg": 37.7,
+            "cpuCorePctMax": 61.5,
+            "cpuTotalPctAvg": 4.7,
+            "memMBAvg": 448,
+            "memMBMax": 453
+          }
+        },
+        {
+          "phase": "A-ses-matrisi",
+          "samples": 5,
+          "S": {
+            "cpuCorePctAvg": 145.5,
+            "cpuCorePctMax": 183.7,
+            "cpuTotalPctAvg": 18.2,
+            "memMBAvg": 606,
+            "memMBMax": 617
+          },
+          "A": {
+            "cpuCorePctAvg": 25.5,
+            "cpuCorePctMax": 29.9,
+            "cpuTotalPctAvg": 3.2,
+            "memMBAvg": 621,
+            "memMBMax": 630
+          },
+          "B": {
+            "cpuCorePctAvg": 35,
+            "cpuCorePctMax": 54.5,
+            "cpuTotalPctAvg": 4.4,
+            "memMBAvg": 638,
+            "memMBMax": 646
+          }
+        },
+        {
+          "phase": "B-720p30",
+          "samples": 10,
+          "S": {
+            "cpuCorePctAvg": 165.3,
+            "cpuCorePctMax": 192.8,
+            "cpuTotalPctAvg": 20.7,
+            "memMBAvg": 592,
+            "memMBMax": 614
+          },
+          "A": {
+            "cpuCorePctAvg": 27.5,
+            "cpuCorePctMax": 34,
+            "cpuTotalPctAvg": 3.4,
+            "memMBAvg": 587,
+            "memMBMax": 617
+          },
+          "B": {
+            "cpuCorePctAvg": 25.8,
+            "cpuCorePctMax": 34.7,
+            "cpuTotalPctAvg": 3.2,
+            "memMBAvg": 599,
+            "memMBMax": 628
+          }
+        },
+        {
+          "phase": "B-1080p30",
+          "samples": 8,
+          "S": {
+            "cpuCorePctAvg": 233,
+            "cpuCorePctMax": 266.5,
+            "cpuTotalPctAvg": 29.1,
+            "memMBAvg": 701,
+            "memMBMax": 734
+          },
+          "A": {
+            "cpuCorePctAvg": 40,
+            "cpuCorePctMax": 47.9,
+            "cpuTotalPctAvg": 5,
+            "memMBAvg": 574,
+            "memMBMax": 597
+          },
+          "B": {
+            "cpuCorePctAvg": 41,
+            "cpuCorePctMax": 45,
+            "cpuTotalPctAvg": 5.1,
+            "memMBAvg": 586,
+            "memMBMax": 610
+          }
+        },
+        {
+          "phase": "B-1080p60",
+          "samples": 6,
+          "S": {
+            "cpuCorePctAvg": 265.4,
+            "cpuCorePctMax": 293.3,
+            "cpuTotalPctAvg": 33.2,
+            "memMBAvg": 798,
+            "memMBMax": 826
+          },
+          "A": {
+            "cpuCorePctAvg": 41.7,
+            "cpuCorePctMax": 46.3,
+            "cpuTotalPctAvg": 5.2,
+            "memMBAvg": 585,
+            "memMBMax": 606
+          },
+          "B": {
+            "cpuCorePctAvg": 36.5,
+            "cpuCorePctMax": 42.3,
+            "cpuTotalPctAvg": 4.6,
+            "memMBAvg": 591,
+            "memMBMax": 614
+          }
+        },
+        {
+          "phase": "C-donma",
+          "samples": 4,
+          "S": {
+            "cpuCorePctAvg": 231.1,
+            "cpuCorePctMax": 247.8,
+            "cpuTotalPctAvg": 28.9,
+            "memMBAvg": 810,
+            "memMBMax": 815
+          },
+          "A": {
+            "cpuCorePctAvg": 34.6,
+            "cpuCorePctMax": 40.5,
+            "cpuTotalPctAvg": 4.3,
+            "memMBAvg": 582,
+            "memMBMax": 583
+          },
+          "B": {
+            "cpuCorePctAvg": 30.3,
+            "cpuCorePctMax": 32.8,
+            "cpuTotalPctAvg": 3.8,
+            "memMBAvg": 589,
+            "memMBMax": 589
+          }
+        },
+        {
+          "phase": "C-kısıtlı",
+          "samples": 1,
+          "S": {
+            "cpuCorePctAvg": 199.3,
+            "cpuCorePctMax": 199.3,
+            "cpuTotalPctAvg": 24.9,
+            "memMBAvg": 814,
+            "memMBMax": 814
+          },
+          "A": {
+            "cpuCorePctAvg": 31.3,
+            "cpuCorePctMax": 31.3,
+            "cpuTotalPctAvg": 3.9,
+            "memMBAvg": 581,
+            "memMBMax": 581
+          },
+          "B": {
+            "cpuCorePctAvg": 31.7,
+            "cpuCorePctMax": 31.7,
+            "cpuTotalPctAvg": 4,
+            "memMBAvg": 590,
+            "memMBMax": 590
+          }
+        }
+      ]
+    }
+  },
+  "errors": [],
+  "browser": "159.0.8154.6",
+  "finishedAt": "2026-11-19T16:14:02.178Z"
+}

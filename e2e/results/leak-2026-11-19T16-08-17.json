@@ -1,0 +1,257 @@
+{
+  "label": "leak",
+  "appSource": "çalışma ağacı (commit edilmemiş değişiklikler dahil)",
+  "startedAt": "2026-11-19T16:08:17.169Z",
+  "quick": false,
+  "durations": {
+    "qualitySample": 60,
+    "liveSample": 10,
+    "freeze": 150,
+    "throttled": 90
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "L": {
+      "checks": [
+        {
+          "name": "Benzetim: bekçiden önce A yayın sesinde 600 veya 900 Hz var",
+          "ok": true,
+          "detail": "[{\"tones\":{\"300\":-99.5,\"600\":-30.8,\"900\":-34,\"1200\":-24.2},\"floor\":-131.2,\"heard\":[600,900,1200]}]"
+        },
+        {
+          "name": "S: sızıntı bekçisi yayın sesini kesti",
+          "ok": true,
+          "detail": "skor 0.952, gecikme 21 ms, yayın başından 8028 ms"
+        },
+        {
+          "name": "S: giden yayın sesi göndericisi boş",
+          "ok": true,
+          "detail": "0 iz"
+        },
+        {
+          "name": "A: kesildikten sonra yayın sesinde 600 Hz YOK",
+          "ok": true,
+          "detail": "[-113.7]"
+        },
+        {
+          "name": "A: kesildikten sonra yayın sesinde 900 Hz YOK",
+          "ok": true,
+          "detail": "[-106.2]"
+        },
+        {
+          "name": "B: kesildikten sonra yayın sesinde 600 Hz YOK",
+          "ok": true,
+          "detail": "[-112.6]"
+        },
+        {
+          "name": "B: kesildikten sonra yayın sesinde 900 Hz YOK",
+          "ok": true,
+          "detail": "[-106.1]"
+        }
+      ],
+      "detectMs": 8028,
+      "leak": {
+        "label": "yayinci",
+        "score": 0.952,
+        "lagMs": 21,
+        "refActive": 0.79,
+        "refs": 2,
+        "at": 1795104525913
+      },
+      "before": {
+        "A": [
+          {
+            "tones": {
+              "300": -99.5,
+              "600": -30.8,
+              "900": -34,
+              "1200": -24.2
+            },
+            "floor": -131.2,
+            "heard": [
+              600,
+              900,
+              1200
+            ]
+          }
+        ],
+        "B": [
+          {
+            "tones": {
+              "300": -98.7,
+              "600": -30.7,
+              "900": -33.6,
+              "1200": -24.2
+            },
+            "floor": -131.2,
+            "heard": [
+              600,
+              900,
+              1200
+            ]
+          }
+        ]
+      },
+      "after": {
+        "A": [
+          {
+            "tones": {
+              "300": -177.6,
+              "600": -113.7,
+              "900": -106.2,
+              "1200": -96.4
+            },
+            "floor": -205.3,
+            "heard": []
+          }
+        ],
+        "B": [
+          {
+            "tones": {
+              "300": -176.8,
+              "600": -112.6,
+              "900": -106.1,
+              "1200": -96.4
+            },
+            "floor": -205.8,
+            "heard": []
+          }
+        ]
+      },
+      "logs": {
+        "S": {
+          "last": {
+            "yayinci": {
+              "label": "yayinci",
+              "score": 0.952,
+              "lagMs": 21,
+              "refActive": 0.79,
+              "refs": 2,
+              "at": 1795104525913
+            }
+          },
+          "leaks": [
+            {
+              "label": "yayinci",
+              "score": 0.952,
+              "lagMs": 21,
+              "refActive": 0.79,
+              "refs": 2,
+              "at": 1795104525913
+            }
+          ]
+        },
+        "A": {
+          "last": {
+            "izleyici:user-s": {
+              "label": "izleyici:user-s",
+              "score": 0,
+              "lagMs": 0,
+              "refActive": 0,
+              "refs": 1,
+              "at": 1795104533746
+            }
+          },
+          "leaks": []
+        },
+        "B": {
+          "last": {
+            "izleyici:user-s": {
+              "label": "izleyici:user-s",
+              "score": 0,
+              "lagMs": 0,
+              "refActive": 0,
+              "refs": 1,
+              "at": 1795104532928
+            }
+          },
+          "leaks": []
+        },
+        "series": {
+          "S": [
+            "\"label\":\"yayinci\",\"score\":0.905,\"lagMs\":21,\"refActive\":0.76,\"refs\":2,\"at\":1795104524919}",
+            "\"label\":\"yayinci\",\"score\":0.952,\"lagMs\":21,\"refActive\":0.79,\"refs\":2,\"at\":1795104525913}"
+          ],
+          "A": [
+            "\"label\":\"izleyici:user-s\",\"score\":0.082,\"lagMs\":128,\"refActive\":0.6,\"refs\":1,\"at\":1795104528753}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.067,\"lagMs\":128,\"refActive\":0.61,\"refs\":1,\"at\":1795104529746}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.129,\"lagMs\":128,\"refActive\":0.65,\"refs\":1,\"at\":1795104530746}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.158,\"lagMs\":960,\"refActive\":0.66,\"refs\":1,\"at\":1795104531746}",
+            "\"label\":\"izleyici:user-s\",\"score\":0,\"lagMs\":0,\"refActive\":0,\"refs\":1,\"at\":1795104532747}",
+            "\"label\":\"izleyici:user-s\",\"score\":0,\"lagMs\":0,\"refActive\":0,\"refs\":1,\"at\":1795104533746}"
+          ],
+          "B": [
+            "\"label\":\"izleyici:user-s\",\"score\":0.084,\"lagMs\":128,\"refActive\":0.61,\"refs\":1,\"at\":1795104527961}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.059,\"lagMs\":128,\"refActive\":0.63,\"refs\":1,\"at\":1795104528928}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.068,\"lagMs\":917,\"refActive\":0.62,\"refs\":1,\"at\":1795104529928}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.065,\"lagMs\":1216,\"refActive\":0.64,\"refs\":1,\"at\":1795104530928}",
+            "\"label\":\"izleyici:user-s\",\"score\":0.061,\"lagMs\":1152,\"refActive\":0.65,\"refs\":1,\"at\":1795104531929}",
+            "\"label\":\"izleyici:user-s\",\"score\":0,\"lagMs\":0,\"refActive\":0,\"refs\":1,\"at\":1795104532928}"
+          ]
+        }
+      }
+    },
+    "E": {
+      "perPhase": [
+        {
+          "phase": "init",
+          "samples": 1,
+          "S": {
+            "cpuCorePctAvg": 16.4,
+            "cpuCorePctMax": 16.4,
+            "cpuTotalPctAvg": 2.1,
+            "memMBAvg": 267,
+            "memMBMax": 267
+          },
+          "A": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 229,
+            "memMBMax": 229
+          },
+          "B": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 229,
+            "memMBMax": 229
+          }
+        },
+        {
+          "phase": "ses-katılım",
+          "samples": 5,
+          "S": {
+            "cpuCorePctAvg": 96.3,
+            "cpuCorePctMax": 175.5,
+            "cpuTotalPctAvg": 12,
+            "memMBAvg": 536,
+            "memMBMax": 612
+          },
+          "A": {
+            "cpuCorePctAvg": 36.2,
+            "cpuCorePctMax": 51.3,
+            "cpuTotalPctAvg": 4.5,
+            "memMBAvg": 579,
+            "memMBMax": 632
+          },
+          "B": {
+            "cpuCorePctAvg": 36.3,
+            "cpuCorePctMax": 62.9,
+            "cpuTotalPctAvg": 4.5,
+            "memMBAvg": 539,
+            "memMBMax": 630
+          }
+        }
+      ]
+    }
+  },
+  "errors": [],
+  "browser": "159.0.8154.6",
+  "finishedAt": "2026-11-19T16:08:53.885Z"
+}

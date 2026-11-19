@@ -13,6 +13,8 @@
       if (current.aiNoiseSuppression !== false) localStorage.setItem('cord-voice-processing', JSON.stringify({ ...current, aiNoiseSuppression: false }))
     }
     if (cfg.quality && cfg.userId) localStorage.setItem(`cord-stream-quality:${cfg.userId}`, JSON.stringify(cfg.quality))
+    // Sızıntı bekçisi değerlerini window.__duckieLeakGuard'a ve konsola yazsın
+    if (cfg.leak) localStorage.setItem('duckie:debug-audio', '1')
   } catch {}
 
   let ctx = null
@@ -22,14 +24,25 @@
     return ctx
   }
   e2e.audioCtx = audioCtx
-  const toneStream = (freq, extraTracks = []) => {
+  const toneStream = (freq, extraTracks = [], speechLike = false) => {
     const c = audioCtx()
     const osc = c.createOscillator(); osc.frequency.value = freq
     const gain = c.createGain(); gain.gain.value = 0.3
     const dest = c.createMediaStreamDestination()
     osc.connect(gain).connect(dest); osc.start()
+    // Sızıntı benzetimi: zarf karşılaştırması sabit tonda çalışmaz; konuşma gibi 100-300 ms aç, 50-400 ms kapa
+    if (speechLike) {
+      let seed = freq
+      const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32 }
+      const step = on => { gain.gain.setTargetAtTime(on ? 0.3 : 0, c.currentTime, 0.01); setTimeout(() => step(!on), on ? 100 + rand() * 200 : 50 + rand() * 350) }
+      step(true)
+    }
     for (const track of extraTracks) {
-      try { c.createMediaStreamSource(new MediaStream([track])).connect(dest) } catch (er) { e2e.errors.push('mix:' + er.message) }
+      try {
+        // cfg.leakDelayMs: sızan sesler gecikmeli karışır (yayıncı bekçisinin 500 ms aralığı dışında; izleyici bekçisini sınar)
+        const delay = c.createDelay(2); delay.delayTime.value = (cfg.leakDelayMs || 0) / 1000
+        c.createMediaStreamSource(new MediaStream([track])).connect(delay).connect(dest)
+      } catch (er) { e2e.errors.push('mix:' + er.message) }
     }
     return dest.stream
   }
@@ -38,7 +51,7 @@
   const md = navigator.mediaDevices
   const origGUM = md.getUserMedia.bind(md)
   md.getUserMedia = async constraints => {
-    if (constraints?.audio && !constraints?.video) return toneStream(cfg.tone)
+    if (constraints?.audio && !constraints?.video) return toneStream(cfg.tone, [], !!cfg.leak)
     return origGUM(constraints)
   }
 
@@ -83,10 +96,13 @@
     const tracks = [track]
     if (ac) {
       // Gerçek sekme/ekran yakalamasını taklit: restrictOwnAudio istenmediyse sayfanın çaldığı uzak sesler de karışır.
+      // Sızıntı benzetimi (cfg.leak): Windows 10'daki Chrome gibi kısıtı "uygulandı" diye bildirip yine de karıştırır.
       const restrict = typeof ac === 'object' && ac.restrictOwnAudio === true
-      const own = restrict ? [] : e2e.remoteTracks.filter(r => r.kind === 'audio').map(r => r.track)
+      const own = restrict && !cfg.leak ? [] : e2e.remoteTracks.filter(r => r.kind === 'audio').map(r => r.track)
       const audioTrack = toneStream(1200, own).getAudioTracks()[0]
       audioTrack.__e2eShare = true
+      const settings = audioTrack.getSettings.bind(audioTrack)
+      audioTrack.getSettings = () => ({ ...settings(), restrictOwnAudio: restrict })
       tracks.push(audioTrack)
       e2e.shareAudioTrack = audioTrack
     }

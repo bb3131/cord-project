@@ -77,7 +77,7 @@ pub async fn start_system_audio(webview: tauri::Webview, on_audio: Channel<Invok
         let stop = Arc::new(AtomicBool::new(false));
         let audio_stop = stop.clone();
         let thread = std::thread::spawn(move || {
-            if let Err(error) = run_loopback(audio_stop, on_audio.clone(), browser_pid) {
+            if let Err(error) = run_loopback(audio_stop, on_audio.clone(), browser_pid, None) {
                 let _ = on_audio.send(InvokeResponseBody::Json(format!("{{\"error\":{}}}", serde_json::Value::String(error))));
             }
         });
@@ -545,6 +545,8 @@ pub async fn start_screen_capture(
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::new();
         let browser_pid = if audio.unwrap_or(false) { browser_process_id(&webview) } else { None };
+        // Tek pencere paylaşılıyorsa yalnızca o uygulamanın sesi alınır (audio_capture.rs); 0 = süreç bulunamadı
+        let window_pid = match target { Target::Window(hwnd) => Some(window_process_id(hwnd)), Target::Monitor(_) => None };
 
         let video_stop = stop.clone();
         let video_webview = webview.clone();
@@ -592,7 +594,7 @@ pub async fn start_screen_capture(
         if audio.unwrap_or(false) {
             let audio_stop = stop.clone();
             threads.push(std::thread::spawn(move || {
-                if let Err(error) = run_loopback(audio_stop, on_audio.clone(), browser_pid) {
+                if let Err(error) = run_loopback(audio_stop, on_audio.clone(), browser_pid, window_pid) {
                     let _ = on_audio.send(InvokeResponseBody::Json(format!("{{\"error\":{}}}", serde_json::Value::String(error))));
                 }
             }));
@@ -612,8 +614,16 @@ pub async fn start_screen_capture(
 
 // Sistem sesi: Duckie ve WebView2 süreçleri hariç (ayrıntı: audio_capture.rs)
 #[cfg(windows)]
-fn run_loopback(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_pid: Option<u32>) -> Result<(), String> {
-    crate::audio_capture::run(stop, channel, browser_pid)
+fn run_loopback(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_pid: Option<u32>, window_pid: Option<u32>) -> Result<(), String> {
+    crate::audio_capture::run(stop, channel, browser_pid, window_pid)
+}
+
+// Pencereyi açan süreç; bulunamazsa 0
+#[cfg(windows)]
+fn window_process_id(hwnd: win::Handle) -> u32 {
+    let mut pid = 0u32;
+    unsafe { win::GetWindowThreadProcessId(hwnd, &mut pid) };
+    pid
 }
 
 // WebView2'nin tarayıcı sürecinin kimliği: sohbet sesleri bu süreç ağacından çalınır

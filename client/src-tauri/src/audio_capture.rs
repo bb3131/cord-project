@@ -8,8 +8,13 @@
 //   2) Değilse (WebView2 ayrı bir ağaçta çalışıyorsa): ses çalan her uygulama ayrı ayrı "yalnızca bu
 //      uygulama" istemcisiyle yakalanıp karıştırılır; Duckie ve WebView2 ağaçları hiç alınmaz. Sonradan
 //      ses çalmaya başlayan uygulamalar 1,5 sn içinde eklenir.
+//   3) Tek bir pencere paylaşılıyorsa yalnızca o pencerenin uygulaması (süreç ağacı) yakalanır
+//      (INCLUDE_TARGET_PROCESS_TREE). Pencere Duckie'nin ağacındaysa veya Duckie'yi kapsayan bir atasıysa
+//      (ör. Gezgin, terminal) ses hiç gönderilmez.
 // Eskiden bu yöntemler başarısız olunca hoparlörün tüm çıkışı alınıyordu; sohbet sesleri yayına giriyor
 // ve izleyenler kendini duyuyordu. Artık o yola düşülmez: ses ayrılamıyorsa hata bildirilir.
+// Süreç bazlı loopback Windows 10 2004 (yapı 19041) ile geldi. Microsoft belgeleri 20348 diyor; OBS uygulama
+// yakalaması ve Vesktop 19041+ ile çalışıyor. Daha eski yapıda istemci hiç açılmaz, ses kapalı kalır.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +29,28 @@ const RATE: usize = 48_000;
 const CHANNELS: usize = 2;
 const CHUNK_FRAMES: usize = RATE / 50; // 20 ms
 const MAX_BUFFERED: usize = RATE * CHANNELS * 3 / 10; // kaynak başına en çok 300 ms
+const MIN_PROCESS_LOOPBACK_BUILD: u32 = 19041;
+
+#[repr(C)]
+struct OsVersionInfo {
+    size: u32,
+    major: u32,
+    minor: u32,
+    build: u32,
+    platform: u32,
+    csd: [u16; 128],
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    fn RtlGetVersion(info: *mut OsVersionInfo) -> i32;
+}
+
+// Gerçek Windows yapı numarası (GetVersionEx uyumluluk katmanından etkilenmez); okunamazsa 0
+fn windows_build() -> u32 {
+    let mut info = OsVersionInfo { size: std::mem::size_of::<OsVersionInfo>() as u32, major: 0, minor: 0, build: 0, platform: 0, csd: [0; 128] };
+    if unsafe { RtlGetVersion(&mut info) } == 0 { info.build } else { 0 }
+}
 
 // Süreç tablosu: kimlik → üst süreç
 fn process_parents() -> HashMap<u32, u32> {
@@ -90,8 +117,14 @@ fn open_client(process_id: u32, include_tree: bool) -> Result<(AudioClient, wasa
     Ok((client, event, capture))
 }
 
-pub fn run(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_pid: Option<u32>) -> Result<(), String> {
+// window_pid: tek pencere paylaşılıyorsa o pencerenin süreci (GetWindowThreadProcessId; 0 = bulunamadı)
+pub fn run(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_pid: Option<u32>, window_pid: Option<u32>) -> Result<(), String> {
+    let build = windows_build();
+    if build != 0 && build < MIN_PROCESS_LOOPBACK_BUILD {
+        return Err(format!("Bu Windows sürümü (yapı {build}) uygulama sesini ayrı yakalayamıyor; yayın sesi için Windows 10 2004 veya üstü gerekli."));
+    }
     let _ = initialize_mta();
+    // Kendi sürecimiz: WebView2 tarayıcı süreci bunun alt süreci, sohbet sesini çalan ses hizmeti de onun alt süreci
     let own = std::process::id();
     let table = process_table();
     let parents: HashMap<u32, u32> = table.iter().map(|(&pid, (parent, _))| (pid, *parent)).collect();
@@ -102,6 +135,23 @@ pub fn run(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_
         // eskiden körü körüne "içeride" sayılıyordu, ağaç dışındaysa sohbet sesi yayına sızıyordu.
         None => own_tree.iter().any(|pid| table.get(pid).is_some_and(|(_, name)| name == "msedgewebview2.exe")),
     };
+    if let Some(pid) = window_pid {
+        // Pencerenin ağacı Duckie'yi veya WebView2'yi içeriyorsa (pencere Duckie'nin kendisi ya da onu başlatan bir
+        // ata) "bu uygulama" yakalaması sohbet seslerini de alır: ses gönderilmez.
+        let candidate = HashSet::from([pid]);
+        let browser_tree = browser_pid.map(|browser| tree(&parents, browser)).unwrap_or_default();
+        let unsafe_target = pid == 0
+            || own_tree.contains(&pid)
+            || browser_tree.contains(&pid)
+            || is_descendant(&parents, own, &candidate)
+            || browser_pid.is_some_and(|browser| is_descendant(&parents, browser, &candidate));
+        if unsafe_target {
+            return Err("Paylaşılan pencerenin sesi sesli sohbetten ayrılamıyor; yayına ses eklenmedi.".into());
+        }
+        let (client, event, capture) = open_client(pid, true)?;
+        send_info(&channel, "window")?;
+        return pump(client, event, capture, stop, channel);
+    }
     if browser_inside {
         return run_excluding(own, stop, channel);
     }
@@ -113,9 +163,14 @@ pub fn run(stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>, browser_
 
 // 1) Duckie ağacı hariç her şey (tek istemci)
 fn run_excluding(own: u32, stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>) -> Result<(), String> {
-    let format_align = 4 * CHANNELS;
     let (client, event, capture) = open_client(own, false)?;
     send_info(&channel, "exclude")?;
+    pump(client, event, capture, stop, channel)
+}
+
+// Tek istemcinin PCM'ini 20 ms'lik parçalarla arayüze aktar
+fn pump(client: AudioClient, event: wasapi::Handle, capture: wasapi::AudioCaptureClient, stop: Arc<AtomicBool>, channel: Channel<InvokeResponseBody>) -> Result<(), String> {
+    let format_align = 4 * CHANNELS;
     let chunk = CHUNK_FRAMES * format_align;
     let mut queue: VecDeque<u8> = VecDeque::with_capacity(chunk * 4);
     while !stop.load(Ordering::Relaxed) {
