@@ -1,4 +1,4 @@
-# Duckie yayın sesi sızıntı testi (gerçek Windows PC). Yayıncının bilgisayarında çalıştırılır.
+﻿# Duckie yayın sesi sızıntı testi (gerçek Windows PC). Yayıncının bilgisayarında çalıştırılır.
 # Ayrı bir uygulama (PowerShell) sesinden 440 Hz kesik bir ton çalar. Yayın sesinde bu ton DUYULMALI,
 # sesli sohbetteki arkadaşın sesi ise yayından GERİ GELMEMELİ.
 #
