@@ -66,7 +66,7 @@ export async function voiceApi(path, method = 'GET', body) {
   }
   return result
 }
-
+
 function readStreamQuality(userId) {
   try {
     const saved = JSON.parse((userId && localStorage.getItem(`cord-stream-quality:${userId}`)) || '{}')
@@ -153,7 +153,8 @@ export default function VoiceBar() {
   // Oyun içi katman: ses kanalındaki herkes (ben dahil), konuşma ve susturma durumuyla
   const selfSpeaking = useStore(s => s.isSpeaking)
   useEffect(() => {
-    const entry = (user, state) => ({ id: String(user.id), name: user.displayName || user.username || '', avatar: resolveProfileMediaUrl(user.avatar), color: user.avatarColor || '', ...state })
+    // Video avatar katmanda oynatılmaz (hafif kalsın): baş harf gösterilir
+    const entry = (user, state) => ({ id: String(user.id), name: user.displayName || user.username || '', avatar: String(user.avatarMediaType || '').startsWith('video/') ? '' : resolveProfileMediaUrl(user.avatar), color: user.avatarColor || '', ...state })
     const members = voiceJoined && me ? [
       entry(me, { speaking: Boolean(selfSpeaking && !muted), muted: Boolean(muted), deafened: Boolean(deafened) }),
       ...(voiceParticipants || []).filter(participant => participant.user).map(participant => entry(participant.user, { speaking: Boolean(participant.user.voice?.isSpeaking), muted: Boolean(participant.user.voice?.muted), deafened: Boolean(participant.user.voice?.deafened) })),
