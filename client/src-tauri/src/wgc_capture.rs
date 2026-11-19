@@ -82,16 +82,17 @@ extern "system" {
     fn AvRevertMmThreadCharacteristics(handle: *mut c_void) -> i32;
 }
 
-// MMCSS "Capture" görevi, görev içinde düşük öncelik: kare zamanında alınır ama oyunun iş parçacıklarıyla yarışmaz
-struct MmcssGuard(*mut c_void);
+// İş parçacığını bir MMCSS görevine alır; düşünce geri alır. Yakalama: "Capture" + görev içinde düşük öncelik
+// (AVRT_PRIORITY_LOW = -1): kare zamanında alınır ama oyunun iş parçacıklarıyla yarışmaz.
+// Sistem sesi iş parçacığı için: MmcssGuard::new("Pro Audio", 0)
+pub(crate) struct MmcssGuard(*mut c_void);
 
 impl MmcssGuard {
-    fn capture() -> Self {
-        let task: Vec<u16> = "Capture".encode_utf16().chain(std::iter::once(0)).collect();
+    pub(crate) fn new(task: &str, priority: i32) -> Self {
+        let task: Vec<u16> = task.encode_utf16().chain(std::iter::once(0)).collect();
         let mut index = 0u32;
         let handle = unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index) };
-        // AVRT_PRIORITY_LOW = -1
-        if !handle.is_null() { unsafe { AvSetMmThreadPriority(handle, -1) }; }
+        if !handle.is_null() && priority != 0 { unsafe { AvSetMmThreadPriority(handle, priority) }; }
         MmcssGuard(handle)
     }
 }
@@ -787,7 +788,7 @@ pub fn run(
     };
     let _ = ready.send(Ok(()));
     set_limits(0, 0);
-    let _mmcss = MmcssGuard::capture();
+    let _mmcss = MmcssGuard::new("Capture", -1);
     let window = match target { WgcTarget::Window(hwnd) => Some(hwnd), _ => None };
     let mut shared = match (webview, capture.video.clone()) {
         (Some(webview), Some((video, video_context))) => Some(SharedPath::new(webview, video, video_context, window)),
