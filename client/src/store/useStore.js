@@ -86,6 +86,9 @@ function mergeDirectMessages(...groups) {
   })
 }
 
+const GAME_ART_CACHE_KEY = 'duckie:game-art-schema'
+const GAME_ART_CACHE_SCHEMA = '2'
+
 function getMe() {
   try {
     const u = getAuthUser()
@@ -101,6 +104,17 @@ function getMe() {
         u.activity = null
         legacyMusicDataRemoved = true
       }
+      // Oyun görseli önbellek şeması: eski sürümde kaydedilen etkinlik görselleri (yerel Steam
+      // önbelleği, sürümsüz Steam yolları) atılır; güncel görsel sunucudan yeniden gelir
+      try {
+        if (localStorage.getItem(GAME_ART_CACHE_KEY) !== GAME_ART_CACHE_SCHEMA) {
+          if (u.activity?.type === 'game') { u.activity = null; legacyMusicDataRemoved = true }
+          const users = JSON.parse(localStorage.getItem('cord-users') || '{}')
+          for (const cached of Object.values(users)) if (cached?.activity?.type === 'game') cached.activity = null
+          localStorage.setItem('cord-users', JSON.stringify(users))
+          localStorage.setItem(GAME_ART_CACHE_KEY, GAME_ART_CACHE_SCHEMA)
+        }
+      } catch {}
       if (legacyMusicDataRemoved) {
         setAuthUser(u)
         try { if (localStorage.getItem('user')) localStorage.setItem('user', JSON.stringify(u)) } catch {}

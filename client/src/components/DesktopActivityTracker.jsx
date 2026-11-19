@@ -80,19 +80,22 @@ export default function DesktopActivityTracker() {
           source: 'duckie-desktop',
           ...(gameMetadata.current.get(signature) || {}),
           gameStore: detected?.source || null,
-          logoUrl: detected?.logoUrl || gameMetadata.current.get(signature)?.logoUrl || null,
-          catalog: detected?.logoUrl ? 'local-store' : undefined,
+          steamAppId: gameMetadata.current.get(signature)?.steamAppId || detected?.steamAppId || undefined,
+          // Sunucunun çözdüğü güncel resmi görsel önce gelir; yerel mağaza görseli yalnızca o gelene kadar yer tutucudur
+          logoUrl: gameMetadata.current.get(signature)?.logoUrl || (gameMetadata.current.get(signature)?.coverUrl ? null : detected?.logoUrl) || null,
           startedAt: startedAt.current,
           expiresAt: lastPublishedAt.current + ACTIVITY_TTL,
         } : null
         updateMe({ activity })
-        // Prefer artwork already cached by Steam/Epic on this PC. Query the
-        // remote catalog only when there is no local store image available.
-        if (signature && !detected?.logoUrl && !gameMetadata.current.has(signature)) {
+        // Local Steam/Epic cache art can be years old, so it is only a placeholder:
+        // always resolve the current official art on the server (never blocks the UI).
+        if (signature && !gameMetadata.current.has(signature)) {
           const token = getAuthToken()
           if (token && token !== 'local-token') {
+            gameMetadata.current.set(signature, null)
             const query = new URLSearchParams({ name })
-            fetch(apiUrl(`/api/games/metadata?${query}`), {
+            if (detected?.steamAppId) query.set('steam', String(detected.steamAppId))
+            fetch(apiUrl(`/api/game-art?${query}`), {
               headers: { Authorization: `Bearer ${token}` },
               signal: AbortSignal.timeout(15_000),
             }).then(response => response.ok ? response.json() : null).then(result => {
@@ -100,6 +103,8 @@ export default function DesktopActivityTracker() {
               if (!active || !game || lastActivity.current !== signature) return
               const metadata = {
                 gameId: game.id,
+                steamAppId: game.steamAppId || detected?.steamAppId || undefined,
+                artVersion: game.artVersion || null,
                 name: game.name || name,
                 logoUrl: game.logoUrl || null,
                 coverUrl: game.coverUrl || null,
@@ -113,11 +118,12 @@ export default function DesktopActivityTracker() {
               updateMe({ activity: {
                 type: 'game',
                 source: 'duckie-desktop',
+                gameStore: detected?.source || null,
                 startedAt: startedAt.current,
                 expiresAt: Date.now() + ACTIVITY_TTL,
                 ...metadata,
               } })
-            }).catch(() => {})
+            }).catch(() => { if (lastActivity.current === signature) gameMetadata.current.delete(signature) })
           }
         }
       } catch (error) {

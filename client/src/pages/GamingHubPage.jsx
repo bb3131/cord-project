@@ -280,9 +280,8 @@ function collectVoiceLounges(friends, presence, participants) {
 }
 function imageFor(activity) {
   const image = activity?.logoUrl || activity?.image || activity?.artwork || activity?.coverUrl || activity?.thumbnail || activity?.largeImageUrl || activity?.artUrl || activity?.gameImage
-  if (image) return image
-  const steamAppId = String(activity?.steamAppId || '')
-  return /^\d+$/.test(steamAppId) ? `https://cdn.cloudflare.steamstatic.com/steam/apps/${steamAppId}/header.jpg` : ''
+  // Sürümsüz steam/apps/<id>/header.jpg eski görseli verir; güncel görseli sunucu coverUrl olarak doldurur
+  return image || ''
 }
 function GamepadMark() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 8h9a4.5 4.5 0 0 1 4.35 3.35l1.02 3.83a2.4 2.4 0 0 1-3.91 2.38l-2.12-1.8H8.16l-2.12 1.8a2.4 2.4 0 0 1-3.91-2.38l1.02-3.83A4.5 4.5 0 0 1 7.5 8Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="M7 10.5v4M5 12.5h4m6.5-.5h.01m3 2h.01" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg> }
 function launchUrlFor(activity) {

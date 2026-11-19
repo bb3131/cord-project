@@ -7,6 +7,7 @@ import { replaceFileAtomically } from './filePersistence.js'
 import { dataDirectory, dataFile, legacyDataDirectory } from './dataStorage.js'
 import { addCustomBadge, getBadgeCatalogEntries, removeCustomBadge } from './badgeCatalog.js'
 import { normalizeActivity } from './gameCatalog.js'
+import { withCurrentArt } from './gameArt.js'
 import { DeviceProofError, deviceKeyThumbprint, forgetSessionKey, normalizeDeviceKey, proofFromRequest, verifyDeviceProof } from './deviceProof.js'
 
 const scrypt = promisify(scryptCallback)
@@ -174,7 +175,7 @@ async function passwordMatches(password, user) {
 function publicUser(user, includeUserThemeCatalog = false) {
   const sharedActivity = user.activity?.source === 'duckie-desktop' && Number(user.activity.expiresAt) <= Date.now()
     ? null
-    : user.activity || null
+    : withCurrentArt(user.activity) || null
   return {
     id: user.id,
     isBot: Boolean(user.isBot),
@@ -309,7 +310,7 @@ export function getFederatedProfile(userId) {
     activitySharingEnabled: Boolean(user.activitySharingEnabled),
     shareActivityWhenOnline: Boolean(user.shareActivityWhenOnline),
     activity: user.activitySharingEnabled && visiblePresence(user, isAccountOnline(user.id)) !== 'offline'
-      ? user.activity?.source === 'duckie-desktop' && Number(user.activity.expiresAt) <= Date.now() ? null : user.activity || null
+      ? user.activity?.source === 'duckie-desktop' && Number(user.activity.expiresAt) <= Date.now() ? null : withCurrentArt(user.activity) || null
       : null,
     onboardingChoices: publicOnboardingChoices(user.onboardingChoices),
     voice: user.voice || null,
