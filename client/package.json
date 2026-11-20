@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "build:store": "vite build --mode store",
+    "build:desktop": "vite build --mode desktop --outDir dist-desktop",
+    "build:store": "vite build --mode store --outDir dist-desktop",
     "preview": "vite preview",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",

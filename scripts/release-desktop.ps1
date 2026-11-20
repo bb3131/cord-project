@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
   [string]$SigningKeyPath = "",
   [string]$UpdatesDirectory = "",
@@ -72,8 +72,8 @@ foreach ($manifestToCheck in @(
 
 $config.version = $newVersion
 $config.bundle.createUpdaterArtifacts = $true
-$config.bundle.shortDescription = 'Arkadaşlarınla sohbet et ve topluluğunu kur'
-$config.bundle.longDescription = 'Duckie; mesajlaşma, sesli sohbet ve topluluklar için bir iletişim uygulamasıdır.'
+# Açıklamalar tauri.conf.json'da doğru duruyor; burada yeniden yazılmaz. Windows PowerShell 5.1 BOM'suz UTF-8
+# dosyayı ANSI okuduğu için bu satırlar her sürümde Türkçe karakterleri bozuyordu.
 [System.IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 100), $utf8NoBom)
 $packageVersionPattern = [regex]::new('(?ms)(^\[package\]\s*\r?\n.*?^version\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+(")')
 $cargoManifestText = $packageVersionPattern.Replace($cargoManifestText, ('${1}' + $newVersion + '${2}'), 1)
@@ -91,8 +91,18 @@ try {
 
   Push-Location $ProjectRoot
   try {
+    # Derleme önbelleği şişmesin: Duckie'nin eski derleme kopyaları ve eski ara kurulum dosyaları silinir.
+    # Bağımlılıkların (tauri, windows, ...) önbelleği kalır; derleme yavaşlamaz.
+    cargo clean --release --package duckie --manifest-path $cargoManifestPath
+    $oldBundles = Join-Path $ProjectRoot 'client\src-tauri\target\release\bundle\nsis'
+    if (Test-Path -LiteralPath $oldBundles) { Get-ChildItem -LiteralPath $oldBundles -File | Remove-Item -Force }
+
     npm.cmd run desktop:build --workspace client -- --config src-tauri/tauri.windows.conf.json
     if ($LASTEXITCODE -ne 0) { throw "Delta-friendly desktop build failed with exit code $LASTEXITCODE." }
+    # Site kurulum dosyası uygulamanın içine gömülmemeli (her sürüm bir öncekini taşıyordu)
+    if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'client\dist-desktop\downloads')) { throw 'client\dist-desktop\downloads var: kurulum dosyası uygulamaya gömülüyor. Derleme durduruldu.' }
+    $builtExe = Join-Path $ProjectRoot 'client\src-tauri\target\release\duckie.exe'
+    if ((Test-Path -LiteralPath $builtExe) -and (Get-Item -LiteralPath $builtExe).Length -gt 100MB) { throw "duckie.exe beklenmedik derecede büyük ($([math]::Round((Get-Item -LiteralPath $builtExe).Length / 1MB)) MB). Arayüz çıktısına büyük bir dosya girmiş olabilir." }
 
     $bundleDirectory = Join-Path $ProjectRoot 'client\src-tauri\target\release\bundle\nsis'
     $deltaInstaller = Get-ChildItem -LiteralPath $bundleDirectory -Filter '*-setup.exe' -File |
