@@ -11,3 +11,4 @@ graph.json
 
 # Rust derleme çıktısı
 client/src-tauri/target/
+tools/msix/out/
