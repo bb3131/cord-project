@@ -872,6 +872,7 @@ export async function joinServerVoice({ serverId, channelId, channelName, muted 
 }
 
 // Odada olup bağlantısı olmayan (veya takılı kalan) kişilerle bağlantıyı yeniden kur.
+const awaitingOffer = new Map()
 async function reconcileVoicePeers() {
   const session = voiceSession
   if (!session || session.kind !== 'server') return
@@ -881,7 +882,18 @@ async function reconcileVoicePeers() {
   for (const [userId] of voicePeers) if (!present.has(userId)) closeVoicePeer(userId)
   for (const member of voiceMembers) {
     const userId = idOf(member.id)
-    if (userId === me.id || !idLess(me.id, userId)) continue
+    if (userId === me.id) continue
+    if (!idLess(me.id, userId)) {
+      // Teklifi karşı taraf başlatır. Gelmezse (çıkıp hemen geri girişte kaçan katılma olayı, yarış) birkaç saniye
+      // sonra biz başlatırız; çakışmayı kibar/kaba müzakere çözer. Eskiden bu kişi hiç bağlanmıyordu (canlı e2e).
+      if (voicePeers.has(userId)) { awaitingOffer.delete(userId); continue }
+      const since = awaitingOffer.get(userId)
+      if (!since) { awaitingOffer.set(userId, Date.now()); setTimeout(() => reconcileVoicePeers().catch(() => {}), 6000); continue }
+      if (Date.now() - since < 5000) continue
+      awaitingOffer.delete(userId)
+      createVoicePeer(userId, true).catch(er => { closeVoicePeer(userId); console.warn('[voice] reconcile', er) })
+      continue
+    }
     const peer = voicePeers.get(userId)
     const stale = peer && peer.pc.connectionState !== 'connected' && Date.now() - (peer.createdAt || 0) > 20000
     if (peer && !stale) continue
@@ -1031,7 +1043,7 @@ export async function leaveVoice(notifyServer = true) {
   voiceStream?.getTracks().forEach(track => track.stop()); voiceStream = null
   document.querySelectorAll('.duckie-voice-audio audio').forEach(audio => audio.remove())
   voiceRemoteAudioTracks.forEach(tracks => tracks.forEach(entry => entry.source?.disconnect()))
-  viewerWatchState.clear(); watchedUserId = null
+  viewerWatchState.clear(); watchedUserId = null; awaitingOffer.clear()
   shareLeakGuard?.stop(); shareLeakGuard = null
   leakMutedShareTracks.clear(); syncViewerLeakGuards()
   voiceVideoStreams.clear(); voiceRemoteAudioTracks.clear(); voiceRemoteShareStreamIds.clear(); voiceMembers = []; voiceSpeaking = false; voiceStreaming = false
@@ -1573,6 +1585,10 @@ export function handleVoiceRealtimeEvent(event, data) {
         // Yeniden katılan kişinin eski bağlantısı cevapsız kaldıysa baştan kur.
         if (existingPeer && (!existingPeer.pc.remoteDescription || existingPeer.pc.connectionState !== 'connected')) closeVoicePeer(participant.id)
         if (!voicePeers.has(idOf(participant.id))) createVoicePeer(participant.id, true).catch(er => toast(`Ses bağlantısı kurulamadı: ${er.message}`))
+      } else if (voiceSession.kind === 'server' && idOf(participant.id) !== me.id) {
+        // Teklifi yeni gelen başlatmalı; gelmezse 6 sn sonra biz başlatırız (bkz. reconcileVoicePeers)
+        awaitingOffer.set(idOf(participant.id), Date.now())
+        setTimeout(() => reconcileVoicePeers().catch(() => {}), 6000)
       }
       return
     }

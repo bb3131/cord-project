@@ -1,0 +1,67 @@
+12:54:44 test sunucusu yeniden kullanılıyor 1795125517618197
+12:54:44 canlı hedef https://duckie.com.tr sunucu 1795125517618197
+12:54:48 S giriş yaptı
+12:55:18 S kurtarma anahtarı penceresi görünmedi
+12:55:20 A giriş yaptı
+12:55:50 A kurtarma anahtarı penceresi görünmedi
+12:55:52 B giriş yaptı
+12:56:22 B kurtarma anahtarı penceresi görünmedi
+12:56:22 [S] console.error Failed to load resource: the server responded with a status of 401 ()
+12:56:24 [A] console.error Failed to load resource: the server responded with a status of 401 ()
+12:56:26 [B] console.error Failed to load resource: the server responded with a status of 401 ()
+12:56:28 3 kişi ses kanalında, P2P bağlı
+12:56:28 M OK: S: diğer iki kişi imzalı DTLS (gri kilit), kare şifreli ({"5e87db1014bba7a01eb2a56c5e1f4ff5":{"state":"encrypted","frames":true,"reason":null},"445b87977510dfbbf39127bac5b12034":{"state":"encrypted","frames":true,"rea)
+12:56:28 M OK: A: diğer iki kişi imzalı DTLS (gri kilit), kare şifreli ({"f52f41757c1d2da90fce3ebd7ff2ebc8":{"state":"encrypted","frames":true,"reason":null},"445b87977510dfbbf39127bac5b12034":{"state":"encrypted","frames":true,"rea)
+12:56:28 M OK: B: diğer iki kişi imzalı DTLS (gri kilit), kare şifreli ({"5e87db1014bba7a01eb2a56c5e1f4ff5":{"state":"encrypted","frames":true,"reason":null},"f52f41757c1d2da90fce3ebd7ff2ebc8":{"state":"encrypted","frames":true,"rea)
+12:56:28 M OK: S: kanal etiketi "Uçtan uca şifreli"
+12:56:55 M OK: (a) A: S yayın sesi izi var (1 iz)
+12:56:55 M OK: (a) A: yayın sesinde 1200 Hz var (-24.2 dB (taban -146.2))
+12:56:55 M OK: (a) A: yayın sesinde kendi sesi (600 Hz) YOK (-133.1 dB)
+12:56:55 M OK: (a) A: yayın sesinde S mikrofonu (300 Hz) YOK (-138 dB)
+12:56:55 M OK: (a) A: yayın sesinde B (900 Hz) YOK (-109 dB)
+12:56:55 M OK: (a) A: S mikrofonunu (300 Hz) duyuyor (-33 dB)
+12:56:55 M OK: (a) A: S mikrofon izinde 1200 Hz YOK (-124.7 dB)
+12:56:55 M OK: (a) A: B mikrofonunu (900 Hz) duyuyor (-34.7 dB)
+12:56:55 M OK: (a) A: B mikrofon izinde 1200 Hz YOK (-107 dB)
+12:56:55 M OK: (a) B: S yayın sesi izi var (1 iz)
+12:56:55 M OK: (a) B: yayın sesinde 1200 Hz var (-24.2 dB (taban -146))
+12:56:55 M OK: (a) B: yayın sesinde kendi sesi (900 Hz) YOK (-109.1 dB)
+12:56:55 M OK: (a) B: yayın sesinde S mikrofonu (300 Hz) YOK (-138.6 dB)
+12:56:55 M OK: (a) B: yayın sesinde A (600 Hz) YOK (-132.8 dB)
+12:56:55 M OK: (a) B: S mikrofonunu (300 Hz) duyuyor (-33.7 dB)
+12:56:55 M OK: (a) B: S mikrofon izinde 1200 Hz YOK (-125 dB)
+12:56:55 M OK: (a) B: A mikrofonunu (600 Hz) duyuyor (-33.1 dB)
+12:56:55 M OK: (a) B: A mikrofon izinde 1200 Hz YOK (-118.3 dB)
+12:56:55 M OK: (a) S: A mikrofonunu (600 Hz) duyuyor (-32.7 dB)
+12:56:55 M OK: (a) S: B mikrofonunu (900 Hz) duyuyor (-33.8 dB)
+12:56:55 M OK: (a) S: giden yayın sesi izi var (2 gönderici)
+12:56:55 M OK: (a) S → A: giden yayın sesi yalnızca 1200 Hz (1200)
+12:56:55 M OK: (a) S → B: giden yayın sesi yalnızca 1200 Hz (1200)
+12:56:55 M OK: (a) S → A: giden mikrofon yalnızca 300 Hz (300)
+12:56:55 M OK: (a) S → B: giden mikrofon yalnızca 300 Hz (300)
+12:56:55 M OK: (a) A: yayın sesi ↔ kendi sesi ilintisi gürültü düzeyinde (|r| < 0.3) (|r|=0.056 @1770 ms; taban 0.075)
+12:56:55 M OK: (a) A: yayın sesi ↔ B sesi ilintisi gürültü düzeyinde (|r| < 0.3) (|r|=0.078 @670 ms)
+12:56:55 M OK: (a) A: pozitif kontrol, B mikrofonu ↔ B sesi |r| ≥ 0.4 (|r|=0.994 @70 ms)
+12:56:55 M OK: (a) B: yayın sesi ↔ kendi sesi ilintisi gürültü düzeyinde (|r| < 0.3) (|r|=0.068 @800 ms; taban 0.08)
+12:56:55 M OK: (a) B: yayın sesi ↔ A sesi ilintisi gürültü düzeyinde (|r| < 0.3) (|r|=0.089 @1590 ms)
+12:56:55 M OK: (a) B: pozitif kontrol, A mikrofonu ↔ A sesi |r| ≥ 0.4 (|r|=0.992 @70 ms)
+12:58:04 M OK: (b) gönderen 1080p (1080p@20, video/H264, undefined)
+12:58:04 M OK: (b) izleyen 1080p, gönderenin kare hızının en az %90'ı (1080p@20, gönderen 20 fps, sınır {"none":16,"cpu":45})
+12:58:04 M OK: (b) donma yok (0 donma, 0 sn, kayıp 0)
+12:58:04 M OK: (b) S kareleri şifreliyor (ses + görüntü) ({"encrypted":14934,"cryptoMs":1873,"passthrough":0,"byCodec":{"opus":28966,"h264":4488},"workerBusyPct":3.12})
+12:58:04 M OK: (b) A kareleri çözüyor, doğrulama hatası yok ({"decrypted":10568,"cryptoMs":1267,"authFailed":0,"missingKey":0,"byCodec":{"opus":24265,"h264":2265},"workerBusyPct":2.11})
+12:58:06 [B] console.error Failed to load resource: the server responded with a status of 401 ()
+12:58:06 [B] console.error Failed to load resource: the server responded with a status of 401 ()
+12:58:08 M OK: (d) anahtarsız B, S ve A ile bağlandı
+12:58:10 M OK: (d) S ve A, B kişisini "doğrulanmadı" (açık kilit) görür ({"S":{"state":"plain","frames":false,"reason":"no-auth"},"A":{"state":"plain","frames":false,"reason":"no-auth"}})
+12:58:10 M OK: (d) B, S imzasını doğrular, kare şifreleme yok ({"state":"encrypted","frames":false,"reason":null})
+12:58:10 M OK: (d) S arayüzünde "Doğrulanmadı" bilgisi
+12:58:11 M OK: (d) B yayını alıyor
+12:58:17 M OK: (d) B, S mikrofonunu duyuyor (-32 dB)
+12:58:19 [A] console.error Failed to load resource: the server responded with a status of 401 ()
+12:58:45 M OK: (c) S açıklaması aktarımda değiştirildi (2 açıklama)
+12:58:45 M OK: (c) A, S için ortadaki adam tespit etti (kırmızı) ({"state":"mitm","frames":false,"reason":"fingerprint-mismatch"})
+12:58:45 M OK: (c) A, S ile bağlantı kurmadı (["445b87977510dfbbf39127bac5b12034"])
+12:58:45 M OK: (c) A, B ile bağlı kaldı ({"aPeers":["445b87977510dfbbf39127bac5b12034"],"aSeesB":{"state":"plain","frames":false,"reason":"no-auth"},"bSeesA":{"state":"encrypted","frames":false,"reason)
+12:58:45 M OK: (c) A uyarıyı kişinin adıyla gördü (Duckie E2E S ile ses bağlantısı kurulmadı: bağlantı bilgisinin imzası doğrulanamadı. Sunucu ya da ağdaki biri araya girmeye çalışıyor olabilir (ortadaki adam sa)
+12:58:47 rapor: C:\Projects\cord\e2e\results\live-media-2026-11-20T12-54-42.md | başarısız kontrol: 0

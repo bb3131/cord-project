@@ -186,7 +186,7 @@ async function findTestServer(s) {
 }
 async function setupLive(origin) {
   const sessions = {}
-  for (const key of Object.keys(USERS)) { sessions[key] = await apiSession(key, origin); USERS[key].id = String(sessions[key].user.id); USERS[key].name = sessions[key].user.username }
+  for (const key of Object.keys(USERS)) { sessions[key] = await apiSession(key, origin); USERS[key].id = String(sessions[key].user.id); USERS[key].name = sessions[key].user.username; USERS[key].displayName = sessions[key].user.displayName || sessions[key].user.username }
   try {
     const s = sessions.S
     let server = await findTestServer(s)
@@ -777,8 +777,8 @@ async function mediaE2eeScenario({ S, A, B }) {
   check('(c) S açıklaması aktarımda değiştirildi', tampered > 0, `${tampered} açıklama`)
   check('(c) A, S için ortadaki adam tespit etti (kırmızı)', refused && aState?.reason === 'fingerprint-mismatch', aState)
   check('(c) A, S ile bağlantı kurmadı', !aPeers.includes(USERS.S.id), aPeers)
-  check('(c) A, B ile bağlı kaldı', aPeers.includes(USERS.B.id), aPeers)
-  check('(c) A uyarıyı kişinin adıyla gördü', aText.includes(`${USERS.S.name} ile ses bağlantısı kurulmadı`) && aText.includes('ortadaki adam'), aText.match(/[^\n]*ortadaki adam[^\n]*/)?.[0] || '')
+  check('(c) A, B ile bağlı kaldı', aPeers.includes(USERS.B.id), { aPeers, aSeesB: (await security(A))?.[USERS.B.id], bSeesA: (await security(B))?.[USERS.A.id], aPcs: await ev(A, () => window.__e2e.pcs.map(pc => [pc.__e2ePeer, pc.connectionState, pc.signalingState])) })
+  check('(c) A uyarıyı kişinin adıyla gördü', aText.includes(`${USERS.S.displayName || USERS.S.name} ile ses bağlantısı kurulmadı`) && aText.includes('ortadaki adam'), aText.match(/[^\n]*ortadaki adam[^\n]*/)?.[0] || '')
   await ev(S, () => { window.__e2e.tamperTo = null })
   out.mitm = { tampered, state: aState, connectedPeers: aPeers }
   await stopStream(S).catch(() => {})
