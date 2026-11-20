@@ -51,7 +51,7 @@ async fn install_delta_update(
     Ok(())
 }
 
-// Microsoft Store sürümü yalnızca Store üzerinden güncellenir (Store politikası 10.2.5): yerleşik güncelleyici kapalı
+// Microsoft Store sürümü yalnızca Store üzerinden güncellenir (Store politikası): yerleşik güncelleyici kapalı
 #[cfg(feature = "store")]
 #[tauri::command]
 async fn check_delta_update() -> Result<Option<String>, String> { Ok(None) }
