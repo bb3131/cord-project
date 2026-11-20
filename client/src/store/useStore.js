@@ -10,6 +10,8 @@ import { apiUrl } from '../utils/api'
 import { getNotificationPreferences } from '../utils/notificationPreferences'
 import { isDesktopRuntime } from '../utils/isDesktopRuntime'
 import { messageLengthError } from '../utils/messageLimits'
+import { fetchPublicBundle, forgetIdentity, onKeysChange } from '../utils/e2ee'
+import { clearDecryptCache, decryptDirectMessage, decryptDirectMessages, sealDirectMessage, shouldEncryptFor } from '../utils/e2ee/dm'
 
 const localServerMigrations = new Set()
 let presenceTimer
@@ -45,7 +47,7 @@ function notifyIncomingMessage(message, user) {
   queueMessageNotificationSound()
   const preferences = getNotificationPreferences()
   if (preferences.desktop && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-    const notification = new Notification(message.author?.displayName || message.author?.username || 'Yeni mesaj', { body: String(message.content || 'Yeni bir mesaj aldın.').slice(0, 180), tag: `duckie:${message.id}` })
+    const notification = new Notification(message.author?.displayName || message.author?.username || 'Yeni mesaj', { body: message.e2ee && message.e2eeState !== 'ok' ? 'Yeni şifreli mesaj' : String(message.content || 'Yeni bir mesaj aldın.').slice(0, 180), tag: `duckie:${message.id}` })
     notification.onclick = () => { window.focus(); notification.close() }
   }
   if (notifiedMessageIds.size > 5000) notifiedMessageIds.delete(notifiedMessageIds.values().next().value)
@@ -535,11 +537,15 @@ const useStore = create((set, get) => ({
     if (payload.kind === 'dm' && payload.userId) {
       const friendId = payload.userId
       if (get().directMessages[friendId]?.messages?.some(item => item.id === message.id)) return
-      notifyIncomingMessage(message, me)
-      set(state => ({ directMessages: {
-        ...state.directMessages,
-        [friendId]: { ...(state.directMessages[friendId] || {}), user: state.directMessages[friendId]?.user || message.author, messages: mergeDirectMessages(state.directMessages[friendId]?.messages, [message]) },
-      } }))
+      // Şifreli DM yalnızca bu cihazda çözülür; bildirim çözülmüş metinle (ya da "Yeni şifreli mesaj") gösterilir
+      void decryptDirectMessage(message).then(decrypted => {
+        if (get().me?.id !== me.id || get().directMessages[friendId]?.messages?.some(item => item.id === message.id)) return
+        notifyIncomingMessage(decrypted, me)
+        set(state => ({ directMessages: {
+          ...state.directMessages,
+          [friendId]: { ...(state.directMessages[friendId] || {}), user: state.directMessages[friendId]?.user || decrypted.author, messages: mergeDirectMessages(state.directMessages[friendId]?.messages, [decrypted]) },
+        } }))
+      })
       return
     }
     if (payload.kind === 'channel' && payload.channelId && payload.serverId) {
@@ -554,8 +560,9 @@ const useStore = create((set, get) => ({
     if (!channelId || !message?.id) return
     set(state => (state.messages[channelId] || []).some(item => item.id === message.id) ? state : { messages: { ...state.messages, [channelId]: [...(state.messages[channelId] || []), message] } })
   },
-  receiveOwnDirectMessage: (friendId, message) => {
+  receiveOwnDirectMessage: async (friendId, message) => {
     if (!friendId || !message?.id) return
+    message = await decryptDirectMessage(message)
     set(state => ({ directMessages: { ...state.directMessages, [friendId]: { ...(state.directMessages[friendId] || {}), messages: mergeDirectMessages(state.directMessages[friendId]?.messages, [message]) } } }))
   },
   // Görüldü: karşı taraf mesajları okuduğunda (dm:read olayı)
@@ -568,12 +575,12 @@ const useStore = create((set, get) => ({
     const message = payload?.message
     if (payload?.kind === 'dm' && payload.userId && payload.message?.id) {
       const peerId = String(payload.userId)
-      set(state => {
+      void decryptDirectMessage(payload.message).then(updated => set(state => {
         const conversation = state.directMessages[peerId] || {}
         const list = conversation.messages || []
-        const next = list.some(item => item.id === payload.message.id) ? list.map(item => item.id === payload.message.id ? { ...item, ...payload.message, pending: false } : item) : [...list, payload.message]
+        const next = list.some(item => item.id === updated.id) ? list.map(item => item.id === updated.id ? { ...item, ...updated, pending: false } : item) : [...list, updated]
         return { directMessages: { ...state.directMessages, [peerId]: { ...conversation, messages: next } } }
-      })
+      }))
       return
     }
     if (payload?.kind !== 'channel' || !payload.channelId || !message?.id) return
@@ -636,6 +643,7 @@ const useStore = create((set, get) => ({
         if (result.blocked && get().me?.id === accountId && getAuthToken() === token) set(state => ({ directMessages: { ...state.directMessages, [friendId]: { ...(state.directMessages[friendId] || {}), blocked: true } } }))
         return
       }
+      result.messages = await decryptDirectMessages(result.messages)
       if (get().me?.id !== accountId || getAuthToken() !== token || dmLoadVersions.get(key) !== version) return
       const peer = (result.messages || []).find(message => message.author?.id === friendId)?.author
       notifyIncomingMessages(`dm:${friendId}`, result.messages, get().directMessages[friendId]?.messages, get().me)
@@ -685,6 +693,7 @@ const useStore = create((set, get) => ({
       const response = await fetch(apiUrl('/users/@me/dms'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       if (!response.ok) return
       const result = await response.json()
+      for (const item of result.conversations || []) item.messages = await decryptDirectMessages(item.messages)
       if (get().me?.id !== accountId || getAuthToken() !== token) return
       const stateBeforeUpdate = get()
       for (const item of result.conversations || []) {
@@ -710,14 +719,18 @@ const useStore = create((set, get) => ({
     try {
       const response = await fetch(apiUrl('/users/@me/dm-requests'), { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       const result = await response.json()
-      if (response.ok && get().me?.id === accountId && getAuthToken() === token) set({ pendingDmRequests: result.requests || [] })
+      const requests = await Promise.all((result.requests || []).map(async request => request.e2ee ? { ...request, body: (await decryptDirectMessage({ id: `request-${request.id}`, e2ee: request.e2ee })).content } : request))
+      if (response.ok && get().me?.id === accountId && getAuthToken() === token) set({ pendingDmRequests: requests })
     } catch {}
   },
   sendDirectMessageRequest: async (userId, content) => {
     const token = getAuthToken()
     if (!get().me?.id || !token || token === 'local-token') return { ok: false, message: 'Oturum açılmadığı için istek gönderilemedi.' }
     try {
-      const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(userId)}/request`), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ content }) })
+      const peer = { id: userId, isBot: get().directMessages[userId]?.user?.isBot }
+      const peerBundle = await fetchPublicBundle(userId).catch(() => null)
+      const body = await shouldEncryptFor(peer, peerBundle) ? { e2ee: await sealDirectMessage(userId, { text: String(content || '').trim() }) } : { content }
+      const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(userId)}/request`), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
       const result = await response.json()
       if (!response.ok) return { ok: false, message: result.message || 'Mesaj isteği gönderilemedi.' }
       set(state => ({ directMessages: { ...state.directMessages, [userId]: { ...(state.directMessages[userId] || {}), requestRequired: true, requestPending: true } } }))
@@ -735,9 +748,9 @@ const useStore = create((set, get) => ({
       return { ok: true, message: result.message }
     } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; istek işlenemedi.' } }
   },
-  sendDirectMessage: async (friendId, content, mentionIds = [], attachments = [], replyTo = null) => {
+  sendDirectMessage: async (friendId, content, mentionIds = [], attachments = [], replyTo = null, gif = null) => {
     const text = String(content || '').trim()
-    if (!text && !attachments.length) return { ok: false, message: 'Mesaj boş olamaz.' }
+    if (!text && !attachments.length && !gif) return { ok: false, message: 'Mesaj boş olamaz.' }
     const token = getAuthToken()
     const accountId = get().me?.id
     if (!accountId) return { ok: false, message: 'Oturum açılmadığı için mesaj gönderilemedi.' }
@@ -751,6 +764,7 @@ const useStore = create((set, get) => ({
       mentionIds,
       attachments,
       replyTo,
+      ...(gif ? { gif } : {}),
       timestamp: new Date().toISOString(),
     }
     const appendMessage = item => set(state => ({ directMessages: {
@@ -766,18 +780,29 @@ const useStore = create((set, get) => ({
       // can take longer because the server encrypts and writes the chat store.
       appendMessage({ ...message, pending: true })
       try {
+        // Uçtan uca şifreleme: zarf varsa sunucuya yalnızca o gider (bkz. utils/e2ee/dm.js)
+        const peer = get().directMessages[friendId]?.user || get().friends.find(user => user.id === friendId) || { id: friendId }
+        const peerBundle = peer.isBot ? null : await fetchPublicBundle(friendId).catch(() => null)
+        const encrypted = attachments.some(item => item.e2ee) || await shouldEncryptFor(peer, peerBundle)
+        const body = encrypted
+          ? { e2ee: await sealDirectMessage(friendId, { text, gif, attachments, replyTo, mentionIds }), attachments: attachments.map(item => ({ id: item.id })), replyTo: replyTo ? { id: replyTo.id } : null }
+          : { content: text, mentionIds, attachments, replyTo, ...(gif ? { gif } : {}) }
         const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ content: text, mentionIds, attachments, replyTo }),
+          body: JSON.stringify(body),
         })
         const result = await response.json()
         if (!response.ok) {
           if (get().me?.id === accountId) removeOptimisticMessage()
-          return { ok: false, message: result.message || 'Mesaj gönderilemedi.' }
+          return { ok: false, message: result.message || 'Mesaj gönderilemedi.', code: result.code }
         }
-        message = result.message
-      } catch {
+        message = await decryptDirectMessage(result.message)
+      } catch (error) {
+        if (error?.code === 'LOCKED' || error?.code === 'NO_KEYS') {
+          if (get().me?.id === accountId) removeOptimisticMessage()
+          return { ok: false, message: error.message, code: error.code }
+        }
         if (get().me?.id === accountId) removeOptimisticMessage()
         return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj gönderilemedi.' }
       }
@@ -820,11 +845,15 @@ const useStore = create((set, get) => ({
     let updated = { ...message, content: text, edited: true }
     if (token && token !== 'local-token') {
       try {
-        const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}/messages/${encodeURIComponent(messageId)}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ content: text }) })
+        // Şifreli mesaj yeniden şifrelenir; ekler, GIF ve alıntı aynı kalır
+        const body = message.e2ee
+          ? { e2ee: await sealDirectMessage(friendId, { text, gif: message.gif, attachments: message.attachments || [], replyTo: message.replyTo?.content !== undefined ? message.replyTo : null, mentionIds: message.mentionIds || [] }) }
+          : { content: text }
+        const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}/messages/${encodeURIComponent(messageId)}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
         const result = await response.json().catch(() => ({}))
         if (!response.ok || !result.message) return { ok: false, message: result.message || 'Mesaj düzenlenemedi.' }
-        updated = result.message
-      } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj düzenlenemedi.' } }
+        updated = await decryptDirectMessage(result.message)
+      } catch (error) { return { ok: false, message: error?.code ? error.message : 'Sunucuya ulaşılamadı; mesaj düzenlenemedi.' } }
     }
     set(current => ({ directMessages: { ...current.directMessages, [friendId]: { ...current.directMessages[friendId], messages: (current.directMessages[friendId]?.messages || []).map(item => item.id === messageId ? updated : item) } } }))
     return { ok: true }
@@ -1639,6 +1668,8 @@ const useStore = create((set, get) => ({
       }).catch(() => {})
     }
     if (accountId) forgetDeviceAccount(accountId)
+    // Şifreli mesaj anahtarları bu cihazdan silinir; yeniden girişte şifreyle tekrar açılır
+    if (accountId) await forgetIdentity(accountId).catch(() => {})
     deactivateWallpaper()
     clearAuthSession()
     window.location.href = '/login'
@@ -1711,5 +1742,18 @@ if (initialMe && (initialMe.avatarMediaKey || initialMe.bannerMediaKey)) {
 }
 
 if (initialMe?.id) void useStore.getState().loadContactSettings()
+
+// Anahtarlar açılınca / değişince şifreli DM'ler yeniden çözülür (kilitli, doğrulanamadı vb.)
+onKeysChange(async ({ type } = {}) => {
+  clearDecryptCache()
+  if (type === 'locked') return
+  const { directMessages } = useStore.getState()
+  for (const [peerId, conversation] of Object.entries(directMessages)) {
+    if (!(conversation?.messages || []).some(message => message.e2ee)) continue
+    const messages = await decryptDirectMessages(conversation.messages)
+    useStore.setState(state => state.directMessages[peerId] ? { directMessages: { ...state.directMessages, [peerId]: { ...state.directMessages[peerId], messages: mergeDirectMessages(state.directMessages[peerId].messages, messages) } } } : state)
+  }
+  void useStore.getState().loadDirectMessageRequests()
+})
 
 export default useStore

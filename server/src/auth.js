@@ -1433,5 +1433,14 @@ export function isUsernameTaken(username, exceptId = '') {
 }
 export const publicBotView = bot => publicBot(bot)
 export const persistAccounts = () => persistDatabase()
+// Uçtan uca şifreleme (e2ee.js) ve şifre değiştirme için: düz şifre yalnızca burada doğrulanır/özetlenir
+export const verifyAccountPassword = (user, password) => passwordMatches(String(password || ''), user)
+export async function setAccountPassword(user, password) {
+  const hashed = await passwordHash(String(password))
+  user.passwordSalt = hashed.salt
+  user.passwordHash = hashed.hash
+  delete user.legacyPasswordSalt
+  delete user.legacyPasswordHash
+}
 
 export const listBotRecords = () => database.users.filter(user => user.isBot && !user.disabledAt)

@@ -11,6 +11,7 @@ export function failedChecks(result) {
   for (const c of result.scenarios.A2?.checks || []) if (!c.ok) failed.push(`A2 (pencere): ${c.name}`)
   for (const x of result.scenarios.L?.variants || []) for (const c of x.checks) if (!c.ok) failed.push(`L sızıntı benzetimi restrictOwnAudio=${x.leak} (negatif kontrol): ${c.name}`)
   for (const c of result.scenarios.L?.checks || []) if (!c.ok) failed.push(`L: ${c.name}`)
+  for (const c of result.scenarios.DM?.checks || []) if (!c.ok) failed.push(`DM E2EE: ${c.name}`)
   for (const r of result.scenarios.B?.runs || []) {
     if (!r.restart.match.resolution) failed.push(`B ${r.name}: çözünürlük uyuşmuyor`)
     if (!r.restart.match.fps) failed.push(`B ${r.name}: fps uyuşmuyor`)

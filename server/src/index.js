@@ -76,7 +76,8 @@ import { attachBotSocket, deliverToBot, emitToMember, setGatewayRealtime } from 
 import { findWebhook, installBotToServer, removeMemberFromAllServers } from './invites.js'
 import { deleteConnection, finishConnection, getMyConnections, getUserConnections, joinUserGame, startConnection, updateConnection } from './connections.js'
 import { getProfileMedia, migrateLegacyProfileMedia, uploadAdminProfileMedia, uploadBotProfileMedia, uploadProfileMedia } from './profileMedia.js'
-import { getMessageMedia, uploadMessageMedia } from './messageMedia.js'
+import { OPAQUE_MEDIA_TYPE, getMessageMedia, uploadMessageMedia } from './messageMedia.js'
+import { changePassword, getOwnKeys, getPublicKeys, putOwnKeys } from './e2ee.js'
 import { authenticateDuckieOAuth, beginDuckieAuthorization, completeDuckieAuthorization, exchangeDuckieToken, getDuckieApiInfo, getDuckieAuthorizationRequest, getDuckieDmMessages, getDuckieDms, getDuckieFriends, getDuckieProfile, getDuckieServers, revokeDuckieToken, sendDuckieDmMessage } from './oauthProvider.js'
 import { createAnnouncement, createChangelog, decideSuggestion, deleteAnnouncement, getAdminBotSettings, getAnnouncements, getChangelogs, getMySuggestions, listAdminAnnouncements, listAdminChangelogs, listAdminSuggestions, sendNewAccountWelcome, submitSuggestion, updateAdminBotSettings } from './communityAdmin.js'
 import { createNameplate, deleteNameplate, updateNameplate, listNameplates, serveNameplateVideo, uploadNameplateVideo, NAMEPLATE_UPLOAD_TYPES } from './nameplateCatalog.js'
@@ -811,7 +812,7 @@ app.put('/api/admin/profile-media/:ownerId/:kind', authenticate, requireAdmin, e
 app.get('/users/:userId/media/:kind/:filename', safe(getProfileMedia))
 app.get('/users/:userId/profile-summary', authenticate, (req, _res, next) => { req.serverIdsFor = getSharedServerIdsForMember; req.serverFor = getSharedServerForMember; next() }, getProfileSummary)
 app.post('/api/servers/:serverId/channels/:channelId/attachments', authenticate, express.raw({ type: ['image/*', 'video/*', 'audio/*'], limit: '40mb' }), safe(uploadMessageMedia))
-app.post('/users/@me/dms/:userId/attachments', authenticate, express.raw({ type: ['image/*', 'video/*', 'audio/*'], limit: '40mb' }), safe(uploadMessageMedia))
+app.post('/users/@me/dms/:userId/attachments', authenticate, express.raw({ type: ['image/*', 'video/*', 'audio/*', OPAQUE_MEDIA_TYPE], limit: '40mb' }), safe(uploadMessageMedia))
 app.get('/api/message-media/:id', authenticate, safe(getMessageMedia))
 app.get('/api/servers/:serverId/suggestions', authenticate, safe(getMySuggestions))
 app.post('/api/servers/:serverId/suggestions', authenticate, safe(submitSuggestion))
@@ -1077,6 +1078,11 @@ registerBotExtensions(app, { bot, authenticate, safe, broadcastPresence, activeU
 app.get('/api/servers/:serverId/channels/:channelId/messages', authenticate, safe(getChannelMessages))
 app.post('/api/servers/:serverId/channels/:channelId/messages', authenticate, safe((req, res) => sendChannelMessage(req, res, io)))
 app.delete('/api/servers/:serverId/channels/:channelId/messages/:messageId', authenticate, safe(deleteChannelMessage))
+// Uçtan uca şifreli DM anahtar dizini (server/src/e2ee.js)
+app.get('/users/@me/e2ee', authenticate, safe(getOwnKeys))
+app.put('/users/@me/e2ee', authenticate, safe(putOwnKeys))
+app.post('/users/@me/password', authenticate, safe(changePassword))
+app.get('/users/:userId/e2ee-keys', authenticate, safe(getPublicKeys))
 app.get('/users/@me/dms', authenticate, safe(getDirectMessageInbox))
 app.get('/users/@me/dm-requests', authenticate, safe(getDirectMessageRequests))
 app.post('/users/@me/dm-requests/:requestId/:action', authenticate, safe((req, res) => decideDirectMessageRequest(req, res, io)))

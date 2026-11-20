@@ -25,6 +25,8 @@ import { useUserAudioMenu } from '../components/Voice/UserAudioMenu'
 import { RichMessage, hasCodeBlocks } from '../components/CodeBlock'
 import { EphemeralNote, InteractionHeader, LoadingResponse, MessageComponents, MessageEmbeds, MessageExtras, SlashSuggestions, parseSlashInput, sendInteraction, useChannelCommands } from '../components/Bots/BotMessageParts'
 import { setVisibleInterval } from '../utils/visibleInterval'
+import { DmE2eeHeader, KeyChangeWarning, MessageE2eeMark, SafetyNumberModal, messageStateClass, useDmE2ee } from '../components/E2ee/E2eeDm'
+import { MAX_E2EE_ATTACHMENT_BYTES, uploadEncryptedAttachment } from '../utils/e2ee/dm'
 
 export default function DirectMessagePage() {
   const { friendId } = useParams()
@@ -69,6 +71,10 @@ export default function DirectMessagePage() {
     const latest = friends.find(item => item.id === friendId)
     return latest || conversation?.user
   }, [conversation?.user, friendId, friends])
+  // Uçtan uca şifreleme durumu (bot ve anahtarı olmayan kişiyle sohbet şifrelenmez)
+  const e2ee = useDmE2ee(friend)
+  const [safetyOpen, setSafetyOpen] = useState(false)
+  const uploadDmFile = file => e2ee.mode === 'e2ee' ? uploadEncryptedAttachment(file, friendId) : uploadMessageMedia(file, { kind: 'dm', peerId: friendId })
   const profileTheme = normalizeProfileTheme(friend?.profileTheme)
   const messagingBlocked = Boolean(conversation?.blocked || blocked.some(user => user.id === friendId))
   const isFriend = friends.some(item => String(item.id) === String(friendId))
@@ -179,13 +185,10 @@ export default function DirectMessagePage() {
   }, [hoveredMessage])
 
   // GIF gönderimi (sunucu: server/src/gifs.js ve directMessages.js)
+  // Şifreli sohbette GIF de zarfın içinde gider (store: sendDirectMessage)
   const sendGif = async gif => {
-    try {
-      const response = await fetch(apiUrl(`/users/@me/dms/${encodeURIComponent(friendId)}`), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getAuthToken()}` }, body: JSON.stringify({ gif }) })
-      const result = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(result.message || 'GIF gönderilemedi.')
-      useStore.getState().receiveOwnDirectMessage(friendId, result.message)
-    } catch (error) { setNotice(error.message) }
+    const result = await sendDirectMessage(friendId, '', [], [], null, gif)
+    if (!result?.ok) setNotice(result?.message || 'GIF gönderilemedi.')
   }
 
   const submit = async event => {
@@ -232,7 +235,7 @@ export default function DirectMessagePage() {
     setSending(true)
     try {
       const attachments = []
-      for (const file of files) attachments.push(await uploadMessageMedia(file, { kind: 'dm', peerId: friendId }))
+      for (const file of files) attachments.push(await uploadDmFile(file))
       const result = editingMessageId
         ? await editDirectMessage(friendId, editingMessageId, input)
         : await sendDirectMessage(friendId, input, resolveMentionIds(input, [friend].filter(Boolean)), attachments, replyTarget ? { id: replyTarget.id, author: replyTarget.author, content: replyTarget.content } : null)
@@ -262,9 +265,11 @@ export default function DirectMessagePage() {
   }
 
   const addFiles = chosen => {
-    const accepted = chosen.filter(file => SUPPORTED_MESSAGE_MEDIA_TYPES.has(file.type) && file.size <= MAX_MESSAGE_UPLOAD_BYTES)
+    // Şifreli ekler sunucuda sıkıştırılamaz; bu yüzden sınır 15 MB
+    const limit = e2ee.mode === 'e2ee' ? MAX_E2EE_ATTACHMENT_BYTES : MAX_MESSAGE_UPLOAD_BYTES
+    const accepted = chosen.filter(file => SUPPORTED_MESSAGE_MEDIA_TYPES.has(file.type) && file.size <= limit)
     setFiles(current => [...current, ...accepted].slice(0, 10))
-    if (accepted.length !== chosen.length) setNotice('Yalnızca 40 MB altındaki fotoğraf ve videolar eklenebilir.')
+    if (accepted.length !== chosen.length) setNotice(e2ee.mode === 'e2ee' ? 'Şifreli sohbette yalnızca 15 MB altındaki fotoğraf, video ve ses dosyaları eklenebilir.' : 'Yalnızca 40 MB altındaki fotoğraf ve videolar eklenebilir.')
     else setNotice('')
   }
 
@@ -333,6 +338,7 @@ export default function DirectMessagePage() {
     <header className={styles.header}>
       <Avatar user={friend} size={34} showStatus />
       <div className={styles.headerIdentity}><strong>{friend.displayName || friend.username}{friend.isBot && <span className={styles.officialBotBadge}>{friend.isOfficial ? 'RESMİ BOT' : 'BOT'}</span>}</strong><span>@{friend.username}</span></div>
+      <DmE2eeHeader e2ee={e2ee} onOpenSafety={() => setSafetyOpen(true)} />
       {!friend.isBot && !needsDmRequest && <button className={styles.callButton} type="button" title={`${friend.displayName || friend.username} kullanıcısını ara`} aria-label={`${friend.displayName || friend.username} kullanıcısını ara`} onClick={startCall}>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.56 3.57.56.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.24.19 2.45.56 3.57a1 1 0 0 1-.25 1.02l-2.19 2.2z"/></svg>
       </button>}
@@ -361,6 +367,7 @@ export default function DirectMessagePage() {
       </div>
       <button type="button" className={styles.dmCallResize} onPointerDown={resizeCallPanel} aria-label="Arama alanının yüksekliğini değiştir" title="Sürükleyerek arama alanını büyüt veya küçült" />
     </section>}
+    <KeyChangeWarning peer={friend} e2ee={e2ee} />
     <main className={styles.messages}>
       {messages.map((message, index) => {
         const mine = message.author?.id === me?.id
@@ -372,9 +379,10 @@ export default function DirectMessagePage() {
           {grouped ? <time className={styles.groupTime}>{new Date(message.timestamp).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</time> : <Avatar user={{ ...author, ...message.author, avatar: message.author?.avatar || author?.avatar, avatarMediaKey: message.author?.avatarMediaKey || author?.avatarMediaKey, avatarMediaType: message.author?.avatarMediaType || author?.avatarMediaType }} size={34} />}
           <div className={styles.messageBody}>
             {!grouped && <div className={styles.meta}><strong style={{ ...nameStyleCss(NAME_STYLES.find(style => style.id === message.author?.nameStyle) || NAME_STYLES[0]), ...nameEffectCss(message.author?.nameEffect, message.author?.nameColor || '#f2f3f5') }}>{message.author?.displayName || message.author?.username || (mine ? me?.displayName : friend.displayName) || 'Kullanıcı'}</strong>{(message.author?.isBot || message.author?.isOfficial) && <span className={styles.officialBotBadge}>{message.author?.isOfficial ? 'RESMİ BOT' : 'BOT'}</span>}<time>{new Date(message.timestamp).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</time></div>}
-            {message.replyTo && <div className={styles.replyQuote}><span>↶</span><strong>{message.replyTo.author?.displayName || message.replyTo.author?.username || 'Mesaj'}</strong><small>{message.replyTo.content || 'Ek içeren mesaj'}</small></div>}
-            {hasCodeBlocks(message.content) ? <><RichMessage content={message.content} renderText={(text, key) => <p key={key}><MentionText content={text} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} /></p>} />{(message.edited || message.pending) && <small className={styles.editedMark}>{message.pending ? ' (gönderiliyor)' : ' (düzenlendi)'}</small>}</> : <p><MentionText content={message.content} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} />{message.edited && <small className={styles.editedMark}> (düzenlendi)</small>}{message.pending && <small className={styles.editedMark} role="status"> (gönderiliyor)</small>}</p>}
-            {[...new Set(extractInviteCodes(message.content))].map(code => <ServerInviteEmbed key={code} code={code} />)}
+            {message.replyTo && (() => { const quoted = message.replyTo.content === undefined ? messages.find(item => item.id === message.replyTo.id) || message.replyTo : message.replyTo; return <div className={styles.replyQuote}><span>↶</span><strong>{quoted.author?.displayName || quoted.author?.username || 'Mesaj'}</strong><small>{quoted.content || 'Ek içeren mesaj'}</small></div> })()}
+            {hasCodeBlocks(message.content) ? <><RichMessage content={message.content} renderText={(text, key) => <p key={key}><MentionText content={text} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} /></p>} />{(message.edited || message.pending) && <small className={styles.editedMark}>{message.pending ? ' (gönderiliyor)' : ' (düzenlendi)'}</small>}</> : <p className={messageStateClass(message)}><MentionText content={message.content} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} /><MessageE2eeMark message={message} />{message.edited && <small className={styles.editedMark}> (düzenlendi)</small>}{message.pending && <small className={styles.editedMark} role="status"> (gönderiliyor)</small>}</p>}
+            {/* Şifreli mesajda bağlantı önizlemesi yok: davet kodu sunucuya sorulursa içerik sızar */}
+            {!message.e2ee && [...new Set(extractInviteCodes(message.content))].map(code => <ServerInviteEmbed key={code} code={code} />)}
             <MessageGif gif={message.gif} />
             {message.author?.isBot && <><InteractionHeader message={message} /><LoadingResponse message={message} /><MessageExtras message={message} /><MessageEmbeds embeds={message.embeds} message={message} /><MessageComponents message={message} dmUserId={friendId} /><EphemeralNote message={message} /></>}
             {mine && !friend.isBot && showReceipts && <ReadReceipt message={message} readAt={conversation?.peerReadAt} online={friend.status && friend.status !== 'offline'} />}
@@ -400,13 +408,14 @@ export default function DirectMessagePage() {
       <button type="submit" disabled={(!input.trim() && !files.length) || messagingBlocked || sending || dmRequestPending} aria-label={needsDmRequest ? 'Mesaj isteği gönder' : editingMessageId ? 'Düzenlemeyi kaydet' : 'Mesaj gönder'}>{sending ? '…' : needsDmRequest ? 'İstek gönder' : editingMessageId ? '✓' : '➤'}</button></>}
     </form>
     </div>
+    {safetyOpen && <SafetyNumberModal me={me} peer={friend} e2ee={e2ee} onClose={() => setSafetyOpen(false)} />}
     {messageMenu && <div className={styles.contextBackdrop} onClick={() => setMessageMenu(null)} onContextMenu={event => { event.preventDefault(); setMessageMenu(null) }}>
       <div className={styles.messageContextMenu} style={{ left: messageMenu.x, top: messageMenu.y }} onClick={event => event.stopPropagation()} role="menu" aria-label="Mesaj işlemleri">
         <div className={styles.menuHeading}>MESAJ İŞLEMLERİ</div>
         <button type="button" role="menuitem" onClick={() => beginReply(messageMenu.message)}><span className={styles.menuIcon}>↶</span><span>Yanıtla</span><kbd>Alt</kbd></button>
         <button type="button" role="menuitem" onClick={() => setForwardPicker(open => !open)}><span className={styles.menuIcon}>↗</span><span>İlet</span><b className={styles.menuChevron}>›</b></button>
         {forwardPicker && <div className={styles.forwardPicker}>{friends.filter(item => item.id !== me?.id && item.id !== friendId).length ? friends.filter(item => item.id !== me?.id && item.id !== friendId).map(destination => <button type="button" key={destination.id} onClick={() => forwardTo(destination)}><Avatar user={destination} size={24} /><span>{destination.displayName || destination.username}</span></button>) : <small>İletecek başka bir arkadaş bulunamadı.</small>}</div>}
-        {messageMenu.message.author?.id === me?.id && <button type="button" role="menuitem" onClick={() => beginEdit(messageMenu.message)}><span className={styles.menuIcon}>✎</span><span>Mesajı düzenle</span></button>}
+        {messageMenu.message.author?.id === me?.id && (!messageMenu.message.e2ee || messageMenu.message.e2eeState === 'ok') && <button type="button" role="menuitem" onClick={() => beginEdit(messageMenu.message)}><span className={styles.menuIcon}>✎</span><span>Mesajı düzenle</span></button>}
         <button type="button" role="menuitem" onClick={() => { navigator.clipboard?.writeText(messageMenu.message.content || '').catch(() => {}); setMessageMenu(null) }}><span className={styles.menuIcon}>▣</span><span>Metni kopyala</span><kbd>Ctrl C</kbd></button>
         {messageMenu.message.author?.id === me?.id && <><div className={styles.menuDivider} /><button type="button" role="menuitem" className={styles.menuDelete} onClick={removeOwnMessage}><span className={styles.menuIcon}>⌫</span><span>Mesajı sil</span></button></>}
       </div>

@@ -11,6 +11,7 @@ import { replaceFileAtomically } from './filePersistence.js'
 import { dataFile } from './dataStorage.js'
 import { createDmRequest, decideDmRequest, hasAcceptedDmRequest, listDmRequests } from './dmRequests.js'
 import { messageLengthError } from './messageLimits.js'
+import { e2eeRequiredBetween, validateDmEnvelope } from './e2ee.js'
 
 const dataPath = process.env.DUCKIE_DM_FILE || dataFile('direct-messages.json')
 const botProfilePath = dataFile('duckie-bot-profile.json')
@@ -97,6 +98,9 @@ export async function updateDuckieSystemBotProfile(input = {}) {
   return getDuckieSystemBotProfile()
 }
 
+// Engellenen kullanıcının mesajı: metin, ekler ve şifreli zarf birlikte gizlenir
+const censorMessage = ({ e2ee: _envelope, gif: _gif, ...message }) => ({ ...message, content: 'Engellediğin kullanıcıdan gelen mesaj gizlendi.', attachments: [], censored: true })
+
 function isSystemBotConversation(conversation, userId, peerId) {
   return peerId === DUCKIE_SYSTEM_BOT_ID && conversation?.system === true &&
     conversation.users?.includes(userId) && conversation.messages?.some(message => message.author?.id === DUCKIE_SYSTEM_BOT_ID)
@@ -144,7 +148,7 @@ export function getDirectMessages(req, res) {
   }
   if (blockedMe) return res.status(403).json({ message: 'Bu kullanıcıyla mesajlaşamazsın.', blocked: true })
   const messages = conversation?.messages || []
-  res.json({ messages: blockedByMe ? messages.map(message => message.author?.id === friendId ? { ...message, content: 'Engellediğin kullanıcıdan gelen mesaj gizlendi.', attachments: [], censored: true } : message) : messages, blocked: blockedByMe, peerReadAt: visiblePeerReadAt(conversation, req.authUser.id, friendId) })
+  res.json({ messages: blockedByMe ? messages.map(message => message.author?.id === friendId ? censorMessage(message) : message) : messages, blocked: blockedByMe, peerReadAt: visiblePeerReadAt(conversation, req.authUser.id, friendId) })
 }
 
 export function getDirectMessageInbox(req, res) {
@@ -158,7 +162,11 @@ export function getDirectMessageRequests(req, res) {
 export async function sendDirectMessageRequest(req, res, io) {
   const targetId = String(req.params.userId || '')
   if (targetId === DUCKIE_SYSTEM_BOT_ID) return res.status(403).json({ message: 'Duckie bildirim hesabına istek gönderilemez.' })
-  const result = await createDmRequest(req.authUser.id, targetId, req.body?.content)
+  let e2ee = null
+  if (req.body?.e2ee !== undefined) {
+    try { e2ee = validateDmEnvelope(req.body.e2ee, req.authUser.id, targetId) } catch (error) { return res.status(error.status || 400).json({ message: error.message, code: error.code }) }
+  } else if (e2eeRequiredBetween(req.authUser.id, targetId)) return res.status(409).json({ message: 'Mesaj isteği şifrelenmeli. Şifreli mesaj anahtarlarını aç.', code: 'E2EE_REQUIRED' })
+  const result = await createDmRequest(req.authUser.id, targetId, req.body?.content, e2ee)
   if (!result.duplicate) io?.to(`user:${targetId}`).emit('dm:requests:updated')
   res.status(202).json({ ok: true, pending: true, duplicate: result.duplicate, request: { id: result.request.id, createdAt: result.request.createdAt } })
 }
@@ -170,9 +178,9 @@ export async function decideDirectMessageRequest(req, res, io) {
   let message = null
   if (action === 'accept') {
     const sender = getPublicUserById(request.senderId)
-    if (sender && request.body) {
+    if (sender && (request.body || request.e2ee)) {
       const key = conversationKey(request.senderId, req.authUser.id)
-      message = { id: `${Date.now()}-${randomUUID()}`, author: { id: sender.id, username: sender.username, displayName: sender.displayName || sender.username, avatar: sender.avatar || null, avatarMediaKey: sender.avatarMediaKey || null, avatarMediaType: sender.avatarMediaType || '', avatarColor: sender.avatarColor || '#5865f2' }, content: request.body, attachments: [], mentionIds: [], replyTo: null, timestamp: new Date(request.createdAt).toISOString() }
+      message = { id: `${Date.now()}-${randomUUID()}`, author: { id: sender.id, username: sender.username, displayName: sender.displayName || sender.username, avatar: sender.avatar || null, avatarMediaKey: sender.avatarMediaKey || null, avatarMediaType: sender.avatarMediaType || '', avatarColor: sender.avatarColor || '#5865f2' }, content: request.e2ee ? '' : request.body, ...(request.e2ee ? { e2ee: request.e2ee } : {}), attachments: [], mentionIds: [], replyTo: null, timestamp: new Date(request.createdAt).toISOString() }
       conversations[key] ||= { users: [request.senderId, req.authUser.id], messages: [] }
       conversations[key].messages.push(message)
       void persist().catch(error => console.error('[direct-messages] accepted request persistence failed:', error?.message || error))
@@ -193,7 +201,7 @@ export function getFederatedDirectMessageInbox(userId) {
     if (isBlocked(peerId, userId)) return []
     const blockedByMe = isBlocked(userId, peerId)
     const messages = conversation.messages.slice(-200)
-    const visibleMessages = blockedByMe ? messages.map(message => message.author?.id === peerId ? { ...message, content: 'Engellediğin kullanıcıdan gelen mesaj gizlendi.', attachments: [], censored: true } : message) : messages
+    const visibleMessages = blockedByMe ? messages.map(message => message.author?.id === peerId ? censorMessage(message) : message) : messages
     return [{ userId: peerId, user: systemBotConversation ? getDuckieSystemBotProfile() : undefined, blocked: blockedByMe, messages: visibleMessages }]
   })
 }
@@ -256,7 +264,7 @@ export function getFederatedDirectMessageConversation(userId, peerId) {
   const key = conversationKey(userId, peerId)
   const messages = conversations[key]?.messages || []
   const blockedByMe = isBlocked(userId, peerId)
-  const visibleMessages = blockedByMe ? messages.slice(-200).map(message => message.author?.id === peerId ? { ...message, content: 'Engellediğin kullanıcıdan gelen mesaj gizlendi.', attachments: [], censored: true } : message) : messages.slice(-200)
+  const visibleMessages = blockedByMe ? messages.slice(-200).map(message => message.author?.id === peerId ? censorMessage(message) : message) : messages.slice(-200)
   return { userId: peerId, blocked: blockedByMe, messages: visibleMessages }
 }
 
@@ -306,8 +314,20 @@ export async function sendDirectMessage(req, res, io) {
   const friendId = String(req.params.userId || '')
   if (friendId === DUCKIE_SYSTEM_BOT_ID) return res.status(403).json({ message: 'Duckie bildirim hesabına yanıt gönderilemez.' })
   if (!validateFriend(req, res, friendId)) return
-  const content = String(req.body?.content || '').trim()
   const attachmentIds = (Array.isArray(req.body?.attachments) ? req.body.attachments : []).map(item => item?.id)
+  // Uçtan uca şifreli mesaj: sunucu yalnızca zarfı saklar. Metin, GIF, alıntı ve bahsetmeler zarfın
+  // içindedir; burada bahsetme ayrıştırma, bağlantı önizleme veya bildirim metni üretilmez.
+  if (req.body?.e2ee !== undefined) {
+    let e2ee
+    try { e2ee = validateDmEnvelope(req.body.e2ee, req.authUser.id, friendId) } catch (error) { return res.status(error.status || 400).json({ message: error.message, code: error.code }) }
+    if (String(req.body?.content || '').trim() || req.body?.gif) return res.status(400).json({ message: 'Şifreli mesajda düz metin alanı gönderilemez.', code: 'E2EE_PLAINTEXT_FIELD' })
+    const attachments = await validateMessageMedia(attachmentIds, req, { kind: 'dm', peerId: friendId }, { e2ee: true })
+    if (!attachments) return res.status(400).json({ message: 'Eklerden biri geçersiz veya bu DM için şifreli olarak yüklenmemiş.' })
+    const replyId = req.body?.replyTo && typeof req.body.replyTo === 'object' ? String(req.body.replyTo.id || '').slice(0, 100) : ''
+    return storeUserDirectMessage(req, res, io, friendId, { content: '', attachments, e2ee, mentionIds: [], replyTo: replyId ? { id: replyId } : null })
+  }
+  if (e2eeRequiredBetween(req.authUser.id, friendId)) return res.status(409).json({ message: 'Bu sohbet uçtan uca şifreli. Mesaj göndermek için şifreli mesaj anahtarlarını aç.', code: 'E2EE_REQUIRED' })
+  const content = String(req.body?.content || '').trim()
   let gif = null
   try { gif = cleanMessageGif(req.body?.gif) } catch (error) { return res.status(400).json({ message: error.message }) }
   if (!content && !attachmentIds.length && !gif) return res.status(400).json({ message: 'Mesaj boş olamaz.' })
@@ -315,10 +335,7 @@ export async function sendDirectMessage(req, res, io) {
   if (lengthError) return res.status(400).json({ message: lengthError })
   const attachments = await validateMessageMedia(attachmentIds, req, { kind: 'dm', peerId: friendId })
   if (!attachments) return res.status(400).json({ message: 'Eklerden biri geçersiz veya bu DM için yüklenmemiş.' })
-  const key = conversationKey(req.authUser.id, friendId)
-  const message = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    author: { id: req.authUser.id, username: req.authUser.username, displayName: req.authUser.displayName || req.authUser.username, avatar: req.authUser.avatar || null, avatarMediaKey: req.authUser.avatarMediaKey || null, avatarMediaType: req.authUser.avatarMediaType || '', avatarColor: req.authUser.avatarColor || '#5865f2' },
+  return storeUserDirectMessage(req, res, io, friendId, {
     content,
     attachments,
     ...(gif ? { gif } : {}),
@@ -332,6 +349,15 @@ export async function sendDirectMessage(req, res, io) {
       },
       content: String(req.body.replyTo.content || '').slice(0, 240),
     } : null,
+  })
+}
+
+function storeUserDirectMessage(req, res, io, friendId, fields) {
+  const key = conversationKey(req.authUser.id, friendId)
+  const message = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    author: { id: req.authUser.id, username: req.authUser.username, displayName: req.authUser.displayName || req.authUser.username, avatar: req.authUser.avatar || null, avatarMediaKey: req.authUser.avatarMediaKey || null, avatarMediaType: req.authUser.avatarMediaType || '', avatarColor: req.authUser.avatarColor || '#5865f2' },
+    ...fields,
     timestamp: new Date().toISOString(),
   }
   conversations[key] ||= { users: [req.authUser.id, friendId], messages: [] }
@@ -355,6 +381,22 @@ export async function editDirectMessage(req, res) {
   const message = conversation.messages.find(item => item.id === req.params.messageId)
   if (!message) return res.status(404).json({ message: 'Mesaj bulunamadı.' })
   if (message.author?.id !== req.authUser.id) return res.status(403).json({ message: 'Yalnızca kendi mesajını düzenleyebilirsin.' })
+  // Şifreli mesaj yalnızca yeniden şifrelenmiş bir zarfla düzenlenir (ekler değişmez)
+  if (message.e2ee || req.body?.e2ee !== undefined) {
+    if (!message.e2ee || req.body?.e2ee === undefined) return res.status(400).json({ message: 'Şifreli mesaj yalnızca yeniden şifrelenerek düzenlenebilir.', code: 'E2EE_EDIT' })
+    let e2ee
+    try { e2ee = validateDmEnvelope(req.body.e2ee, req.authUser.id, friendId) } catch (error) { return res.status(error.status || 400).json({ message: error.message, code: error.code }) }
+    const previous = { e2ee: message.e2ee, edited: message.edited }
+    message.e2ee = e2ee
+    message.edited = true
+    try {
+      await persist()
+      return res.json({ message })
+    } catch {
+      Object.assign(message, previous)
+      return res.status(500).json({ message: 'Mesaj düzenlenemedi.' })
+    }
+  }
   const content = String(req.body?.content || '').trim()
   if (!content) return res.status(400).json({ message: 'Mesaj boş olamaz.' })
   const editLengthError = messageLengthError(content)

@@ -15,6 +15,10 @@ const MAX_UPLOAD_BYTES = 40 * 1024 * 1024
 const MAX_STORED_BYTES = 15 * 1024 * 1024
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime', 'audio/ogg', 'audio/mpeg', 'audio/webm', 'audio/wav', 'audio/mp4', 'audio/aac'])
 const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg'
+// Uçtan uca şifreli DM eki: istemcide AES-GCM ile şifrelenmiş, sunucunun açamadığı blob.
+// Sıkıştırılamaz (FFmpeg'e hiç verilmez); bu yüzden saklama sınırı (15 MB + GCM etiketi) baştan uygulanır.
+export const OPAQUE_MEDIA_TYPE = 'application/x-duckie-e2ee'
+const MAX_OPAQUE_BYTES = MAX_STORED_BYTES + 16
 let media = {}
 let writeQueue = Promise.resolve()
 let legacyPlaintext = false
@@ -114,13 +118,16 @@ export async function uploadMessageMedia(req, res) {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ message: 'Yüklenecek dosya boş.' })
   if (req.body.length > MAX_UPLOAD_BYTES) return res.status(413).json({ message: 'Dosya 40 MB sınırını aşıyor.' })
   const mime = String(req.get('Content-Type') || '').split(';')[0].toLowerCase()
-  if (!ALLOWED_MIME.has(mime)) return res.status(415).json({ message: 'JPG, PNG, WebP, GIF, MP4, WebM, MOV veya ses (OGG, MP3, WebM, WAV, M4A, AAC) dosyası seç.' })
+  const opaque = mime === OPAQUE_MEDIA_TYPE
+  if (opaque && (scope.kind !== 'dm' || getBotRecord(scope.peerId) || getBotRecord(req.authUser.id))) return res.status(415).json({ message: 'Şifreli ek yalnızca uçtan uca şifreli DM\'lerde kullanılabilir.' })
+  if (opaque && req.body.length > MAX_OPAQUE_BYTES) return res.status(413).json({ message: 'Şifreli ekler en fazla 15 MB olabilir.' })
+  if (!opaque && !ALLOWED_MIME.has(mime)) return res.status(415).json({ message: 'JPG, PNG, WebP, GIF, MP4, WebM, MOV veya ses (OGG, MP3, WebM, WAV, M4A, AAC) dosyası seç.' })
   // Ses dosyaları sıkıştırılmaz; 15 MB'ı geçemez
   if (mime.startsWith('audio/') && req.body.length > MAX_STORED_BYTES) return res.status(413).json({ message: 'Ses dosyası 15 MB sınırını aşıyor.' })
 
   let key
   try { key = encryptionKey() } catch (error) { return res.status(503).json({ message: error.message }) }
-  const needsTranscode = req.body.length > MAX_STORED_BYTES
+  const needsTranscode = !opaque && req.body.length > MAX_STORED_BYTES
   if (needsTranscode && activeTranscodes >= 2) return res.status(429).json({ message: 'Şu anda medya işleme sırası dolu; kısa süre sonra tekrar dene.' })
   if (needsTranscode) activeTranscodes += 1
   let workDirectory = ''
@@ -129,6 +136,8 @@ export async function uploadMessageMedia(req, res) {
   let displayName = rawName
   try { displayName = decodeURIComponent(rawName) } catch {}
   displayName = path.basename(displayName.replaceAll('\\', '/')).slice(0, 180) || 'dosya'
+  // Şifreli ekte gerçek ad ve tür zarfın içindedir; sunucuda saklanmaz
+  if (opaque) displayName = 'sifreli-ek'
   try {
     workDirectory = await mkdtemp(path.join(process.env.MEDIA_TEMP_DIRECTORY || os.tmpdir(), 'duckie-media-'))
     const inputPath = path.join(workDirectory, `input${path.extname(String(req.get('X-File-Name') || 'upload.bin')).replace(/[^.a-z0-9]/gi, '').slice(0, 12)}`)
@@ -139,7 +148,7 @@ export async function uploadMessageMedia(req, res) {
       ? { path: inputPath, type: mime }
       : await transcode(inputPath, outputPath, mime)
     const plaintext = await readFile(encoded.path)
-    if (plaintext.length > MAX_STORED_BYTES) return res.status(413).json({ message: 'Sıkıştırılmış dosya 15 MB sınırını aşıyor.' })
+    if (plaintext.length > (opaque ? MAX_OPAQUE_BYTES : MAX_STORED_BYTES)) return res.status(413).json({ message: 'Sıkıştırılmış dosya 15 MB sınırını aşıyor.' })
     const iv = randomBytes(12)
     const cipher = createCipheriv('aes-256-gcm', key, iv)
     const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()])
@@ -164,12 +173,14 @@ export async function uploadMessageMedia(req, res) {
   }
 }
 
-export async function validateMessageMedia(ids, req, scope) {
+// e2ee: şifreli mesaj yalnızca şifreli (opak) ekler, düz mesaj yalnızca düz ekler taşıyabilir
+export async function validateMessageMedia(ids, req, scope, { e2ee = false } = {}) {
   if (!Array.isArray(ids) || ids.length > 10) return null
   const records = []
   for (const rawId of ids) {
     const record = media[String(rawId)]
     if (!record || record.uploadedBy !== req.authUser.id || JSON.stringify(record.scope) !== JSON.stringify(scope)) return null
+    if ((record.type === OPAQUE_MEDIA_TYPE) !== e2ee) return null
     records.push({ id: record.id, name: record.name, size: record.size, type: record.type })
   }
   return records

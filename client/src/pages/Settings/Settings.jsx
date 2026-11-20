@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import GameConnections from '../../components/Connections/GameConnections'
 import PrivacySettings from './PrivacySettings'
+import E2eeSettings from '../../components/E2ee/E2eeSettings'
 import { getOverlayPrefs, setOverlayPrefs, registerOverlayHotkey, getOverlayStatus } from '../../utils/gameOverlay'
 import useStore from '../../store/useStore'
 import Avatar from '../../components/Avatar/Avatar'
@@ -29,6 +30,7 @@ const SECTIONS = [
   { id: 'activity', label: 'Hesap Etkinliği', group: 'Sosyal' },
   { id: 'connections', label: 'Bağlantılar', group: 'Sosyal' },
   { id: 'privacy', label: 'Gizlilik & Güvenlik', group: null },
+  { id: 'e2ee', label: 'Şifreli Mesajlar', group: null },
   { id: 'blocked', label: 'Engellenenler', group: null },
   { id: 'voice-video', label: 'Ses ve Görüntü', group: 'Uygulama Ayarları' },
   { id: 'notifications', label: 'Bildirimler', group: null },
@@ -100,6 +102,7 @@ export default function Settings() {
         {active === 'voice-video' && <VoiceVideo />}
         {active === 'notifications' && <NotificationSettings />}
         {active === 'privacy' && <PrivacySettings onOpenSecurity={() => setActive('my-account')} />}
+        {active === 'e2ee' && <section className={styles.section}><E2eeSettings /></section>}
         {active === 'appearance' && <AppearanceSettings themeId={themeId} setTheme={setTheme} accountId={me?.id || getAuthUser()?.id} />}
         {active === 'language' && <section className={styles.section}><h2>{t('Dil')}</h2><p className={styles.hint}>{t('Uygulamanın arayüz dilini seç.')}</p><label className={styles.fieldLabel}>{t('Uygulama dili')}<select className={styles.select} value={language} onChange={event => setLanguage(event.target.value)}><option value="tr">{t('Türkçe')}</option><option value="en">{t('İngilizce')}</option></select></label></section>}
         {active === 'desktop' && desktopRuntime && <DesktopSettings />}

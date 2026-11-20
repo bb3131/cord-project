@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import useStore from '../store/useStore'
 import styles from './Auth.module.css'
 import { setAuthSession } from '../utils/authSession'
+import { unlockWithPassword } from '../utils/e2ee'
 import { markWelcomePending } from '../components/Onboarding/WelcomeOnboarding'
 import { deactivateWallpaper } from '../utils/wallpaper'
 import { apiUrl } from '../utils/api'
@@ -72,6 +73,8 @@ export default function Register() {
       const result = await response.json()
       if (!response.ok) throw new Error(result.message || 'Kod doğrulanamadı.')
       setAuthSession(result.token, result.user)
+      // Yeni hesabın şifreli mesaj anahtarları oluşturulur; kurtarma anahtarı uygulamada bir kez gösterilir
+      if (form.password) await unlockWithPassword(form.password, String(result.user?.id || '')).catch(() => {})
       markWelcomePending(result.user?.id)
       setMe(result.user)
       navigate('/', { replace: true })
