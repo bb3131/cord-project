@@ -5,6 +5,7 @@ import styles from './Auth.module.css'
 import { setAuthSession } from '../utils/authSession'
 import { deactivateWallpaper } from '../utils/wallpaper'
 import { apiUrl } from '../utils/api'
+import { unlockWithPassword } from '../utils/e2ee'
 
 export default function Login() {
   useEffect(() => { deactivateWallpaper() }, [])
@@ -31,6 +32,9 @@ export default function Login() {
 
   const completeSession = result => {
     setAuthSession(result.token, result.user)
+    // Şifreli mesaj anahtarları az önce yazılan şifreyle bu cihazda açılır (yoksa oluşturulur).
+    // Başarısız olursa uygulama içindeki bant kullanıcıdan şifre veya kurtarma anahtarı ister.
+    void unlockWithPassword(password, String(result.user?.id || '')).catch(() => {})
     setMe(result.user)
     const returnTo = searchParams.get('returnTo')
     navigate(returnTo?.startsWith('/') ? returnTo : '/', { replace: true })

@@ -11,6 +11,7 @@ import ServerSettingsModal from '../components/Modals/ServerSettingsModal'
 import DirectCallListener from '../components/Voice/DirectCallListener'
 import WelcomeOnboarding, { isWelcomePending } from '../components/Onboarding/WelcomeOnboarding'
 import styles from './MainLayout.module.css'
+import E2eeCenter from '../components/E2ee/E2eeCenter'
 import { recordChannelVisit } from '../utils/channelVisits'
 import { playUiSound } from '../utils/uiSounds'
 import { isHomeShellRoute } from '../utils/isHomeShellRoute'
@@ -98,6 +99,7 @@ export default function MainLayout() {
         </div>
       </main>
       <DirectCallListener />
+      <E2eeCenter me={me} />
       {modal === 'add-server' && <CreateServerModal />}
       {profileModal && <ProfileModal />}
       {profileEditorOpen && <ProfileEditorModal />}

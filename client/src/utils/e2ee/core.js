@@ -78,6 +78,12 @@ async function unwrapPair(wrap, wrappingKey, userId, version, extractable) {
   }
 }
 
+// Dışa aktarılabilir gizli anahtarların cihazda saklanacak, dışa aktarılamaz kopyası
+export async function lockKeys(keys) {
+  const wrappingKey = await subtle().generateKey({ name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey'])
+  return unwrapPair(await wrapPair(keys, wrappingKey, 'local', 0), wrappingKey, 'local', 0, false)
+}
+
 export async function derivePasswordKey(password, salt, iterations = PBKDF2_ITERATIONS) {
   if (iterations < PBKDF2_ITERATIONS) throw new E2eeError('WEAK_KDF', 'PBKDF2 tekrar sayısı çok düşük.')
   const base = await subtle().importKey('raw', utf8(String(password)), 'PBKDF2', false, ['deriveKey'])
