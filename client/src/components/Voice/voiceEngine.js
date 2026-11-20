@@ -10,6 +10,10 @@ import { isGameRunning } from '../../utils/performanceMode'
 import { applyRnnoise } from '../../utils/noiseSuppression'
 import { isDesktopRuntime } from '../../utils/isDesktopRuntime'
 import { watchLeak } from '../../utils/leakGuard'
+import {
+  acceptMediaPeerKey, attachMediaTransforms, beginMediaE2ee, configureMediaE2ee, endMediaE2ee, forgetMediaPeer, isMediaPeerRefused, mediaPeerLeft,
+  mediaRtcConfig, mediaSecurity, mediaSessionInfo, receiveMediaKey, rotateMediaKey, signMediaDescription, verifyMediaDescription,
+} from '../../utils/e2ee/media'
 
 const screenShareOptions = { source: 'screen', fps: 30, width: 1280, height: 720, audio: false }
 const voiceIceServers = [
@@ -133,8 +137,16 @@ export function getVoiceSnapshot() {
     cameraStream,
     audioBlocked: voiceAudioBlocked,
     hasTurn: voiceHasTurn,
+    // Uçtan uca şifreleme: kişi -> { state, frames, reason } ve bu oturumun yetenekleri
+    peerSecurity: mediaSecurity(),
+    e2ee: mediaSessionInfo(),
   }
 }
+const memberName = userId => {
+  const member = voiceMembers.find(item => idOf(item.id) === idOf(userId))
+  return member?.displayName || member?.username || ''
+}
+configureMediaE2ee({ send: (userId, signal) => voiceSendSignal(userId, signal), toast: message => toast(message), nameOf: memberName, onChange: () => emitChange() })
 let voiceAudioBlocked = false, voiceHasTurn = true, voiceTurnWarned = false
 function setAudioBlocked(value) { if (voiceAudioBlocked !== value) { voiceAudioBlocked = value; emitChange() } }
 
@@ -276,10 +288,18 @@ async function voiceSendSignal(targetId, signal) {
   }
   await api(sessionEndpoint(voiceSession, 'signal'), 'POST', { targetId, ...signal })
 }
+// Teklif/cevap, hesap anahtarıyla imzalanmış DTLS parmak iziyle gönderilir (utils/e2ee/media.js)
+async function sendVoiceDescription(userId, pc) {
+  const description = { type: pc.localDescription.type, sdp: pc.localDescription.sdp }
+  const auth = await signMediaDescription(userId, description)
+  await voiceSendSignal(userId, auth ? { description, auth } : { description })
+}
 async function createVoicePeer(userId, initiate) {
   userId = idOf(userId)
   if (voicePeers.has(userId) || !voiceSession) return voicePeers.get(userId)
-  const pc = new RTCPeerConnection({ iceServers: voiceIceServers })
+  // İmzası tutmayan (ortadaki adam şüphesi) kişiye yeniden bağlanılmaz
+  if (isMediaPeerRefused(userId)) return undefined
+  const pc = new RTCPeerConnection({ iceServers: voiceIceServers, ...mediaRtcConfig() })
   const peer = { pc, createdAt: Date.now(), pendingCandidates: [], remoteCandidates: [], descriptionSent: false, initialDescriptionSent: false, makingOffer: false, ignoreOffer: false, isSettingRemoteAnswerPending: false, polite: idLess(userId, me.id), videoTransceiver: null, voiceAudioTransceiver: null, shareAudioTransceiver: null }
   voicePeers.set(userId, peer)
   // Bekçi: teklifi başlatan taraf 18 sn içinde bağlanamazsa bağlantıyı baştan kurar
@@ -311,6 +331,7 @@ async function createVoicePeer(userId, initiate) {
         await applyShareAudioSenderSettings(peer.shareAudioTransceiver.sender)
       }
     }
+    attachMediaTransforms(pc, userId)
   }
   pc.onicecandidate = e => {
     if (!e.candidate) return
@@ -318,6 +339,8 @@ async function createVoicePeer(userId, initiate) {
     sendVoiceCandidate(userId, peer, e.candidate.toJSON())
   }
   pc.ontrack = e => {
+    // Cevaplayan tarafta hatlar uzak teklifle oluşur; dönüşümler ilk kareden önce eklenmeli
+    attachMediaTransforms(pc, userId)
     try { e.receiver.jitterBufferTarget = 0 } catch {}
     if (e.track.kind === 'video') {
       // Görüntü her zaman kendi akışımızda tutulur. Yayıncı yayını yeniden açınca setStreams ile iz yeni bir
@@ -402,7 +425,7 @@ async function createVoicePeer(userId, initiate) {
       peer.makingOffer = true
       peer.descriptionSent = false
       await pc.setLocalDescription()
-      await voiceSendSignal(userId, { description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } })
+      await sendVoiceDescription(userId, pc)
       await sendPendingVoiceCandidates(userId, peer)
     } catch (er) { toast(`Yayın bağlantısı kurulamadı: ${er.message}`) }
     finally { peer.makingOffer = false }
@@ -411,7 +434,7 @@ async function createVoicePeer(userId, initiate) {
     peer.makingOffer = true
     try { await pc.setLocalDescription(await pc.createOffer()) } finally { peer.makingOffer = false }
     try {
-      await voiceSendSignal(userId, { description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } })
+      await sendVoiceDescription(userId, pc)
     } catch (er) {
       // Teklif gönderilemediyse yarım kalmış bağlantıyı bırakma.
       if (voicePeers.get(userId) === peer) closeVoicePeer(userId)
@@ -630,6 +653,9 @@ async function handleVoiceSignal(userId, signal) {
     }
     return
   }
+  // Uçtan uca şifreleme: göndericinin mühürlü kare anahtarı
+  if (signal?.mediaKey) { await receiveMediaKey(userId, signal.mediaKey); return }
+  if (isMediaPeerRefused(userId)) return
   const isOffer = signal.description?.type === 'offer'
   let existing = voicePeers.get(idOf(userId))
   // Yeni bir teklif eski/bozuk bağlantıya uygulanmasın: karşı taraf bağlantıyı baştan kurdu.
@@ -644,6 +670,11 @@ async function handleVoiceSignal(userId, signal) {
   }
   // Cevap veya aday, bağlantı yokken gelirse yok say (eski bağlantıdan kalmış sinyal).
   if (!existing && !isOffer) return
+  // İmzalı DTLS parmak izi uygulanmadan önce doğrulanır; tutmazsa bu kişiye bağlanılmaz
+  if (signal.description && !(await verifyMediaDescription(userId, signal.description, signal.auth))) {
+    closeVoicePeer(userId)
+    return
+  }
   const peer = existing || await createVoicePeer(userId, false)
   if (!peer) return
   const pc = peer.pc
@@ -657,12 +688,14 @@ async function handleVoiceSignal(userId, signal) {
     peer.isSettingRemoteAnswerPending = signal.description.type === 'answer'
     await pc.setRemoteDescription({ type: signal.description.type, sdp: boostMediaSdp(signal.description.sdp) })
     peer.isSettingRemoteAnswerPending = false
+    attachMediaTransforms(pc, userId)
     if (signal.description.type === 'offer') await bindAnsweringTransceivers(peer)
+    attachMediaTransforms(pc, userId)
     for (const candidate of peer.remoteCandidates.splice(0)) await pc.addIceCandidate(candidate).catch(() => {})
     if (signal.description.type === 'offer') {
       peer.descriptionSent = false
       await pc.setLocalDescription()
-      await voiceSendSignal(userId, { description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } })
+      await sendVoiceDescription(userId, pc)
       await sendPendingVoiceCandidates(userId, peer)
     }
     peer.initialDescriptionSent = true
@@ -676,6 +709,7 @@ function closeVoicePeer(userId) {
   const peer = voicePeers.get(userId)
   if (!peer) return
   peer.pc.ontrack = null; clearTimeout(peer.reconnectTimer); clearTimeout(peer.watchdog); peer.pc.close(); voicePeers.delete(userId); voiceSignalQueues.delete(userId); voiceVideoStreams.delete(userId)
+  forgetMediaPeer(userId)
   for (const trackId of [...(voiceRemoteAudioTracks.get(userId)?.keys() || [])]) removeRemoteVoiceTrack(userId, trackId)
   voiceRemoteShareStreamIds.delete(userId)
   $(`[data-voice-audio="${userId}"]`)?.remove()
@@ -764,6 +798,15 @@ export function refreshVoicePeer(userId) {
   return true
 }
 
+// Güvenlik anahtarı değişikliği onaylandıktan sonra o kişiyle bağlantıyı yeniden dene
+export async function retryVoicePeer(userId) {
+  const id = idOf(userId)
+  await acceptMediaPeerKey(id)
+  if (!voiceSession) return
+  closeVoicePeer(id)
+  if (idLess(me.id, id)) createVoicePeer(id, true).catch(er => toast(`Ses bağlantısı kurulamadı: ${er.message}`))
+}
+
 export function onVoiceSessionLost(handler) { onSessionLost = typeof handler === 'function' ? handler : () => {} }
 
 // ---------------- Sunucu ses kanalı ----------------
@@ -790,6 +833,8 @@ export async function joinServerVoice({ serverId, channelId, channelName, muted 
     if (attemptId !== voiceAttemptId) { voiceStream?.getTracks().forEach(track => track.stop()); voiceStream = null; return false }
     const draft = { kind: 'server', serverId: idOf(serverId), channelId: idOf(channelId), roomKey }
     await pendingLeave
+    // Bağlantılar kurulmadan önce: kare şifreleme kullanılacak mı, imza anahtarı açık mı
+    await beginMediaE2ee({ selfId: me.id, room: roomKey })
     const details = await api(sessionEndpoint(draft, 'join'), 'POST', { muted: voiceMuted, deafened: voiceDeafened, streamPreviewEnabled })
     if (attemptId !== voiceAttemptId) {
       voiceStream?.getTracks().forEach(track => track.stop()); voiceStream = null
@@ -872,6 +917,7 @@ export async function startDmCall(peer, microphone = null) {
     if (voiceSession) await leaveVoice(true)
     await pendingLeave
     const result = await api('/api/dm-calls', 'POST', { targetId: idOf(peer.id) })
+    await beginMediaE2ee({ selfId: me.id, room: `dm:${result.callId}` })
     voiceStream = stream
     voiceMuted = false; voiceDeafened = false
     applyLocalMicState()
@@ -892,6 +938,7 @@ export async function acceptDmCall({ callId, channelId, peer }) {
   unlockVoicePlayback()
   const stream = await prepareDmCall()
   if (voiceSession) await leaveVoice(true)
+  await beginMediaE2ee({ selfId: me.id, room: `dm:${callId}` })
   voiceStream = stream
   voiceMuted = false; voiceDeafened = false
   applyLocalMicState()
@@ -980,6 +1027,7 @@ export async function leaveVoice(notifyServer = true) {
   const audioContext = voiceAudioContext; voiceAudioContext = null
   audioContext?.close().catch(() => {})
   voicePeers.forEach(peer => { clearTimeout(peer.reconnectTimer); peer.pc.close() }); voicePeers.clear(); voiceSignalQueues.clear()
+  endMediaE2ee()
   voiceStream?.getTracks().forEach(track => track.stop()); voiceStream = null
   document.querySelectorAll('.duckie-voice-audio audio').forEach(audio => audio.remove())
   voiceRemoteAudioTracks.forEach(tracks => tracks.forEach(entry => entry.source?.disconnect()))
@@ -1135,7 +1183,9 @@ function preferHardwareVideoCodec(transceiver) {
     if (!codecs?.length || !transceiver?.setCodecPreferences) return
     const h264Rank = fmtp => (/packetization-mode=1/.test(fmtp) ? 0 : 3) + (/profile-level-id=42e0/i.test(fmtp) ? 0 : /profile-level-id=4200/i.test(fmtp) ? 1 : 2)
     const rank = codec => /h264/i.test(codec.mimeType) ? h264Rank(codec.sdpFmtpLine || '') : /vp8/i.test(codec.mimeType) ? 6 : /vp9/i.test(codec.mimeType) ? 7 : 8
-    transceiver.setCodecPreferences([...codecs].sort((a, b) => rank(a) - rank(b)))
+    // Kare şifrelemesi H.264 ve VP8 başlıklarını tanır; VP9/AV1 paketleyicisi şifreli yükü ayrıştıramaz
+    const usable = mediaSessionInfo()?.frames ? codecs.filter(codec => !/vp9|av1/i.test(codec.mimeType)) : codecs
+    transceiver.setCodecPreferences([...usable].sort((a, b) => rank(a) - rank(b)))
   } catch {}
 }
 async function applyScreenShareSenderSettings(sender, options = screenShareOptions, userId = null) {
@@ -1299,6 +1349,7 @@ async function connectScreenStreamToPeers(stream, shareAudio = screenShareOption
       await replace(peer.videoTransceiver?.sender, stream.getVideoTracks()[0] || null)
       if (audioTrack && voiceSession?.canSpeak && !peer.shareAudioTransceiver) {
         peer.shareAudioTransceiver = peer.pc.addTransceiver('audio', { direction: 'sendrecv' })
+        attachMediaTransforms(peer.pc, userId)
       }
       // Daha önce karşı tarafın yayınını izlerken oluşan kanal yalnızca alma (recvonly) yönündedir;
       // gönderime açılmazsa sistem sesi kanala konur ama karşıya hiç gitmez
@@ -1514,6 +1565,8 @@ export function handleVoiceRealtimeEvent(event, data) {
       const participant = data.participant
       voiceMembers = [...voiceMembers.filter(member => idOf(member.id) !== idOf(participant.id)), participant]
       emitChange()
+      // Yeni gelen önceki kareleri açamasın: gönderici anahtarı yenilenir
+      if (voiceSession.kind === 'server' && idOf(participant.id) !== me.id) rotateMediaKey()
       // Kimliği küçük olan taraf teklifi başlatır; yeni gelen büyükse mevcut üye başlatmalı.
       if (voiceSession.kind === 'server' && idLess(me.id, participant.id)) {
         const existingPeer = voicePeers.get(idOf(participant.id))
@@ -1536,6 +1589,9 @@ export function handleVoiceRealtimeEvent(event, data) {
         return
       }
       closeVoicePeer(userId)
+      // Ayrılan sonraki kareleri açamasın
+      mediaPeerLeft(userId)
+      if (voiceSession.kind === 'server') rotateMediaKey()
       if (!data.rejoin) voiceMembers = voiceMembers.filter(member => idOf(member.id) !== userId)
       emitChange()
       if (voiceSession.kind === 'server') loadVoiceMembers().catch(() => {})

@@ -22,6 +22,7 @@ import { resolveProfileMediaUrl } from '../utils/profileMediaUrl'
 import { getRealtimeSocket } from '../components/Voice/DirectCallListener'
 import styles from './DirectMessagePage.module.css'
 import { useUserAudioMenu } from '../components/Voice/UserAudioMenu'
+import { SecurityBadge } from '../components/Voice/VoiceSecurity'
 import { RichMessage, hasCodeBlocks } from '../components/CodeBlock'
 import { EphemeralNote, InteractionHeader, LoadingResponse, MessageComponents, MessageEmbeds, MessageExtras, SlashSuggestions, parseSlashInput, sendInteraction, useChannelCommands } from '../components/Bots/BotMessageParts'
 import { setVisibleInterval } from '../utils/visibleInterval'
@@ -349,7 +350,7 @@ export default function DirectMessagePage() {
       <div className={styles.dmCallTop}>
       <div className={styles.dmCallIdentity}>
         <div className={`${styles.dmCallAvatar} ${remoteConnected ? styles.dmCallConnected : ''} ${remoteCallParticipant?.user?.voice?.isSpeaking ? styles.dmCallTalking : ''}`} onContextMenu={event => openAudioMenu(event, friend, { showStream: Boolean(remoteVideoStream) })} title="Ses ayarları için sağ tıkla"><Avatar user={friend} size={86} showStatus /></div>
-        <div className={styles.dmCallText}><strong>{friend.displayName || friend.username}</strong><span>{remoteConnected ? 'Aramaya katıldı' : dmCall?.outgoing ? 'Çalıyor…' : 'Aramaya bağlanıyor…'}</span></div>
+        <div className={styles.dmCallText}><strong>{friend.displayName || friend.username}<SecurityBadge user={friend} security={remoteCallParticipant?.security} me={me} /></strong><span>{remoteConnected ? 'Aramaya katıldı' : dmCall?.outgoing ? 'Çalıyor…' : 'Aramaya bağlanıyor…'}</span></div>
       </div>
       <div className={styles.dmCallSide}><Avatar user={me} size={38} showStatus /><span>{remoteConnected ? 'Bağlandı' : 'Bağlanman bekleniyor'}</span><button type="button" onClick={leaveVoice} aria-label="Aramayı bitir" title="Aramayı bitir">×</button></div>
       </div>

@@ -1,0 +1,10 @@
+.icon { display: block; flex: 0 0 auto; }
+.verified { color: #3ba55c; }
+.encrypted { color: #b5bac1; }
+.plain { color: #949ba4; }
+.mitm { color: #f23f43; }
+.badge { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 6px; padding: 0; border: 0; border-radius: 50%; background: transparent; vertical-align: middle; cursor: pointer; }
+.badge:hover { background: rgba(255, 255, 255, .14); }
+.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.channel { display: inline-flex; align-items: center; gap: 4px; color: #9fe8c4; font-size: 11px; white-space: nowrap; }
+.channel .icon { color: #57d39a; }

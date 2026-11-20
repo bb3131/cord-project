@@ -22,8 +22,10 @@ self.onmessage = async ({ data: message }) => {
     }
     case 'peer': peer(message.peerId).enabled = Boolean(message.enabled); return
     case 'peer-key': {
+      // Önce içe aktar, sonra eşi bul: arada gelen 'forget' eski nesneye anahtar eklenmesine yol açmasın
+      const key = await importFrameKey(message.raw)
       const target = peer(message.peerId)
-      if (target.ring.add(message.epoch, await importFrameKey(message.raw))) wake(target)
+      if (target.ring.add(message.epoch, key)) wake(target)
       return
     }
     case 'forget': { const target = peers.get(message.peerId); peers.delete(message.peerId); if (target) wake(target); return }
