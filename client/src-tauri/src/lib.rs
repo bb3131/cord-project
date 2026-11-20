@@ -7,12 +7,16 @@ mod overlay;
 mod process_guard;
 
 use std::sync::{Mutex, OnceLock};
+#[cfg(not(feature = "store"))]
 use tauri::{AppHandle, State};
+#[cfg(not(feature = "store"))]
 use tauri_plugin_updater_delta::DeltaUpdaterExt;
 
+#[cfg(not(feature = "store"))]
 #[derive(Default)]
 struct PendingDeltaUpdate(Mutex<Option<tauri_plugin_updater_delta::Update>>);
 
+#[cfg(not(feature = "store"))]
 #[tauri::command]
 async fn check_delta_update(
     app: AppHandle,
@@ -32,6 +36,7 @@ async fn check_delta_update(
     Ok(version)
 }
 
+#[cfg(not(feature = "store"))]
 #[tauri::command]
 async fn install_delta_update(
     pending: State<'_, PendingDeltaUpdate>,
@@ -46,6 +51,62 @@ async fn install_delta_update(
     Ok(())
 }
 
+// Microsoft Store sürümü yalnızca Store üzerinden güncellenir (Store politikası 10.2.5): yerleşik güncelleyici kapalı
+#[cfg(feature = "store")]
+#[tauri::command]
+async fn check_delta_update() -> Result<Option<String>, String> { Ok(None) }
+
+#[cfg(feature = "store")]
+#[tauri::command]
+async fn install_delta_update() -> Result<(), String> {
+    Err("Microsoft Store sürümü Store üzerinden güncellenir.".to_owned())
+}
+
+// MSIX paketinden mi çalışıyoruz? Paketsizken GetCurrentPackageFullName APPMODEL_ERROR_NO_PACKAGE döner.
+// Derleme bayrağına değil çalışma anına bakılır: paket dışında çalıştırılan store derlemesi Run anahtarını kullanır.
+#[cfg(windows)]
+fn running_packaged() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentPackageFullName(length: *mut u32, name: *mut u16) -> i32;
+    }
+    const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+    static PACKAGED: OnceLock<bool> = OnceLock::new();
+    *PACKAGED.get_or_init(|| {
+        let mut length = 0u32;
+        unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) != APPMODEL_ERROR_NO_PACKAGE }
+    })
+}
+
+// AppxManifest.xml'deki windows.startupTask uzantısının TaskId'si (tools/msix/AppxManifest.template.xml)
+#[cfg(windows)]
+const STARTUP_TASK_ID: &str = "DuckieStartup";
+
+#[cfg(windows)]
+fn startup_task() -> Result<windows::ApplicationModel::StartupTask, String> {
+    windows::ApplicationModel::StartupTask::GetAsync(&windows::core::HSTRING::from(STARTUP_TASK_ID))
+        .and_then(|operation| operation.join())
+        .map_err(|error| error.to_string())
+}
+
+// MSIX: HKCU Run anahtarı paket içinde sanallaştırılır ve Store StartupTask ister
+#[cfg(windows)]
+fn write_startup_task(enabled: bool) -> Result<(), String> {
+    use windows::ApplicationModel::StartupTaskState;
+    let task = startup_task()?;
+    if !enabled {
+        return task.Disable().map_err(|error| error.to_string());
+    }
+    let state = task.RequestEnableAsync().and_then(|operation| operation.join()).map_err(|error| error.to_string())?;
+    match state {
+        StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy => Ok(()),
+        // Kullanıcı Görev Yöneticisi/Ayarlar'dan kapattıysa uygulama yeniden açamaz; yalnızca kullanıcı açabilir
+        StartupTaskState::DisabledByUser => Err("Başlangıçta çalıştırma Windows'ta kapatılmış. Ayarlar > Uygulamalar > Başlangıç bölümünden Duckie'yi aç.".to_owned()),
+        StartupTaskState::DisabledByPolicy => Err("Başlangıçta çalıştırma kuruluş ilkesiyle kapatılmış.".to_owned()),
+        _ => Err("Başlangıç ayarı açılamadı.".to_owned()),
+    }
+}
+
 #[cfg(windows)]
 #[tauri::command]
 async fn get_launch_on_startup() -> bool {
@@ -54,6 +115,11 @@ async fn get_launch_on_startup() -> bool {
 
 #[cfg(windows)]
 fn read_launch_on_startup() -> bool {
+    if running_packaged() {
+        use windows::ApplicationModel::StartupTaskState;
+        return startup_task().and_then(|task| task.State().map_err(|error| error.to_string()))
+            .is_ok_and(|state| state == StartupTaskState::Enabled || state == StartupTaskState::EnabledByPolicy);
+    }
     use std::{os::windows::process::CommandExt, process::Command};
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     Command::new("reg.exe")
@@ -76,6 +142,9 @@ async fn set_launch_on_startup(enabled: bool) -> Result<(), String> {
 
 #[cfg(windows)]
 fn write_launch_on_startup(enabled: bool) -> Result<(), String> {
+    if running_packaged() {
+        return write_startup_task(enabled);
+    }
     use std::{os::windows::process::CommandExt, process::Command};
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -404,7 +473,14 @@ async fn detect_game_activity() -> Option<serde_json::Value> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     process_guard::init();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Store derlemesinde güncelleyici eklentileri hiç kaydedilmez: Store paketi kendini güncelleyemez
+    #[cfg(not(feature = "store"))]
+    let builder = builder
+        .manage(PendingDeltaUpdate::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater_delta::Builder::new().build());
+    builder
         // Voice is activated only after the user joins a voice room and the
         // in-app microphone switch is enabled. Keep WebView2's technical
         // permission prompt out of the user flow; Windows privacy controls
@@ -424,7 +500,6 @@ pub fn run() {
             }
             _ => tauri::webview::PermissionResponse::Default,
         })
-        .manage(PendingDeltaUpdate::default())
         .manage(overlay::OverlayStore::default())
         // Sayfa yeniden yüklenirse (çökme, yenileme) önceki yayının yakalama ve ses iş parçacıkları kapanır;
         // yoksa JS tarafı onları durduramadan oyun boyunca çalışmaya devam ediyordu
@@ -443,8 +518,6 @@ pub fn run() {
         })
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_updater_delta::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             detect_game_activity,
             get_launch_on_startup,
