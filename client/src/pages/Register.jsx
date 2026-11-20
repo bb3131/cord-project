@@ -74,7 +74,7 @@ export default function Register() {
       if (!response.ok) throw new Error(result.message || 'Kod doğrulanamadı.')
       setAuthSession(result.token, result.user)
       // Yeni hesabın şifreli mesaj anahtarları oluşturulur; kurtarma anahtarı uygulamada bir kez gösterilir
-      if (form.password) void unlockWithPassword(form.password, String(result.user?.id || '')).catch(() => {})
+      if (form.password) await unlockWithPassword(form.password, String(result.user?.id || '')).catch(() => {})
       markWelcomePending(result.user?.id)
       setMe(result.user)
       navigate('/', { replace: true })

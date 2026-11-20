@@ -1,0 +1,82 @@
+{
+  "label": "dm-e2ee",
+  "appSource": "çalışma ağacı (commit edilmemiş değişiklikler dahil)",
+  "live": false,
+  "target": null,
+  "startedAt": "2026-11-20T11:16:56.621Z",
+  "quick": false,
+  "leak": null,
+  "leakSim": false,
+  "durations": {
+    "qualitySample": 60,
+    "liveSample": 10,
+    "freeze": 180,
+    "throttled": 90,
+    "churnCycles": 10,
+    "ttffClicks": 12,
+    "envelopeMs": 8000
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "DM": {
+      "checks": [
+        {
+          "name": "B, A'nın şifreli mesajını okur",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "A, B'nin şifreli mesajını ve kendi mesajını okur",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "mesajlarda kilit simgesi var",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "sunucu verisinde zarf var",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "sunucu verisinde düz metin yok",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "yenileme sonrası iki taraf da okur",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "çıkışta cihaz anahtarları silindi",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "çıkış/giriş sonrası A geçmişi okur",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "yeniden girişte yeni kurtarma anahtarı istenmedi",
+          "ok": true,
+          "detail": ""
+        }
+      ]
+    },
+    "E": {
+      "perPhase": []
+    }
+  },
+  "errors": [],
+  "streamDrops": [],
+  "finishedAt": "2026-11-20T11:17:10.462Z"
+}

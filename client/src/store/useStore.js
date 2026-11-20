@@ -1744,8 +1744,9 @@ if (initialMe && (initialMe.avatarMediaKey || initialMe.bannerMediaKey)) {
 if (initialMe?.id) void useStore.getState().loadContactSettings()
 
 // Anahtarlar açılınca / değişince şifreli DM'ler yeniden çözülür (kilitli, doğrulanamadı vb.)
-onKeysChange(async () => {
+onKeysChange(async ({ type } = {}) => {
   clearDecryptCache()
+  if (type === 'locked') return
   const { directMessages } = useStore.getState()
   for (const [peerId, conversation] of Object.entries(directMessages)) {
     if (!(conversation?.messages || []).some(message => message.e2ee)) continue

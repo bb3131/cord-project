@@ -6,6 +6,7 @@
 //           node run.mjs --rnnoise        (mikrofonda RNNoise açık kalsın)
 //           node run.mjs --leak-sim       (tam koşuya sızıntı benzetimi ekle: restrictOwnAudio false / true-ama-sızan)
 //           node run.mjs --leak           (yalnızca sızıntı bekçisi senaryosu; --leak-viewer: 900 ms gecikmeli, izleyici bekçisi)
+//           node run.mjs --dm-e2ee       (yalnızca DM uçtan uca şifreleme senaryosu, yerel sunucu)
 //           node run.mjs --throttle       (eski CDP 2 Mbps denemesi; WebRTC'yi etkilemediği için varsayılan kapalı)
 //           node run.mjs --target https://duckie.com.tr   (ya da E2E_TARGET): yayındaki siteye karşı koş.
 //               Hesaplar e2e/.env.live'dan (S_EMAIL, S_PASSWORD, A_EMAIL, ...). İlk koşuda S, "Duckie E2E Test"
@@ -63,7 +64,8 @@ const QUICK = flag('quick')
 const LEAK_VIEWER = flag('leak-viewer')
 const LEAK = flag('leak') || LEAK_VIEWER
 const LEAK_SIM = flag('leak-sim')
-const LABEL = option('label', LEAK ? 'leak' : QUICK ? 'quick' : 'run')
+const DM_E2EE = flag('dm-e2ee')
+const LABEL = option('label', DM_E2EE ? 'dm-e2ee' : LEAK ? 'leak' : QUICK ? 'quick' : 'run')
 const T = {
   qualitySample: QUICK ? 15 : 60,
   liveSample: QUICK ? 6 : 10,
@@ -104,7 +106,7 @@ function seed() {
     return { id: u.id, username: u.name, displayName: u.name, email: u.email, emailVerified: true, passwordSalt: salt, passwordHash: scryptSync(PASSWORD, salt, 64).toString('hex'), createdAt: Date.now(), status: 'online', avatarColor: '#5865f2' }
   }
   const now = Date.now()
-  writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify({ users: Object.values(USERS).map(account), sessions: [], challenges: [], friendRequests: [], friendships: [], blockedUsers: [] }))
+  writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify({ users: Object.values(USERS).map(account), sessions: [], challenges: [], friendRequests: [], friendships: DM_E2EE ? [{ leftId: USERS.A.id, rightId: USERS.B.id, createdAt: now }] : [], blockedUsers: [] }))
   const server = {
     id: 'srv1', ownerId: USERS.S.id, name: 'E2E Sunucu',
     channels: [{ id: 'txt', name: 'genel', type: 'text' }, { id: 'vc', name: VOICE_CHANNEL, type: 'voice' }],
@@ -119,7 +121,7 @@ function seed() {
 
 async function startServer(dataDir) {
   const port = await freePort()
-  const child = spawn(process.execPath, ['src/index.js'], { cwd: path.join(repo, 'server'), env: { ...process.env, PORT: String(port), DUCKIE_DATA_DIR: dataDir, AUTH_DATA_FILE: path.join(dataDir, 'accounts.json'), NODE_ENV: 'test' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['src/index.js'], { cwd: path.join(repo, 'server'), env: { ...process.env, ...(DM_E2EE ? { MESSAGE_MEDIA_ENCRYPTION_KEY: process.env.MESSAGE_MEDIA_ENCRYPTION_KEY } : {}), PORT: String(port), DUCKIE_DATA_DIR: dataDir, AUTH_DATA_FILE: path.join(dataDir, 'accounts.json'), NODE_ENV: 'test' }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', c => { output += c }); child.stderr.on('data', c => { output += c })
   for (let i = 0; i < 100; i++) {
@@ -593,10 +595,83 @@ async function leakScenario(S, A, B) {
   return { checks, detectMs, leak, before, after, logs }
 }
 
+// ---------------- DM uçtan uca şifreleme senaryosu (--dm-e2ee) ----------------
+// A ve B arkadaştır. İkisi de girer (anahtarlar oluşur, kurtarma anahtarı "kaydettim" ile kapatılır),
+// birbirine DM atar. Sunucunun diskteki DM dosyasında düz metin olmamalı; yenileme ve çıkış/giriş
+// sonrası mesajlar hâlâ okunmalı.
+async function dismissRecoveryKey(user) {
+  const dialog = user.page.getByRole('dialog', { name: /Kurtarma anahtarın/ })
+  await dialog.waitFor({ state: 'visible', timeout: 30000 })
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: 'Kaydettim' }).click()
+  await dialog.waitFor({ state: 'hidden', timeout: 5000 })
+}
+async function sendDm(user, baseUrl, peerId, text) {
+  await user.page.goto(`${baseUrl}/dm/${peerId}`)
+  await user.page.getByRole('button', { name: 'Güvenlik kodu' }).waitFor({ timeout: 20000 })
+  const input = user.page.getByRole('textbox', { name: 'Direkt mesaj' })
+  await input.fill(text)
+  await input.press('Enter')
+}
+async function seesDm(user, baseUrl, peerId, texts) {
+  if (!user.page.url().includes(`/dm/${peerId}`)) await user.page.goto(`${baseUrl}/dm/${peerId}`)
+  try { for (const text of texts) await user.page.getByText(text).first().waitFor({ timeout: 25000 }) } catch (error) {
+    log(user.key, 'görünen mesajlar:', (await user.page.locator('main').last().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-400))
+    throw error
+  }
+  return true
+}
+async function dmE2eeScenario(baseUrl, dataDir) {
+  const checks = []
+  const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail }); log(`DM ${ok ? 'OK' : 'HATA'}: ${name}${detail ? ` (${detail})` : ''}`) }
+  const { decodeChatSnapshot } = await import(pathToFileURL(path.join(repo, 'server', 'src', 'secureChatStore.js')).href)
+  const storedDms = () => { try { return JSON.stringify(decodeChatSnapshot(readFileSync(path.join(dataDir, 'direct-messages.json'))).data) } catch { return '' } }
+  const A = await launchUser('A'), B = await launchUser('B')
+  for (const user of [A, B]) user.page.on('response', response => { if (response.status() >= 400) log(user.key, 'HTTP', response.status(), response.request().method(), new URL(response.url()).pathname) })
+  try {
+    const fromA = `merhaba-b-${randomBytes(4).toString('hex')}`
+    const fromB = `selam-a-${randomBytes(4).toString('hex')}`
+    for (const user of [A, B]) { await login(user, baseUrl); await dismissRecoveryKey(user); log(user.key, 'giriş yaptı, anahtar oluştu') }
+    await sendDm(A, baseUrl, USERS.B.id, fromA)
+    check('B, A\'nın şifreli mesajını okur', await seesDm(B, baseUrl, USERS.A.id, [fromA]).catch(() => false))
+    await sendDm(B, baseUrl, USERS.A.id, fromB)
+    check('A, B\'nin şifreli mesajını ve kendi mesajını okur', await seesDm(A, baseUrl, USERS.B.id, [fromA, fromB]).catch(() => false))
+    check('mesajlarda kilit simgesi var', await A.page.getByRole('img', { name: 'Uçtan uca şifreli mesaj' }).count() >= 2)
+    await waitFor('DM dosyası yazıldı', async () => storedDms().includes('"e2ee"'), 15000).catch(() => {})
+    const stored = storedDms()
+    check('sunucu verisinde zarf var', stored.includes('"e2ee"'))
+    check('sunucu verisinde düz metin yok', stored && !stored.includes(fromA) && !stored.includes(fromB))
+    for (const user of [A, B]) await user.page.reload()
+    check('yenileme sonrası iki taraf da okur', (await seesDm(A, baseUrl, USERS.B.id, [fromA, fromB]).catch(() => false)) && (await seesDm(B, baseUrl, USERS.A.id, [fromA, fromB]).catch(() => false)))
+    await A.page.goto(`${baseUrl}/settings`)
+    await A.page.getByRole('button', { name: 'Çıkış Yap' }).click()
+    await A.page.waitForURL(url => url.pathname.startsWith('/login'), { timeout: 15000 })
+    check('çıkışta cihaz anahtarları silindi', await A.page.evaluate(() => new Promise(resolve => {
+      const request = indexedDB.open('duckie-e2ee-identity')
+      request.onsuccess = () => { const db = request.result; const read = db.transaction('identity').objectStore('identity').count(); read.onsuccess = () => resolve(read.result === 0); read.onerror = () => resolve(false) }
+      request.onerror = () => resolve(false)
+    })))
+    await login(A, baseUrl)
+    check('çıkış/giriş sonrası A geçmişi okur', await seesDm(A, baseUrl, USERS.B.id, [fromA, fromB]).catch(() => false))
+    check('yeniden girişte yeni kurtarma anahtarı istenmedi', !(await A.page.getByRole('dialog', { name: /Kurtarma anahtarın/ }).isVisible().catch(() => false)))
+  } catch (error) {
+    for (const user of [A, B]) {
+      await user.page.screenshot({ path: path.join(here, 'results', `dm-hata-${user.key}.png`) }).catch(() => {})
+      log(user.key, 'sayfa:', user.page.url(), (await user.page.locator('header').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200))
+    }
+    throw error
+  } finally {
+    for (const user of [A, B]) await user.browser.close().catch(() => {})
+  }
+  return { checks }
+}
+
 // ---------------- Ana akış ----------------
 if (LIVE && flag('delete-test-server')) { loadLiveAccounts(); await deleteLiveServer(TARGET); process.exit(0) }
 const result = { label: LABEL, appSource: app.source, live: LIVE, target: TARGET || null, startedAt: new Date().toISOString(), quick: QUICK, leak: LEAK ? (LEAK_VIEWER ? 'viewer' : 'streamer') : null, leakSim: LEAK_SIM, durations: T, host: { platform: `${os.platform()} ${os.release()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model, memGB: round(os.totalmem() / 2 ** 30) }, scenarios: {}, errors: [] }
-let server, vite, users = {}, sampler, baseUrl
+let server, vite, users = {}, sampler, baseUrl, dataDir
+// DM senaryosu sunucunun diskteki sohbet dosyasını açabilmek için aynı saklama anahtarını kullanır
+if (DM_E2EE && !/^[0-9a-f]{64}$/i.test(process.env.MESSAGE_MEDIA_ENCRYPTION_KEY || '')) process.env.MESSAGE_MEDIA_ENCRYPTION_KEY = randomBytes(32).toString('hex')
 try {
   if (LIVE) {
     loadLiveAccounts()
@@ -606,11 +681,17 @@ try {
     baseUrl = TARGET
     log('canlı hedef', TARGET, 'sunucu', serverId)
   } else {
-    const dataDir = seed()
+    dataDir = seed()
     server = await startServer(dataDir)
     vite = await startVite(server.port)
     baseUrl = vite.url
     log('sunucu', server.port, 'istemci', vite.url)
+  }
+  dmMode: {
+  if (DM_E2EE) {
+    if (LIVE) throw new Error('--dm-e2ee yalnızca yerel sunucuyla çalışır (sunucu verisi okunur).')
+    result.scenarios.DM = await dmE2eeScenario(baseUrl, dataDir)
+    break dmMode
   }
   for (const key of ['S', 'A', 'B']) users[key] = await launchUser(key)
   result.browser = users.S.browser.version()
@@ -826,6 +907,7 @@ try {
   }
   await stopStream(S).catch(() => {})
   } // main
+  } // dmMode
 } catch (er) {
   result.errors.push(String(er?.stack || er))
   log('HATA', er?.message || er)

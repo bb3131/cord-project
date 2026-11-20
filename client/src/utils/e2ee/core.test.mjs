@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   E2eeError, computeSafetyNumber, createPasswordWrap, createRecoveryWrap, decryptBlob, encryptBlob, formatRecoveryKey, fromUtf8,
-  generateIdentityKeys, generateRecoveryBytes, openEnvelope, openPasswordWrap, openRecoveryWrap, parseRecoveryKey, sealEnvelope, utf8,
+  generateIdentityKeys, generateRecoveryBytes, lockKeys, openEnvelope, openPasswordWrap, openRecoveryWrap, parseRecoveryKey, sealEnvelope, utf8,
 } from './core.js'
 
 const account = async (userId, version = 1) => ({ userId, version, ...await generateIdentityKeys() })
@@ -94,6 +94,15 @@ test('güvenlik kodu 60 hanedir ve iki tarafta aynıdır', async () => {
   assert.match(ab, /^\d{60}$/)
   assert.equal(ab, ba)
   assert.notEqual(ab, await computeSafetyNumber('alice', alice.publicBundle, 'carol', carol.publicBundle))
+})
+
+test('cihaza yazılan kopya dışa aktarılamaz ama çalışır', async () => {
+  const alice = await account('alice')
+  const locked = await lockKeys(alice)
+  assert.equal(locked.signPrivate.extractable, false)
+  await assert.rejects(crypto.subtle.exportKey('jwk', locked.dhPrivate))
+  const envelope = await sealEnvelope({ userId: 'alice', version: 1, signPrivate: locked.signPrivate }, [recipient(alice)], utf8('cihaz'))
+  assert.equal(fromUtf8(await openEnvelope({ userId: 'alice', version: 1, dhPrivate: locked.dhPrivate }, envelope, alice.publicBundle.sign)), 'cihaz')
 })
 
 test('ek şifreleme: blob anahtarla açılır, yanlış anahtarla açılmaz', async () => {

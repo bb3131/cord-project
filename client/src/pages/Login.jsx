@@ -30,11 +30,12 @@ export default function Login() {
   const [searchParams] = useSearchParams()
   const setMe = useStore(state => state.setMe)
 
-  const completeSession = result => {
+  const completeSession = async result => {
     setAuthSession(result.token, result.user)
     // Şifreli mesaj anahtarları az önce yazılan şifreyle bu cihazda açılır (yoksa oluşturulur).
     // Başarısız olursa uygulama içindeki bant kullanıcıdan şifre veya kurtarma anahtarı ister.
-    void unlockWithPassword(password, String(result.user?.id || '')).catch(() => {})
+    // Beklenir: yönlendirmeden önce yenilenen bir sayfa yarım kalan açma işlemini kaybederdi.
+    await unlockWithPassword(password, String(result.user?.id || '')).catch(() => {})
     setMe(result.user)
     const returnTo = searchParams.get('returnTo')
     navigate(returnTo?.startsWith('/') ? returnTo : '/', { replace: true })
@@ -70,7 +71,7 @@ export default function Login() {
         if (result.requiresTotp) {
           setChallengeToken(result.challengeToken)
           setStep('totp')
-        } else completeSession(result)
+        } else await completeSession(result)
       } else {
         const response = await fetch(apiUrl('/auth/complete-login'), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -78,7 +79,7 @@ export default function Login() {
         })
         const result = await response.json()
         if (!response.ok) throw new Error(result.message || 'Doğrulama tamamlanamadı.')
-        completeSession(result)
+        await completeSession(result)
       }
     } catch (requestError) {
       setError(requestError.message || 'Sunucuya bağlanılamadı.')
