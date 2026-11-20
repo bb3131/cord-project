@@ -1,13 +1,15 @@
 # client/src/utils/e2ee
 
 End-to-end encryption for direct messages, built on WebCrypto only (no extra dependency).
-Server side: `server/src/e2ee.js`. Tests: `node --test client/src/utils/e2ee/` (Node 20+).
+Server side: `server/src/e2ee.js`. Tests: `node --test "client/src/utils/e2ee/*.test.mjs"` (Node 20+).
 
 ## Files
 
 - `core.js` – pure crypto (no DOM, IndexedDB or network). Safe to import from Node.
 - `index.js` – account identity, public key directory with TOFU pins, sign/verify, seal/open. Stateful.
 - `dm.js` – DM message payload format and encrypted attachments, used by the store.
+- `rtcAuth.js`, `frame.js` – pure: signed DTLS fingerprints and media frame encryption (see "Voice and video").
+- `media.js`, `mediaWorker.js` – voice/video glue used by `components/Voice/voiceEngine.js`, and the frame worker.
 
 ## Account keys
 
@@ -66,7 +68,36 @@ For other features (for example signing DTLS fingerprints in voice calls), use `
 - DM payload (`dm.js`): `{ t, g?, a?: [{ id, name, type, size, key, iv }], r?, m? }`. Text, GIF,
   reply preview, mentions and attachment keys all stay inside the envelope.
 
+## Voice and video (`media.js`)
+
+Voice, camera and screen share are a P2P mesh, so DTLS-SRTP already encrypts media between peers. Two layers
+are added on top:
+
+1. **Signed DTLS.** Every offer/answer carries `auth = { v: 1, fp, ts, nonce, fe, kv, sig }`. `sig` is the
+   sender's account ECDSA signature over `["duckie-rtc-auth", 1, type, from, to, room, fp, ts, nonce, fe, kv]`,
+   where `fp` is the sorted list of `a=fingerprint` lines in the SDP and `room` is the voice room key or
+   `dm:<callId>`. The receiver checks the signature against the TOFU-pinned key (`verifyPinned`), the
+   fingerprints in the SDP it applies, a 10 minute clock window and nonce reuse. On failure (or an unconfirmed
+   key change, or a peer that signed earlier in the call and stops signing) it does not connect to that peer.
+   A peer that never signs (old client, locked keys) is connected and shown as "Doğrulanmadı".
+2. **Frame encryption** (`fe` both sides, signed, so the server cannot strip it alone). Each sender has an
+   AES-GCM-128 key with an epoch, sealed with `sealFor` to each verified peer and sent as signal
+   `{ mediaKey: envelope }`. The key rotates when someone joins or leaves a server voice channel and is used
+   1 s later; receivers keep the previous key for 10 s. Frames are transformed in one worker
+   (`RTCRtpScriptTransform`, else `createEncodedStreams`). Formats are documented at the top of `frame.js`:
+   Opus fully encrypted; VP8 keeps 10/3 header bytes clear; H.264 keeps start codes, NAL headers, the slice
+   header up to `pic_parameter_set_id` and SPS/PPS clear, escapes the ciphertext with emulation prevention
+   bytes and ends every encrypted NAL with 0x80. VP9/AV1 are not offered while frame encryption is on.
+
+States per peer (`mediaSecurity()`): `verified` (signed + safety number marked), `encrypted` (signed, TOFU),
+`plain` (no signature), `mitm` (refused), `pending`. Debug: `localStorage['duckie:debug-e2ee']` exposes
+`window.__duckieMediaE2ee`; `duckie:frame-e2ee = off` disables frame encryption, `duckie:e2ee-transform =
+legacy` forces `createEncodedStreams`. e2e: `node e2e/run.mjs --media-e2ee`.
+
 ## Not covered
 
 - Pins are TOFU. Historic keys (`history`) are trusted from the server, except for the pinned version.
 - The server can still replay an older, validly signed envelope as an edit of the same message.
+- Voice: the server sees who talks to whom and when (signaling metadata), and can block calls or strip
+  signatures from never-signing peers (they show as "Doğrulanmadı"). TURN relays see only SRTP packets.
+  Group keys are per-sender keys sealed with account keys, not MLS: no group-wide transcript agreement.

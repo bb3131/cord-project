@@ -18,6 +18,10 @@
     if (cfg.quality && cfg.userId) localStorage.setItem(`cord-stream-quality:${cfg.userId}`, JSON.stringify(cfg.quality))
     // Sızıntı bekçisi değerlerini window.__duckieLeakGuard'a ve konsola yazsın
     if (cfg.leak || cfg.leakSim) localStorage.setItem('duckie:debug-audio', '1')
+    // --media-e2ee: şifreleme durumu window.__duckieMediaE2ee'den okunur; kare şifreleme kapatılabilir, eski dönüşüm API'si seçilebilir
+    if (cfg.mediaE2ee) localStorage.setItem('duckie:debug-e2ee', '1')
+    if (cfg.frameOff) localStorage.setItem('duckie:frame-e2ee', 'off'); else localStorage.removeItem('duckie:frame-e2ee')
+    if (cfg.legacyTransform) localStorage.setItem('duckie:e2ee-transform', 'legacy'); else localStorage.removeItem('duckie:e2ee-transform')
   } catch {}
 
   let ctx = null
@@ -155,6 +159,12 @@
       if (body?.targetId && body.description?.sdp) {
         queueMicrotask(() => { for (const pc of e2e.pcs) if (pc.localDescription?.sdp === body.description.sdp) pc.__e2ePeer = String(body.targetId) })
         setTimeout(() => { for (const pc of e2e.pcs) if (pc.localDescription?.sdp === body.description.sdp) pc.__e2ePeer = String(body.targetId) }, 50)
+      }
+      // Ortadaki adam benzetimi: sinyal aktarımında bu kişiye giden SDP'nin DTLS parmak izi değiştirilir (imza aynı kalır)
+      if (e2e.tamperTo && String(body?.targetId) === e2e.tamperTo && body.description?.sdp) {
+        const sdp = body.description.sdp.replace(/(a=fingerprint:\S+ )([0-9A-F]{2})/gi, (_, prefix, hex) => prefix + (hex.toUpperCase() === '00' ? '11' : '00'))
+        init = { ...init, body: JSON.stringify({ ...body, description: { ...body.description, sdp } }) }
+        e2e.tampered = (e2e.tampered || 0) + 1
       }
     } catch {}
     return origFetch(input, init)

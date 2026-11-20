@@ -7,6 +7,10 @@
 //           node run.mjs --leak-sim       (tam koşuya sızıntı benzetimi ekle: restrictOwnAudio false / true-ama-sızan)
 //           node run.mjs --leak           (yalnızca sızıntı bekçisi senaryosu; --leak-viewer: 900 ms gecikmeli, izleyici bekçisi)
 //           node run.mjs --dm-e2ee       (yalnızca DM uçtan uca şifreleme senaryosu, yerel sunucu)
+//           node run.mjs --media-e2ee    (ses/yayın uçtan uca şifreleme: imzalı DTLS + kare şifreleme, ses matrisi,
+//               1080p30 kalite/donma, anahtarsız izleyici, ortadaki adam benzetimi; yerel sunucu)
+//               --frame-e2ee off: imzalı DTLS açık, kare şifreleme kapalı (işlemci karşılaştırması)
+//               --e2ee-transform legacy: RTCRtpScriptTransform yerine createEncodedStreams (eski Chromium/WebView2 yolu)
 //           node run.mjs --throttle       (eski CDP 2 Mbps denemesi; WebRTC'yi etkilemediği için varsayılan kapalı)
 //           node run.mjs --target https://duckie.com.tr   (ya da E2E_TARGET): yayındaki siteye karşı koş.
 //               Hesaplar e2e/.env.live'dan (S_EMAIL, S_PASSWORD, A_EMAIL, ...). İlk koşuda S, "Duckie E2E Test"
@@ -65,7 +69,10 @@ const LEAK_VIEWER = flag('leak-viewer')
 const LEAK = flag('leak') || LEAK_VIEWER
 const LEAK_SIM = flag('leak-sim')
 const DM_E2EE = flag('dm-e2ee')
-const LABEL = option('label', DM_E2EE ? 'dm-e2ee' : LEAK ? 'leak' : QUICK ? 'quick' : 'run')
+const MEDIA_E2EE = flag('media-e2ee')
+const FRAME_E2EE_OFF = option('frame-e2ee', 'on') === 'off'
+const E2EE_TRANSFORM = option('e2ee-transform', 'script')
+const LABEL = option('label', DM_E2EE ? 'dm-e2ee' : MEDIA_E2EE ? `media-e2ee${FRAME_E2EE_OFF ? '-kare-kapali' : ''}${E2EE_TRANSFORM === 'legacy' ? '-legacy' : ''}` : LEAK ? 'leak' : QUICK ? 'quick' : 'run')
 const T = {
   qualitySample: QUICK ? 15 : 60,
   liveSample: QUICK ? 6 : 10,
@@ -74,6 +81,7 @@ const T = {
   churnCycles: QUICK ? 4 : 10,
   ttffClicks: QUICK ? 6 : 12,
   envelopeMs: 8000,
+  mediaSample: QUICK ? 20 : 60,
 }
 const QUALITIES = [{ resolution: 720, fps: 30 }, { resolution: 1080, fps: 30 }, { resolution: 1080, fps: 60 }]
 const PASSWORD = 'E2e-Duckie-sifre-1'
@@ -121,7 +129,7 @@ function seed() {
 
 async function startServer(dataDir) {
   const port = await freePort()
-  const child = spawn(process.execPath, ['src/index.js'], { cwd: path.join(repo, 'server'), env: { ...process.env, ...(DM_E2EE ? { MESSAGE_MEDIA_ENCRYPTION_KEY: process.env.MESSAGE_MEDIA_ENCRYPTION_KEY } : {}), PORT: String(port), DUCKIE_DATA_DIR: dataDir, AUTH_DATA_FILE: path.join(dataDir, 'accounts.json'), NODE_ENV: 'test' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['src/index.js'], { cwd: path.join(repo, 'server'), env: { ...process.env, ...(DM_E2EE || MEDIA_E2EE ? { MESSAGE_MEDIA_ENCRYPTION_KEY: process.env.MESSAGE_MEDIA_ENCRYPTION_KEY } : {}), PORT: String(port), DUCKIE_DATA_DIR: dataDir, AUTH_DATA_FILE: path.join(dataDir, 'accounts.json'), NODE_ENV: 'test' }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', c => { output += c }); child.stderr.on('data', c => { output += c })
   for (let i = 0; i < 100; i++) {
@@ -269,7 +277,7 @@ async function launchUser(key) {
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--e2e-user=${key}`],
   })
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, permissions: ['microphone', 'camera'] })
-  await context.addInitScript(cfg => { window.__E2E_CFG = cfg }, { tone: u.tone, rnnoise: flag('rnnoise'), userId: u.id, streamerId: USERS.S.id, quality: key === 'S' ? QUALITIES[0] : null, leak: LEAK, leakSim: LEAK_SIM, leakDelayMs: key === 'S' && LEAK_VIEWER ? 900 : 0 })
+  await context.addInitScript(cfg => { window.__E2E_CFG = cfg }, { tone: u.tone, rnnoise: flag('rnnoise'), userId: u.id, streamerId: USERS.S.id, quality: key === 'S' ? QUALITIES[0] : null, leak: LEAK, leakSim: LEAK_SIM, leakDelayMs: key === 'S' && LEAK_VIEWER ? 900 : 0, mediaE2ee: MEDIA_E2EE, frameOff: FRAME_E2EE_OFF, legacyTransform: E2EE_TRANSFORM === 'legacy' })
   await context.addInitScript({ content: injectSource })
   const page = await context.newPage()
   page.on('pageerror', er => log(`[${key}] pageerror`, er.message))
@@ -666,12 +674,120 @@ async function dmE2eeScenario(baseUrl, dataDir) {
   return { checks }
 }
 
+// ---------------- M) Ses ve yayın uçtan uca şifreleme (--media-e2ee) ----------------
+// Herkes UI'dan giriş yapar, hesap anahtarları girişte açılır. Kontroller: (a) kare şifreleme açıkken ses matrisi,
+// (b) 1080p30 yayın seçilen kalitede ve donmasız, (d) anahtarı kilitli izleyici bağlanır ama "doğrulanmadı",
+// (c) sinyal aktarımında DTLS parmak izi değiştirilince karşı taraf bağlanmayı reddeder.
+async function mediaE2eeScenario({ S, A, B }) {
+  const checks = []
+  const check = (name, ok, detail = '') => {
+    const text = typeof detail === 'string' ? detail : JSON.stringify(detail)
+    checks.push({ name, ok: Boolean(ok), detail: text })
+    log(`M ${ok ? 'OK' : 'HATA'}: ${name}${text ? ` (${text.slice(0, 160)})` : ''}`)
+  }
+  const security = user => ev(user, () => window.__duckieMediaE2ee?.security() || null)
+  const workerStats = user => ev(user, () => window.__duckieMediaE2ee?.stats() || null)
+  const framesOn = !FRAME_E2EE_OFF
+  const out = { frames: framesOn, transform: E2EE_TRANSFORM, checks }
+  const others = user => ['S', 'A', 'B'].filter(key => key !== user.key)
+  const signedAll = state => user => others(user).every(key => state?.[USERS[key].id]?.state === 'encrypted' && state[USERS[key].id].frames === framesOn)
+  await waitFor('herkes imzalı bağlandı', async () => {
+    for (const user of [S, A, B]) if (!signedAll(await security(user))(user)) return false
+    return true
+  }, 20000).catch(() => {})
+  for (const user of [S, A, B]) {
+    const state = await security(user)
+    check(`${user.key}: diğer iki kişi imzalı DTLS (gri kilit)${framesOn ? ', kare şifreli' : ', kare şifreleme kapalı'}`, signedAll(state)(user), state)
+  }
+  check('S: kanal etiketi "Uçtan uca şifreli"', await S.page.getByText('Uçtan uca şifreli').first().isVisible().catch(() => false))
+
+  // (a) Ses matrisi: mikrofon + yayın sesi kare şifreli
+  sampler.phase = 'M-ses'
+  await startStream(S)
+  await wait(3000)
+  await clickWatch(A); await clickWatch(B)
+  await wait(6000)
+  const audio = await measureAudio({ S, A, B })
+  out.audio = { rows: audio.rows, xcorr: audio.xcorr }
+  for (const item of audio.checks) check(`(a) ${item.name}`, item.ok, item.detail)
+
+  // (b) 1080p30: seçilen kalite, donma yok; işlemci örneklemesi bu fazda
+  await setQuality(S, { resolution: 1080, fps: 30 })
+  await wait(8000)
+  sampler.phase = 'M-1080p30'
+  const before = await Promise.all([workerStats(S), workerStats(A)])
+  const run = await sampleQuality(S, A, T.mediaSample, '1080p30 uçtan uca')
+  const after = await Promise.all([workerStats(S), workerStats(A)])
+  sampler.phase = 'M-sonrası'
+  out.quality = run
+  check('(b) gönderen 1080p', run.sender.frameHeightMedian === 1080, `${run.sender.frameHeightMedian}p@${run.sender.fpsMedian}, ${run.sender.codec}, ${run.sender.encoderImplementation}`)
+  check('(b) izleyen 1080p, en az 27 fps', run.receiver?.frameHeightMedian === 1080 && run.receiver.fpsMedian >= 27, `${run.receiver?.frameHeightMedian}p@${run.receiver?.fpsMedian}`)
+  check('(b) donma yok', run.receiver?.freezeCount === 0, `${run.receiver?.freezeCount} donma, ${run.receiver?.totalFreezesDuration} sn, kayıp ${run.receiver?.packetsLost}`)
+  if (framesOn) {
+    const delta = (a, b, key) => (b?.[key] ?? 0) - (a?.[key] ?? 0)
+    const seconds = T.mediaSample
+    out.crypto = {
+      seconds,
+      S: { encrypted: delta(before[0], after[0], 'encrypted'), cryptoMs: Math.round(delta(before[0], after[0], 'cryptoMs')), passthrough: delta(before[0], after[0], 'passthrough'), byCodec: after[0]?.byCodec },
+      A: { decrypted: delta(before[1], after[1], 'decrypted'), cryptoMs: Math.round(delta(before[1], after[1], 'cryptoMs')), authFailed: delta(before[1], after[1], 'authFailed'), missingKey: delta(before[1], after[1], 'missingKey'), byCodec: after[1]?.byCodec },
+    }
+    out.crypto.S.workerBusyPct = round(out.crypto.S.cryptoMs / (seconds * 10), 2)
+    out.crypto.A.workerBusyPct = round(out.crypto.A.cryptoMs / (seconds * 10), 2)
+    check('(b) S kareleri şifreliyor (ses + görüntü)', out.crypto.S.encrypted > 0 && out.crypto.S.passthrough === 0 && after[0]?.byCodec?.opus > 0 && (after[0]?.byCodec?.h264 > 0 || after[0]?.byCodec?.vp8 > 0), out.crypto.S)
+    check('(b) A kareleri çözüyor, doğrulama hatası yok', out.crypto.A.decrypted > 0 && out.crypto.A.authFailed === 0, out.crypto.A)
+  }
+
+  // (d) Anahtarı kilitli izleyici (eski istemci gibi): bağlanır, "doğrulanmadı" görünür, kareler şifresiz akar
+  await leaveVoice(B)
+  await wait(1500)
+  await ev(B, () => new Promise(resolve => {
+    const request = indexedDB.open('duckie-e2ee-identity')
+    request.onsuccess = () => { const tx = request.result.transaction('identity', 'readwrite'); tx.objectStore('identity').clear(); tx.oncomplete = tx.onerror = () => resolve(true) }
+    request.onerror = () => resolve(false)
+  }))
+  await B.page.reload()
+  await joinVoice(B, baseUrl)
+  const bConnected = await waitFor('B iki kişiye bağlandı', () => ev(B, ids => ids.every(id => window.__e2e.connectedPeers().includes(id)), [USERS.S.id, USERS.A.id]), 30000).catch(() => false)
+  check('(d) anahtarsız B, S ve A ile bağlandı', bConnected)
+  await wait(2000)
+  const [sSec, aSec, bSec] = await Promise.all([security(S), security(A), security(B)])
+  check('(d) S ve A, B kişisini "doğrulanmadı" (açık kilit) görür', sSec?.[USERS.B.id]?.state === 'plain' && aSec?.[USERS.B.id]?.state === 'plain', { S: sSec?.[USERS.B.id], A: aSec?.[USERS.B.id] })
+  check('(d) B, S imzasını doğrular, kare şifreleme yok', bSec?.[USERS.S.id]?.state === 'encrypted' && bSec[USERS.S.id].frames === false, bSec?.[USERS.S.id])
+  check('(d) S arayüzünde "Doğrulanmadı" bilgisi', (await S.page.locator('[title*="Doğrulanmadı"]').count()) > 0)
+  check('(d) B yayını alıyor', (await ensureWatching(B)) && (await receivingVideo(B)))
+  const bAudio = await ev(B, () => window.__e2e.audioReport(3000))
+  const bMic = bAudio.find(r => r.peer === USERS.S.id && r.role === 'mic')
+  check('(d) B, S mikrofonunu duyuyor', bMic && present(bMic, 300), bMic ? `${bMic.tones[300]} dB` : 'iz yok')
+  out.keyless = { S: sSec?.[USERS.B.id], A: aSec?.[USERS.B.id], B: bSec }
+
+  // (c) Ortadaki adam: S'den A'ya giden SDP'nin parmak izi aktarımda değişir; A bağlanmayı reddeder
+  await ev(S, id => { window.__e2e.tamperTo = id; window.__e2e.tampered = 0 }, USERS.A.id)
+  await leaveVoice(A)
+  await wait(1500)
+  await joinVoice(A, baseUrl)
+  const refused = await waitFor('A, S bağlantısını reddetti', async () => (await security(A))?.[USERS.S.id]?.state === 'mitm', 25000).catch(() => false)
+  await wait(8000)
+  const aState = (await security(A))?.[USERS.S.id]
+  const aPeers = await ev(A, () => window.__e2e.connectedPeers())
+  const tampered = await ev(S, () => window.__e2e.tampered || 0)
+  const aText = await A.page.locator('body').innerText().catch(() => '')
+  check('(c) S açıklaması aktarımda değiştirildi', tampered > 0, `${tampered} açıklama`)
+  check('(c) A, S için ortadaki adam tespit etti (kırmızı)', refused && aState?.reason === 'fingerprint-mismatch', aState)
+  check('(c) A, S ile bağlantı kurmadı', !aPeers.includes(USERS.S.id), aPeers)
+  check('(c) A, B ile bağlı kaldı', aPeers.includes(USERS.B.id), aPeers)
+  check('(c) A uyarıyı kişinin adıyla gördü', aText.includes(`${USERS.S.name} ile ses bağlantısı kurulmadı`) && aText.includes('ortadaki adam'), aText.match(/[^\n]*ortadaki adam[^\n]*/)?.[0] || '')
+  await ev(S, () => { window.__e2e.tamperTo = null })
+  out.mitm = { tampered, state: aState, connectedPeers: aPeers }
+  await stopStream(S).catch(() => {})
+  return out
+}
+
 // ---------------- Ana akış ----------------
 if (LIVE && flag('delete-test-server')) { loadLiveAccounts(); await deleteLiveServer(TARGET); process.exit(0) }
 const result = { label: LABEL, appSource: app.source, live: LIVE, target: TARGET || null, startedAt: new Date().toISOString(), quick: QUICK, leak: LEAK ? (LEAK_VIEWER ? 'viewer' : 'streamer') : null, leakSim: LEAK_SIM, durations: T, host: { platform: `${os.platform()} ${os.release()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model, memGB: round(os.totalmem() / 2 ** 30) }, scenarios: {}, errors: [] }
 let server, vite, users = {}, sampler, baseUrl, dataDir
 // DM senaryosu sunucunun diskteki sohbet dosyasını açabilmek için aynı saklama anahtarını kullanır
-if (DM_E2EE && !/^[0-9a-f]{64}$/i.test(process.env.MESSAGE_MEDIA_ENCRYPTION_KEY || '')) process.env.MESSAGE_MEDIA_ENCRYPTION_KEY = randomBytes(32).toString('hex')
+if ((DM_E2EE || MEDIA_E2EE) && !/^[0-9a-f]{64}$/i.test(process.env.MESSAGE_MEDIA_ENCRYPTION_KEY || '')) process.env.MESSAGE_MEDIA_ENCRYPTION_KEY = randomBytes(32).toString('hex')
 try {
   if (LIVE) {
     loadLiveAccounts()
@@ -697,7 +813,11 @@ try {
   result.browser = users.S.browser.version()
   sampler = new ResourceSampler(Object.fromEntries(Object.entries(users).map(([k, u]) => [k, u.pid])))
   sampler.start()
-  for (const key of ['S', 'A', 'B']) { await login(users[key], baseUrl); log(key, 'giriş yaptı') }
+  for (const key of ['S', 'A', 'B']) {
+    await login(users[key], baseUrl); log(key, 'giriş yaptı')
+    // Girişte hesap anahtarları oluşur; kurtarma anahtarı penceresi kanal tıklamasını kapatmasın
+    if (MEDIA_E2EE) await dismissRecoveryKey(users[key]).catch(() => log(key, 'kurtarma anahtarı penceresi görünmedi'))
+  }
   sampler.phase = 'ses-katılım'
   for (const key of ['S', 'A', 'B']) { await joinVoice(users[key], baseUrl); await wait(1500) }
   await waitFor('herkes birbirine bağlı', async () => (await Promise.all(Object.values(users).map(u => ev(u, () => window.__e2e.connectedPeers().length)))).every(n => n >= 2), 45000)
@@ -705,6 +825,7 @@ try {
   const { S, A, B } = users
   main: {
   if (LEAK) { result.scenarios.L = await leakScenario(S, A, B); break main }
+  if (MEDIA_E2EE) { result.scenarios.M = await mediaE2eeScenario(users); break main }
 
   // ---- A) Ses matrisi (tüm ekran) + çapraz ilinti + D) ilk kare ----
   sampler.phase = 'A-ses-matrisi'
