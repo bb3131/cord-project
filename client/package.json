@@ -6,11 +6,13 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "build:store": "vite build --mode store",
     "preview": "vite preview",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build --bundles nsis",
-    "desktop:bundle": "tauri bundle --bundles nsis"
+    "desktop:bundle": "tauri bundle --bundles nsis",
+    "desktop:build:store": "tauri build --no-bundle --features store --config src-tauri/tauri.store.conf.json"
   },
   "dependencies": {
     "@sapphi-red/web-noise-suppressor": "0.4.1",

@@ -74,7 +74,8 @@ export default function App() {
 
   return (
     <I18nProvider>
-      <DesktopUpdater />
+      {/* Store (MSIX) sürümü yalnızca Microsoft Store üzerinden güncellenir */}
+      {!__STORE_BUILD__ && <DesktopUpdater />}
       <DesktopActivityTracker />
       <DesktopTitlebar />
       <div className={isDesktopApp ? 'duckie-app-viewport duckie-desktop-viewport' : 'duckie-app-viewport'}>

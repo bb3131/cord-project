@@ -1,8 +1,12 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig({
-  define: { __APP_BUILD_ID__: JSON.stringify(new Date().toISOString()) },
+// `vite build --mode store`: Microsoft Store (MSIX) derlemesi, uygulama içi güncelleyici gizlenir
+export default defineConfig(({ mode }) => ({
+  define: {
+    __APP_BUILD_ID__: JSON.stringify(new Date().toISOString()),
+    __STORE_BUILD__: JSON.stringify(mode === 'store'),
+  },
   plugins: [react()],
   // overlay.html: oyun içi katman penceresi (React'siz, ayrı küçük paket)
   build: { rollupOptions: { input: { main: 'index.html', overlay: 'overlay.html' } } },
@@ -21,4 +25,4 @@ export default defineConfig({
       '/socket.io': { target: 'http://localhost:3001', ws: true },
     },
   },
-})
+}))
