@@ -43,6 +43,7 @@ import { WORLD_MAP_LIST } from '../../world3d/catalog'
 import GameIcon from '../../world3d/GameIcons'
 import { useUserAudioMenu } from './UserAudioMenu'
 import ScreenSharePicker from './ScreenSharePicker'
+import { ChannelE2eeLabel, SecurityBadge, SecurityIcon, securityText } from './VoiceSecurity'
 import { nativeCaptureAvailable } from '../../utils/nativeCapture'
 import { registerSelfPreview } from '../../utils/performanceMode'
 const World3D = lazy(() => import('../../world3d/World3D'))
@@ -216,6 +217,8 @@ export default function VoiceBar() {
             voiceSessionId: member.voice?.voiceSessionId || null,
             state: 'joined',
             connectionState: snapshot.peerStates.get(String(member.id)) || 'new',
+            // Uçtan uca şifreleme durumu (utils/e2ee/media.js)
+            security: snapshot.peerSecurity?.get(String(member.id)) || null,
             // Görüntü yalnızca karşı taraf gerçekten yayın/kamera açtığını bildirdiğinde gösterilir;
             // boş görüntü kanalı "yayın açık" gibi görünmesin.
             stream: (member.voice?.streaming || member.voice?.cameraOn) ? snapshot.videoStreams.get(String(member.id)) || null : null,
@@ -526,6 +529,7 @@ export default function VoiceBar() {
                         : 'Ses kanalına katılıyor…'}</span>
           </div>
           <button className={styles.channel} onClick={() => setVoiceViewOpen(true)} title="Ses kanalını aç">{inVoiceChannel.channelName} <span aria-hidden="true">↗</span></button>
+          <ChannelE2eeLabel participants={voiceParticipants} />
         </div>
         <button className={`${styles.btn} ${styles.leave}`} onClick={leaveVoice} title="Kanaldan Ayrıl">
           <LeaveIcon />
@@ -535,8 +539,9 @@ export default function VoiceBar() {
       {!voiceViewOpen && voiceParticipants.filter(participant => participant.user && participant.user.id !== me?.id).length > 0 && (
         <div className={styles.participants} aria-label="Ses kanalındaki diğer kişiler">
           {voiceParticipants.filter(participant => participant.user && participant.user.id !== me?.id).map(participant => (
-            <button key={participant.id} type="button" className={`${styles.participantAvatar} ${participant.user.voice?.isSpeaking ? styles.avatarSpeaking : ''}`} title={participant.user.displayName || participant.user.username} aria-label={`${participant.user.displayName || participant.user.username} profilini aç`} onClick={() => openProfileModal(participant.user.id)}>
+            <button key={participant.id} type="button" className={`${styles.participantAvatar} ${participant.user.voice?.isSpeaking ? styles.avatarSpeaking : ''}`} title={`${participant.user.displayName || participant.user.username}${participant.security && participant.security.state !== 'pending' ? ` · ${securityText(participant.security)}` : ''}`} aria-label={`${participant.user.displayName || participant.user.username} profilini aç`} onClick={() => openProfileModal(participant.user.id)}>
               <Avatar user={participant.user} size={28} />
+              {participant.security && participant.security.state !== 'pending' && <span className={styles.securityDot}><SecurityIcon state={participant.security.state} size={11} /></span>}
             </button>
           ))}
         </div>
@@ -602,7 +607,7 @@ export default function VoiceBar() {
       {mediaError && <div className={styles.mediaError} role="status"><span>{mediaError}</span>{voiceConnectionState === 'failed' && <button type="button" onClick={() => retryVoiceJoinRef.current?.()}>Yeniden dene</button>}{voiceJoined && !microphoneStream && voiceConnectionState !== 'failed' && <button type="button" disabled={micRetrying} onClick={retryMic}>{micRetrying ? 'Deneniyor…' : 'Mikrofonu yeniden dene'}</button>}</div>}
       {voiceViewOpen && inVoiceChannel.serverId !== 'dm' && <div className={styles.callOverlay} role="dialog" aria-label={`${inVoiceChannel.channelName} ses kanalı`}>
         <header className={styles.callHeader}>
-          <div><strong>◖ {inVoiceChannel.channelName}</strong><small>{voiceConnectionState === 'joined' ? 'Ses bağlantısı aktif' : 'Ses kanalına katılıyor…'}</small></div>
+          <div><strong>◖ {inVoiceChannel.channelName}</strong><small>{voiceConnectionState === 'joined' ? 'Ses bağlantısı aktif' : 'Ses kanalına katılıyor…'} <ChannelE2eeLabel participants={voiceParticipants} /></small></div>
           <div className={styles.callHeaderActions}><span>{voiceParticipants.length + 1} kişi</span>{activityAppsAvailable && <button type="button" className={styles.activityButton} onClick={() => setActivityPickerOpen(true)} title="Etkinlik başlat" aria-label="Etkinlik başlat"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 5h8a6 6 0 0 1 0 12h-1.2l-2.8 2.8L9.2 17H8A6 6 0 0 1 8 5Zm-1 4v2H5v2h2v2h2v-2h2v-2H9V9H7Zm9 1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm2.5 2.6a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z" /></svg></button>}</div>
         </header>
         {activityPickerOpen && <ActivityLauncher serverId={inVoiceChannel.serverId} channelId={inVoiceChannel.channelId} onClose={() => setActivityPickerOpen(false)} onStarted={setVoiceActivity} />}
@@ -617,6 +622,8 @@ export default function VoiceBar() {
             onContextMenu={event => openAudioMenu(event, participant.user, { showStream: Boolean(participant.stream || participant.user?.voice?.streaming) })}
             key={participant.id}
             user={participant.user}
+            security={participant.security}
+            me={me}
             stream={participant.stream}
             speaking={Boolean(participant.user?.voice?.isSpeaking)}
             watched={watchingParticipantId === participant.id}
@@ -646,7 +653,7 @@ export default function VoiceBar() {
   )
 }
 
-function VoiceTile({ user, stream, speaking, label, self = false, watched = false, expanded = false, onWatch, onResizeWatch, onStopWatch, onReplaceStream, streamQuality, onQualityChange, streamPreviewEnabled, onPreviewChange, onContextMenu }) {
+function VoiceTile({ user, security = null, me = null, stream, speaking, label, self = false, watched = false, expanded = false, onWatch, onResizeWatch, onStopWatch, onReplaceStream, streamQuality, onQualityChange, streamPreviewEnabled, onPreviewChange, onContextMenu }) {
   const [, redraw] = useState(0)
   useEffect(() => {
     if (!stream) return
@@ -668,7 +675,7 @@ function VoiceTile({ user, stream, speaking, label, self = false, watched = fals
     {showVideo ? <video className={styles.callVideo} ref={element => {
       if (element && element.srcObject !== stream) { element.srcObject = stream; element.play().catch(() => {}) }
     }} autoPlay playsInline muted /> : <div className={styles.callAvatar}><div className={`${styles.avatarRing} ${speaking ? styles.avatarSpeaking : ''}`}><Avatar user={user || { username: 'Kullanıcı' }} size={92} showStatus /></div></div>}
-    <div className={styles.callName}>{label || user?.displayName || user?.username || 'Bağlanıyor…'}{localPrefs?.voiceMuted && <span className={styles.localMuted} title="Bu kişiyi senin için susturdun">sende sessiz</span>}</div>
+    <div className={styles.callName}>{label || user?.displayName || user?.username || 'Bağlanıyor…'}{!self && <SecurityBadge user={user} security={security} me={me} />}{localPrefs?.voiceMuted && <span className={styles.localMuted} title="Bu kişiyi senin için susturdun">sende sessiz</span>}</div>
     {!self && watched && streamAnnounced && !videoTrack && <span className={styles.streamLoading}>Yayın bağlantısı kuruluyor…</span>}
     {self && stream && onReplaceStream && <ShareSettingsMenu onReplaceStream={onReplaceStream} streamQuality={streamQuality} onQualityChange={onQualityChange} streamPreviewEnabled={streamPreviewEnabled} onPreviewChange={onPreviewChange} className={styles.shareMenuAnchor} />}
     {!self && streamAnnounced && !watched && <button className={styles.watchButton} onClick={onWatch}>▷ Yayını İzle</button>}

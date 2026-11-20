@@ -93,3 +93,38 @@ test('soketi açık ama kalp atışı göndermeyen hayalet üye odadan düşer',
   rooms.sweep()
   assert.equal(rooms.participant(key, '1'), null, 'uzun süre kalp atışı olmayan üye düşmeli')
 })
+
+test('uçtan uca medya: imzalı teklif ve mühürlü anahtar olduğu gibi iletilir, bozuk ya da büyük alanlar reddedilir', () => {
+  const { rooms, events } = createRooms()
+  const key = serverRoomKey('s1', 'c1')
+  rooms.join({ key, user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  rooms.join({ key, user: user('2'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  const description = { type: 'offer', sdp: 'v=0\r\na=fingerprint:sha-256 AB:CD\r\n' }
+  const auth = { v: 1, fp: ['sha-256 ab:cd'], ts: 1_700_000_000_000, nonce: 'bm9uY2U', fe: true, kv: 1, sig: 'c2lnbmF0dXJl' }
+  rooms.signal(key, '1', { targetId: '2', description, auth, extra: 'atılır' })
+  const relayed = events.filter(item => item.event === 'voice-signal').at(-1).data.signal
+  assert.deepEqual(relayed, { description, auth })
+  // Eski istemci: imzasız teklif değişmeden geçer
+  assert.deepEqual(cleanRtcSignal({ description }), { description })
+  for (const broken of [{ ...auth, v: 2 }, { ...auth, fp: [] }, { ...auth, fp: ['sha-256 <script>'] }, { ...auth, sig: 'x'.repeat(201) }, { ...auth, sig: 'a+b' },
+    { ...auth, ts: 'dün' }, { ...auth, kv: 0 }, { ...auth, fe: 'evet' }, { ...auth, fp: new Array(9).fill('sha-256 ab') }, 'imza']) {
+    assert.throws(() => cleanRtcSignal({ description, auth: broken }), /bağlantı imzası/)
+  }
+  const envelope = { v: 1, sender: '1', skv: 1, iv: 'aXY', ct: 'Y3Q', keys: [{ to: '2', kv: 1, epk: { kty: 'EC' }, iv: 'aXY', wk: 'd2s' }], sig: 'c2ln' }
+  rooms.signal(key, '1', { targetId: '2', mediaKey: envelope })
+  assert.deepEqual(events.filter(item => item.event === 'voice-signal').at(-1).data.signal, { mediaKey: envelope })
+  assert.throws(() => cleanRtcSignal({ mediaKey: { ...envelope, ct: 'x'.repeat(20_000) } }), /medya anahtarı/)
+  assert.throws(() => cleanRtcSignal({ mediaKey: 'zarf' }), /medya anahtarı/)
+  assert.throws(() => cleanRtcSignal({ mediaKey: [envelope] }), /medya anahtarı/)
+})
+
+test('DM araması da imzalı teklifi ve medya anahtarını iletir', () => {
+  const { rooms, events } = createRooms()
+  const call = rooms.startCall({ caller: user('1'), recipient: user('2') })
+  rooms.acceptCall(call.id, user('2'), () => {})
+  const auth = { v: 1, fp: ['sha-256 ab:cd'], ts: 5, nonce: 'bg', fe: false, kv: 2, sig: 'cw' }
+  rooms.callSignal(call.id, '2', { description: { type: 'answer', sdp: 'v=0' }, auth })
+  assert.deepEqual(events.filter(item => item.event === 'dm-call-signal').at(-1).data.signal.auth, auth)
+  rooms.callSignal(call.id, '1', { mediaKey: { v: 1, sender: '1', keys: [] } })
+  assert.equal(events.filter(item => item.event === 'dm-call-signal').at(-1).data.signal.mediaKey.sender, '1')
+})

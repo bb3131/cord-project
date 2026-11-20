@@ -47,15 +47,42 @@ export const sdpSendsAudio = sdp => {
 	})
 }
 
+// Teklif/cevaba eklenen imza (istemci: client/src/utils/e2ee/rtcAuth.js). Sunucu imzayı doğrulamaz, yalnızca
+// biçim ve boyut sınırlarını uygular ve alanları olduğu gibi iletir; doğrulama alıcı istemcidedir.
+const B64URL = /^[A-Za-z0-9_-]+$/
+const cleanRtcAuth = auth => {
+	if (auth == null) return null
+	const fp = auth.fp
+	if (typeof auth !== 'object' || auth.v !== 1 || !Array.isArray(fp) || !fp.length || fp.length > 8 ||
+		fp.some(item => typeof item !== 'string' || item.length > 200 || !/^[a-z0-9-]+ [0-9a-f:]+$/.test(item)) ||
+		typeof auth.sig !== 'string' || auth.sig.length > 200 || !B64URL.test(auth.sig) ||
+		typeof auth.nonce !== 'string' || auth.nonce.length > 64 || !B64URL.test(auth.nonce) ||
+		!Number.isSafeInteger(auth.ts) || auth.ts < 0 || !Number.isSafeInteger(auth.kv) || auth.kv < 1 || auth.kv > 1_000_000 ||
+		typeof auth.fe !== 'boolean') throw bad('Geçersiz bağlantı imzası.')
+	return { v: 1, fp: [...fp], ts: auth.ts, nonce: auth.nonce, fe: auth.fe, kv: auth.kv, sig: auth.sig }
+}
+// Mühürlü medya anahtarı zarfı (sealFor). İçeriği alıcıdan başkası açamaz; yalnızca boyut ve şekil denetlenir.
+const MEDIA_KEY_MAX = 16_384
+const cleanMediaKey = envelope => {
+	let size = 0
+	try { size = JSON.stringify(envelope).length } catch { size = Infinity }
+	if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope) || envelope.v !== 1 || typeof envelope.sender !== 'string' ||
+		!Array.isArray(envelope.keys) || envelope.keys.length > 8 || size > MEDIA_KEY_MAX) throw bad('Geçersiz medya anahtarı.')
+	return JSON.parse(JSON.stringify(envelope))
+}
+
 // Sesli kanal ve DM araması için ortak sinyal doğrulama. Boş aday ("aday listesi bitti") hata değil, yok sayılır.
 export const cleanRtcSignal = body => {
 	const d = body?.description, cnd = body?.candidate
 	if (d && cnd) throw bad('Geçersiz sinyal.')
 	// Yayın izleme bildirimi: izleyen tam kaliteyi, izlemeyen düşük çözünürlüklü önizlemeyi alır
 	if (!d && !cnd && typeof body?.watch === 'boolean') return { watch: body.watch }
+	// Uçtan uca medya: göndericinin kare şifreleme anahtarı, alıcının hesap anahtarına mühürlü
+	if (!d && !cnd && body?.mediaKey != null) return { mediaKey: cleanMediaKey(body.mediaKey) }
 	if (d) {
 		if (!['offer', 'answer'].includes(d.type) || typeof d.sdp !== 'string' || !d.sdp || d.sdp.length > 100000) throw bad('Geçersiz bağlantı açıklaması.')
-		return { description: { type: d.type, sdp: d.sdp } }
+		const auth = cleanRtcAuth(body.auth)
+		return auth ? { description: { type: d.type, sdp: d.sdp }, auth } : { description: { type: d.type, sdp: d.sdp } }
 	}
 	if (!cnd || typeof cnd.candidate !== 'string' || !cnd.candidate) return null
 	if (cnd.candidate.length > 4096 ||

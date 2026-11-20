@@ -259,6 +259,14 @@ export async function verify(userId, data, signature, { version } = {}) {
   return Boolean(jwk) && core.verifyBytes(jwk, asBytes(data), signature)
 }
 
+// Sabitlenmiş (TOFU) anahtarla doğrulama: anahtar değiştiyse ve onaylanmadıysa ok: false, bundle.changed: true
+export async function verifyPinned(userId, data, signature, { version } = {}) {
+  const bundle = await fetchPublicBundle(userId)
+  if (!bundle) return { ok: false, bundle: null }
+  const jwk = await signKeyFor(userId, version)
+  return { ok: Boolean(jwk) && await core.verifyBytes(jwk, asBytes(data), signature), bundle }
+}
+
 // Alıcılar kullanıcı kimlikleridir; gönderen (bu hesap) her zaman eklenir ki kendi geçmişini okuyabilsin
 export async function sealFor(recipientIds, plaintextBytes) {
   const identity = await getIdentity()

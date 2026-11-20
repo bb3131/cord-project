@@ -12,6 +12,7 @@ export function failedChecks(result) {
   for (const x of result.scenarios.L?.variants || []) for (const c of x.checks) if (!c.ok) failed.push(`L sızıntı benzetimi restrictOwnAudio=${x.leak} (negatif kontrol): ${c.name}`)
   for (const c of result.scenarios.L?.checks || []) if (!c.ok) failed.push(`L: ${c.name}`)
   for (const c of result.scenarios.DM?.checks || []) if (!c.ok) failed.push(`DM E2EE: ${c.name}`)
+  for (const c of result.scenarios.M?.checks || []) if (!c.ok) failed.push(`Medya E2EE: ${c.name}`)
   for (const r of result.scenarios.B?.runs || []) {
     if (!r.restart.match.resolution) failed.push(`B ${r.name}: çözünürlük uyuşmuyor`)
     if (!r.restart.match.fps) failed.push(`B ${r.name}: fps uyuşmuyor`)
@@ -55,6 +56,12 @@ export function renderMarkdown(result) {
   const failed = failedChecks(result)
   out.push('', `**Başarısız kontrol sayısı: ${failed.length}**`, ...failed.map(f => `- ${f}`))
 
+  const M = result.scenarios.M
+  if (M) {
+    out.push('', `## M) Ses ve yayın uçtan uca şifreleme (kare şifreleme ${M.frames ? 'açık' : 'kapalı'}, dönüşüm: ${M.transform})`, '')
+    out.push(table(['Kontrol', 'Sonuç', 'Ayrıntı'], M.checks.map(c => [c.name, ok(c.ok), String(c.detail || '').slice(0, 220)])))
+    if (M.crypto) out.push('', `Kare şifreleme işçisi (${M.crypto.seconds} sn, 1080p30): S ${M.crypto.S.encrypted} kare şifreledi, ${M.crypto.S.cryptoMs} ms (işçi %${M.crypto.S.workerBusyPct}); A ${M.crypto.A.decrypted} kare çözdü, ${M.crypto.A.cryptoMs} ms (işçi %${M.crypto.A.workerBusyPct}), doğrulama hatası ${M.crypto.A.authFailed}, anahtarsız ${M.crypto.A.missingKey}.`)
+  }
   const A = result.scenarios.A
   if (A) {
     out.push('', '## A) Ses matrisi', '')
