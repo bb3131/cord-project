@@ -83,3 +83,21 @@ Dal: `yayin/2026-11-19`. Teknik ayrıntı: `client/src/utils/e2ee/README.md`, St
   - DM araması.
   - Android.
   - Paket hâlinde çalışan MSIX'in kurulup açılması.
+
+## 6. Canlı kurulum ve doğrulama (2026-11-20)
+- **Kurulum:**
+  - Yedek: `C:\duckie-yedek\2026-11-20-e2ee` (değişen 22 dosya, eski dist ve 195 MB kullanıcı verisi). VDS'deki `Cargo.toml` sürüm satırı (1.0.36) korundu.
+  - 42 dosya kopyalandı, MD5 değerleri eşleşiyor.
+  - Derleme alındı ve sunucu yeniden başlatıldı. 3001 dinliyor; `/api/health` 200; anahtar dizini oturumsuz isteğe 401 dönüyor.
+- **Canlı standart test (`npm run live`):**
+  - Ses matrisi (tüm ekran ve pencere): 0 hata.
+  - İlk kare: p50 77 ms.
+  - 10 çıkış/giriş döngüsü: 0 hata.
+  - 3 dk'lık donma testleri: üç kalitede de 0.
+  - Kalan tek kontrol 1080p fps; test makinesinin işlemci sınırı.
+- **Canlı medya şifrelemesi (`--media-e2ee --target https://duckie.com.tr`):**
+  - Kare şifreleme gerçekten açık: yayıncı ~14.800 kareyi (Opus + H.264) şifreledi; izleyici çözdü; doğrulama hatası 0.
+  - Ses matrisi ve çapraz ilinti geçti; 1080p'de donma 0.
+  - Anahtarsız kullanıcı "doğrulanmadı" olarak bağlanıyor.
+  - Ortadaki adam benzetiminde bağlantı reddedildi ve kişinin adıyla uyarı çıktı.
+  - Bu sırada B-37 bulundu ve düzeltildi; son 2 canlı koşu 0 hata.

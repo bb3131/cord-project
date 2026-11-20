@@ -248,3 +248,12 @@ Ayrıntılar `DENETIM_RAPORU.md` → Masaüstü bölümünde. Kısaca:
 - **Kök neden:** Ses sinyalleşmesi (teklif/cevap/ICE adayı) HTTP POST ile gidiyor ve IP başına genel yazma kotasından düşüyordu (60 başlangıç hakkı, saniyede 5 yenileme). Aynı IP'nin arkasındaki (CGNAT, ev ağı) birkaç kullanıcı kanala girip çıkınca kota doluyor, 429 ve giderek uzayan yasaklar geliyordu. Canlı testte B ~10 dk boyunca bağlanamadı.
 - **Düzeltme:** Sinyal uçları (`/api/voice/servers/:id/channels/:id/signal`, `/api/dm-calls/:id/signal`) ayrı bir `signal` kotası kullanıyor: 600 başlangıç hakkı, saniyede 60 yenileme. Diğer yazma istekleri eski sınırda kalıyor.
 - **Doğrulama:** `server/test/shield-signal.test.js`; 44/44 sunucu testi geçiyor; canlı yeniden koşu (bkz. rapor).
+
+## B-37 Hızlı çıkıp girişte iki kullanıcı birbirine hiç bağlanmıyordu (canlı e2e'de bulundu)
+- **Yer:** `voiceEngine.js` → `reconcileVoicePeers`, `voice-join`
+- **Kök neden:** Bağlantıyı yalnızca kimliği küçük olan taraf başlatıyor. Bu taraftan gelen teklif kaybolursa (çıkıp hemen geri girişte yarış), karşı taraf hiçbir şey yapmıyordu ve iki kişi birbirini hiç duymuyordu. Yerelde görünmüyordu, çünkü test kimliklerinin sıralaması hep aynı tarafı başlatıcı yapıyordu.
+- **Düzeltme:** Başlatma sırası karşı tarafta olsa bile 5–6 sn içinde teklif gelmezse taraf bağlantıyı kendisi başlatıyor. İki tarafın aynı anda teklif göndermesini kibar/kaba müzakere deseni çözüyor.
+- **Doğrulama:** Canlı `--media-e2ee`:
+  - Düzeltmeden önce 4 koşunun 3'ünde A–B bağlantısı hiç kurulmadı.
+  - Düzeltmeden sonra son 2 koşuda 0 hata. Toparlanma bir koşuda hemen, birinde ek 10 sn içinde oldu.
+- **Sınır:** Yapay en kötü senaryoda (kişinin anahtarları silinmiş, bir bağlantı ortadaki adam olarak reddedilmiş, hızlı yeniden katılım) toparlanma ~40 sn sürebiliyor.

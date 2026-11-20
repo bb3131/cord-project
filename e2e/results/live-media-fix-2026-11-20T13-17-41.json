@@ -1,0 +1,791 @@
+{
+  "label": "live-media-fix",
+  "appSource": "canlı site https://duckie.com.tr",
+  "live": true,
+  "target": "https://duckie.com.tr",
+  "startedAt": "2026-11-20T13:17:41.215Z",
+  "quick": false,
+  "leak": null,
+  "leakSim": false,
+  "durations": {
+    "qualitySample": 60,
+    "liveSample": 10,
+    "freeze": 180,
+    "throttled": 90,
+    "churnCycles": 10,
+    "ttffClicks": 12,
+    "envelopeMs": 8000,
+    "mediaSample": 60
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "M": {
+      "frames": true,
+      "transform": "script",
+      "checks": [
+        {
+          "name": "S: diğer iki kişi imzalı DTLS (gri kilit), kare şifreli",
+          "ok": true,
+          "detail": "{\"445b87977510dfbbf39127bac5b12034\":{\"state\":\"encrypted\",\"frames\":true,\"reason\":null},\"5e87db1014bba7a01eb2a56c5e1f4ff5\":{\"state\":\"encrypted\",\"frames\":true,\"reason\":null}}"
+        },
+        {
+          "name": "A: diğer iki kişi imzalı DTLS (gri kilit), kare şifreli",
+          "ok": true,
+          "detail": "{\"445b87977510dfbbf39127bac5b12034\":{\"state\":\"encrypted\",\"frames\":true,\"reason\":null},\"f52f41757c1d2da90fce3ebd7ff2ebc8\":{\"state\":\"encrypted\",\"frames\":true,\"reason\":null}}"
+        },
+        {
+          "name": "B: diğer iki kişi imzalı DTLS (gri kilit), kare şifreli",
+          "ok": true,
+          "detail": "{\"5e87db1014bba7a01eb2a56c5e1f4ff5\":{\"state\":\"encrypted\",\"frames\":true,\"reason\":null},\"f52f41757c1d2da90fce3ebd7ff2ebc8\":{\"state\":\"encrypted\",\"frames\":true,\"reason\":null}}"
+        },
+        {
+          "name": "S: kanal etiketi \"Uçtan uca şifreli\"",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "(a) A: S yayın sesi izi var",
+          "ok": true,
+          "detail": "1 iz"
+        },
+        {
+          "name": "(a) A: yayın sesinde 1200 Hz var",
+          "ok": true,
+          "detail": "-24.2 dB (taban -146.1)"
+        },
+        {
+          "name": "(a) A: yayın sesinde kendi sesi (600 Hz) YOK",
+          "ok": true,
+          "detail": "-134.1 dB"
+        },
+        {
+          "name": "(a) A: yayın sesinde S mikrofonu (300 Hz) YOK",
+          "ok": true,
+          "detail": "-137.8 dB"
+        },
+        {
+          "name": "(a) A: yayın sesinde B (900 Hz) YOK",
+          "ok": true,
+          "detail": "-109.6 dB"
+        },
+        {
+          "name": "(a) A: S mikrofonunu (300 Hz) duyuyor",
+          "ok": true,
+          "detail": "-31.1 dB"
+        },
+        {
+          "name": "(a) A: S mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-125.3 dB"
+        },
+        {
+          "name": "(a) A: B mikrofonunu (900 Hz) duyuyor",
+          "ok": true,
+          "detail": "-32.9 dB"
+        },
+        {
+          "name": "(a) A: B mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-104.6 dB"
+        },
+        {
+          "name": "(a) B: S yayın sesi izi var",
+          "ok": true,
+          "detail": "1 iz"
+        },
+        {
+          "name": "(a) B: yayın sesinde 1200 Hz var",
+          "ok": true,
+          "detail": "-24.2 dB (taban -146.1)"
+        },
+        {
+          "name": "(a) B: yayın sesinde kendi sesi (900 Hz) YOK",
+          "ok": true,
+          "detail": "-109.1 dB"
+        },
+        {
+          "name": "(a) B: yayın sesinde S mikrofonu (300 Hz) YOK",
+          "ok": true,
+          "detail": "-138.8 dB"
+        },
+        {
+          "name": "(a) B: yayın sesinde A (600 Hz) YOK",
+          "ok": true,
+          "detail": "-132.5 dB"
+        },
+        {
+          "name": "(a) B: S mikrofonunu (300 Hz) duyuyor",
+          "ok": true,
+          "detail": "-33.9 dB"
+        },
+        {
+          "name": "(a) B: S mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-127.2 dB"
+        },
+        {
+          "name": "(a) B: A mikrofonunu (600 Hz) duyuyor",
+          "ok": true,
+          "detail": "-31.2 dB"
+        },
+        {
+          "name": "(a) B: A mikrofon izinde 1200 Hz YOK",
+          "ok": true,
+          "detail": "-114.6 dB"
+        },
+        {
+          "name": "(a) S: A mikrofonunu (600 Hz) duyuyor",
+          "ok": true,
+          "detail": "-31.7 dB"
+        },
+        {
+          "name": "(a) S: B mikrofonunu (900 Hz) duyuyor",
+          "ok": true,
+          "detail": "-31.2 dB"
+        },
+        {
+          "name": "(a) S: giden yayın sesi izi var",
+          "ok": true,
+          "detail": "2 gönderici"
+        },
+        {
+          "name": "(a) S → B: giden yayın sesi yalnızca 1200 Hz",
+          "ok": true,
+          "detail": "1200"
+        },
+        {
+          "name": "(a) S → A: giden yayın sesi yalnızca 1200 Hz",
+          "ok": true,
+          "detail": "1200"
+        },
+        {
+          "name": "(a) S → B: giden mikrofon yalnızca 300 Hz",
+          "ok": true,
+          "detail": "300"
+        },
+        {
+          "name": "(a) S → A: giden mikrofon yalnızca 300 Hz",
+          "ok": true,
+          "detail": "300"
+        },
+        {
+          "name": "(a) A: yayın sesi ↔ kendi sesi ilintisi gürültü düzeyinde (|r| < 0.3)",
+          "ok": true,
+          "detail": "|r|=0.081 @1880 ms; taban 0.092"
+        },
+        {
+          "name": "(a) A: yayın sesi ↔ B sesi ilintisi gürültü düzeyinde (|r| < 0.3)",
+          "ok": true,
+          "detail": "|r|=0.082 @1610 ms"
+        },
+        {
+          "name": "(a) A: pozitif kontrol, B mikrofonu ↔ B sesi |r| ≥ 0.4",
+          "ok": true,
+          "detail": "|r|=0.996 @70 ms"
+        },
+        {
+          "name": "(a) B: yayın sesi ↔ kendi sesi ilintisi gürültü düzeyinde (|r| < 0.3)",
+          "ok": true,
+          "detail": "|r|=0.08 @870 ms; taban 0.08"
+        },
+        {
+          "name": "(a) B: yayın sesi ↔ A sesi ilintisi gürültü düzeyinde (|r| < 0.3)",
+          "ok": true,
+          "detail": "|r|=0.066 @1100 ms"
+        },
+        {
+          "name": "(a) B: pozitif kontrol, A mikrofonu ↔ A sesi |r| ≥ 0.4",
+          "ok": true,
+          "detail": "|r|=0.997 @70 ms"
+        },
+        {
+          "name": "(b) gönderen 1080p",
+          "ok": true,
+          "detail": "1080p@20, video/H264, undefined"
+        },
+        {
+          "name": "(b) izleyen 1080p, gönderenin kare hızının en az %90'ı",
+          "ok": true,
+          "detail": "1080p@20, gönderen 20 fps, sınır {\"none\":16,\"cpu\":45}"
+        },
+        {
+          "name": "(b) donma yok",
+          "ok": true,
+          "detail": "0 donma, 0 sn, kayıp 0"
+        },
+        {
+          "name": "(b) S kareleri şifreliyor (ses + görüntü)",
+          "ok": true,
+          "detail": "{\"encrypted\":15039,\"cryptoMs\":1989,\"passthrough\":0,\"byCodec\":{\"opus\":30314,\"h264\":4653},\"workerBusyPct\":3.32}"
+        },
+        {
+          "name": "(b) A kareleri çözüyor, doğrulama hatası yok",
+          "ok": true,
+          "detail": "{\"decrypted\":10598,\"cryptoMs\":1389,\"authFailed\":0,\"missingKey\":0,\"byCodec\":{\"opus\":25517,\"h264\":2329},\"workerBusyPct\":2.32}"
+        },
+        {
+          "name": "(d) anahtarsız B, S ve A ile bağlandı",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "(d) S ve A, B kişisini \"doğrulanmadı\" (açık kilit) görür",
+          "ok": true,
+          "detail": "{\"S\":{\"state\":\"plain\",\"frames\":false,\"reason\":\"no-auth\"},\"A\":{\"state\":\"plain\",\"frames\":false,\"reason\":\"no-auth\"}}"
+        },
+        {
+          "name": "(d) B, S imzasını doğrular, kare şifreleme yok",
+          "ok": true,
+          "detail": "{\"state\":\"encrypted\",\"frames\":false,\"reason\":null}"
+        },
+        {
+          "name": "(d) S arayüzünde \"Doğrulanmadı\" bilgisi",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "(d) B yayını alıyor",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "(d) B, S mikrofonunu duyuyor",
+          "ok": true,
+          "detail": "-31.2 dB"
+        },
+        {
+          "name": "(c) S açıklaması aktarımda değiştirildi",
+          "ok": true,
+          "detail": "1 açıklama"
+        },
+        {
+          "name": "(c) A, S için ortadaki adam tespit etti (kırmızı)",
+          "ok": true,
+          "detail": "{\"state\":\"mitm\",\"frames\":false,\"reason\":\"fingerprint-mismatch\"}"
+        },
+        {
+          "name": "(c) A, S ile bağlantı kurmadı",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "name": "(c) A, B ile bağlı kaldı",
+          "ok": false,
+          "detail": "{\"aPeers\":[],\"bSeesA\":{\"state\":\"encrypted\",\"frames\":false,\"reason\":null},\"aPcs\":[[\"f52f41757c1d2da90fce3ebd7ff2ebc8\",\"closed\",\"closed\"],[\"445b87977510dfbbf39127bac5b12034\",\"new\",\"have-local-offer\"]]}"
+        },
+        {
+          "name": "(c) A uyarıyı kişinin adıyla gördü",
+          "ok": true,
+          "detail": "Duckie E2E S ile ses bağlantısı kurulmadı: bağlantı bilgisinin imzası doğrulanamadı. Sunucu ya da ağdaki biri araya girmeye çalışıyor olabilir (ortadaki adam saldırısı). Bu kişinin sesi ve yayını kapatıldı."
+        }
+      ],
+      "audio": {
+        "rows": [
+          {
+            "listener": "A",
+            "from": "B",
+            "role": "mic",
+            "mid": "0",
+            "heard": "900Hz(B)",
+            "db": {
+              "300": -118.1,
+              "600": -104.7,
+              "900": -32.9,
+              "1200": -104.6
+            },
+            "floor": -137.2,
+            "muted": false
+          },
+          {
+            "listener": "A",
+            "from": "S",
+            "role": "mic",
+            "mid": "0",
+            "heard": "300Hz(S)",
+            "db": {
+              "300": -31.1,
+              "600": -103.1,
+              "900": -115.8,
+              "1200": -125.3
+            },
+            "floor": -141.4,
+            "muted": false
+          },
+          {
+            "listener": "A",
+            "from": "S",
+            "role": "share",
+            "mid": "2",
+            "heard": "1200Hz(S-yayın)",
+            "db": {
+              "300": -137.8,
+              "600": -134.1,
+              "900": -109.6,
+              "1200": -24.2
+            },
+            "floor": -146.1,
+            "muted": false
+          },
+          {
+            "listener": "B",
+            "from": "S",
+            "role": "mic",
+            "mid": "0",
+            "heard": "300Hz(S)",
+            "db": {
+              "300": -33.9,
+              "600": -107.7,
+              "900": -117.5,
+              "1200": -127.2
+            },
+            "floor": -141.9,
+            "muted": false
+          },
+          {
+            "listener": "B",
+            "from": "S",
+            "role": "share",
+            "mid": "2",
+            "heard": "1200Hz(S-yayın)",
+            "db": {
+              "300": -138.8,
+              "600": -132.5,
+              "900": -109.1,
+              "1200": -24.2
+            },
+            "floor": -146.1,
+            "muted": false
+          },
+          {
+            "listener": "B",
+            "from": "A",
+            "role": "mic",
+            "mid": "0",
+            "heard": "600Hz(A)",
+            "db": {
+              "300": -102.4,
+              "600": -31.2,
+              "900": -103.3,
+              "1200": -114.6
+            },
+            "floor": -137.9,
+            "muted": false
+          },
+          {
+            "listener": "S",
+            "from": "B",
+            "role": "mic",
+            "mid": "0",
+            "heard": "900Hz(B)",
+            "db": {
+              "300": -117.4,
+              "600": -104.7,
+              "900": -31.2,
+              "1200": -106.1
+            },
+            "floor": -138,
+            "muted": false
+          },
+          {
+            "listener": "S",
+            "from": "B",
+            "role": "share",
+            "mid": "2",
+            "heard": "-",
+            "db": {
+              "300": -200,
+              "600": -200,
+              "900": -200,
+              "1200": -200
+            },
+            "floor": -200,
+            "muted": true
+          },
+          {
+            "listener": "S",
+            "from": "A",
+            "role": "mic",
+            "mid": "0",
+            "heard": "600Hz(A)",
+            "db": {
+              "300": -106,
+              "600": -31.7,
+              "900": -106.7,
+              "1200": -118.3
+            },
+            "floor": -140.7,
+            "muted": false
+          },
+          {
+            "listener": "S",
+            "from": "A",
+            "role": "share",
+            "mid": "2",
+            "heard": "-",
+            "db": {
+              "300": -200,
+              "600": -200,
+              "900": -200,
+              "1200": -200
+            },
+            "floor": -200,
+            "muted": true
+          },
+          {
+            "listener": "S (giden → B)",
+            "from": "S",
+            "role": "mic",
+            "mid": "0",
+            "heard": "300Hz(S)",
+            "db": {
+              "300": -34.1,
+              "600": -105.9,
+              "900": -118.4,
+              "1200": -125.5
+            },
+            "floor": -144.4
+          },
+          {
+            "listener": "S (giden → B)",
+            "from": "S",
+            "role": "share",
+            "mid": "2",
+            "heard": "1200Hz(S-yayın)",
+            "db": {
+              "300": -126.3,
+              "600": -124.2,
+              "900": -119,
+              "1200": -24.2
+            },
+            "floor": -141.2
+          },
+          {
+            "listener": "S (giden → A)",
+            "from": "S",
+            "role": "mic",
+            "mid": "0",
+            "heard": "300Hz(S)",
+            "db": {
+              "300": -31.4,
+              "600": -109.3,
+              "900": -121.9,
+              "1200": -129.1
+            },
+            "floor": -148.1
+          },
+          {
+            "listener": "S (giden → A)",
+            "from": "S",
+            "role": "share",
+            "mid": "2",
+            "heard": "1200Hz(S-yayın)",
+            "db": {
+              "300": -165.4,
+              "600": -165.8,
+              "900": -147.2,
+              "1200": -24.2
+            },
+            "floor": -191.4
+          }
+        ],
+        "xcorr": [
+          {
+            "viewer": "A",
+            "what": "kendi sesi ↔ S mikrofon izi (gürültü tabanı)",
+            "maxAbsR": 0.092,
+            "r": 0.092,
+            "lagMs": 1940
+          },
+          {
+            "viewer": "A",
+            "what": "kendi sesi (600 Hz) ↔ alınan yayın sesi",
+            "maxAbsR": 0.081,
+            "r": 0.081,
+            "lagMs": 1880
+          },
+          {
+            "viewer": "A",
+            "what": "B sesi (900 Hz) ↔ alınan yayın sesi",
+            "maxAbsR": 0.082,
+            "r": 0.082,
+            "lagMs": 1610
+          },
+          {
+            "viewer": "A",
+            "what": "B sesi ↔ B mikrofon izi (pozitif kontrol)",
+            "maxAbsR": 0.996,
+            "r": 0.996,
+            "lagMs": 70
+          },
+          {
+            "viewer": "B",
+            "what": "kendi sesi ↔ S mikrofon izi (gürültü tabanı)",
+            "maxAbsR": 0.08,
+            "r": 0.08,
+            "lagMs": 1480
+          },
+          {
+            "viewer": "B",
+            "what": "kendi sesi (900 Hz) ↔ alınan yayın sesi",
+            "maxAbsR": 0.08,
+            "r": 0.08,
+            "lagMs": 870
+          },
+          {
+            "viewer": "B",
+            "what": "A sesi (600 Hz) ↔ alınan yayın sesi",
+            "maxAbsR": 0.066,
+            "r": 0.066,
+            "lagMs": 1100
+          },
+          {
+            "viewer": "B",
+            "what": "A sesi ↔ A mikrofon izi (pozitif kontrol)",
+            "maxAbsR": 0.997,
+            "r": 0.997,
+            "lagMs": 70
+          }
+        ]
+      },
+      "quality": {
+        "label": "1080p30 uçtan uca",
+        "seconds": 60,
+        "sender": {
+          "frameWidthMedian": 1920,
+          "frameHeightMedian": 1080,
+          "frameHeightMin": 1080,
+          "fpsMedian": 20,
+          "fpsMean": 22.1,
+          "captureFpsMedian": 20,
+          "captureHeightMedian": 1080,
+          "bitrateKbpsMedian": 2159,
+          "bitrateKbpsMean": 2246,
+          "availableOutgoingKbpsMedian": 0,
+          "qualityLimitationReasons": {
+            "none": 16,
+            "cpu": 45
+          },
+          "qualityLimitationDurations": {
+            "bandwidth": 0.334,
+            "cpu": 45.044,
+            "none": 50.195,
+            "other": 0
+          },
+          "codec": "video/H264",
+          "targetBitrateKbps": 4580
+        },
+        "receiver": {
+          "frameWidthMedian": 1920,
+          "frameHeightMedian": 1080,
+          "fpsMedian": 20,
+          "fpsMean": 22.4,
+          "framesDecoded": 1348,
+          "framesDropped": 0,
+          "freezeCount": 0,
+          "totalFreezesDuration": 0,
+          "pauseCount": 0,
+          "jitterMsMedian": 7,
+          "packetsLost": 0,
+          "packetsReceived": 15170,
+          "jitterBufferMsAvg": 35.6,
+          "codec": "video/H264"
+        }
+      },
+      "crypto": {
+        "seconds": 60,
+        "S": {
+          "encrypted": 15039,
+          "cryptoMs": 1989,
+          "passthrough": 0,
+          "byCodec": {
+            "opus": 30314,
+            "h264": 4653
+          },
+          "workerBusyPct": 3.32
+        },
+        "A": {
+          "decrypted": 10598,
+          "cryptoMs": 1389,
+          "authFailed": 0,
+          "missingKey": 0,
+          "byCodec": {
+            "opus": 25517,
+            "h264": 2329
+          },
+          "workerBusyPct": 2.32
+        }
+      },
+      "keyless": {
+        "S": {
+          "state": "plain",
+          "frames": false,
+          "reason": "no-auth"
+        },
+        "A": {
+          "state": "plain",
+          "frames": false,
+          "reason": "no-auth"
+        },
+        "B": {
+          "5e87db1014bba7a01eb2a56c5e1f4ff5": {
+            "state": "encrypted",
+            "frames": false,
+            "reason": null
+          },
+          "f52f41757c1d2da90fce3ebd7ff2ebc8": {
+            "state": "encrypted",
+            "frames": false,
+            "reason": null
+          }
+        }
+      },
+      "mitm": {
+        "tampered": 1,
+        "state": {
+          "state": "mitm",
+          "frames": false,
+          "reason": "fingerprint-mismatch"
+        },
+        "connectedPeers": []
+      }
+    },
+    "E": {
+      "perPhase": [
+        {
+          "phase": "init",
+          "samples": 25,
+          "S": {
+            "cpuCorePctAvg": 2.1,
+            "cpuCorePctMax": 49.8,
+            "cpuTotalPctAvg": 0.3,
+            "memMBAvg": 304,
+            "memMBMax": 340
+          },
+          "A": {
+            "cpuCorePctAvg": 2.3,
+            "cpuCorePctMax": 30,
+            "cpuTotalPctAvg": 0.3,
+            "memMBAvg": 320,
+            "memMBMax": 400
+          },
+          "B": {
+            "cpuCorePctAvg": 2.1,
+            "cpuCorePctMax": 49.5,
+            "cpuTotalPctAvg": 0.3,
+            "memMBAvg": 273,
+            "memMBMax": 395
+          }
+        },
+        {
+          "phase": "ses-katılım",
+          "samples": 6,
+          "S": {
+            "cpuCorePctAvg": 15.5,
+            "cpuCorePctMax": 34.1,
+            "cpuTotalPctAvg": 1.9,
+            "memMBAvg": 432,
+            "memMBMax": 456
+          },
+          "A": {
+            "cpuCorePctAvg": 15.1,
+            "cpuCorePctMax": 32.4,
+            "cpuTotalPctAvg": 1.9,
+            "memMBAvg": 483,
+            "memMBMax": 513
+          },
+          "B": {
+            "cpuCorePctAvg": 19.6,
+            "cpuCorePctMax": 57.6,
+            "cpuTotalPctAvg": 2.5,
+            "memMBAvg": 472,
+            "memMBMax": 537
+          }
+        },
+        {
+          "phase": "M-ses",
+          "samples": 9,
+          "S": {
+            "cpuCorePctAvg": 168.3,
+            "cpuCorePctMax": 288,
+            "cpuTotalPctAvg": 21,
+            "memMBAvg": 584,
+            "memMBMax": 665
+          },
+          "A": {
+            "cpuCorePctAvg": 36.5,
+            "cpuCorePctMax": 49.3,
+            "cpuTotalPctAvg": 4.6,
+            "memMBAvg": 578,
+            "memMBMax": 612
+          },
+          "B": {
+            "cpuCorePctAvg": 37.9,
+            "cpuCorePctMax": 45.1,
+            "cpuTotalPctAvg": 4.7,
+            "memMBAvg": 555,
+            "memMBMax": 584
+          }
+        },
+        {
+          "phase": "M-1080p30",
+          "samples": 16,
+          "S": {
+            "cpuCorePctAvg": 227,
+            "cpuCorePctMax": 285.3,
+            "cpuTotalPctAvg": 28.4,
+            "memMBAvg": 650,
+            "memMBMax": 658
+          },
+          "A": {
+            "cpuCorePctAvg": 38.5,
+            "cpuCorePctMax": 49.6,
+            "cpuTotalPctAvg": 4.8,
+            "memMBAvg": 551,
+            "memMBMax": 555
+          },
+          "B": {
+            "cpuCorePctAvg": 36.7,
+            "cpuCorePctMax": 48.3,
+            "cpuTotalPctAvg": 4.6,
+            "memMBAvg": 558,
+            "memMBMax": 560
+          }
+        },
+        {
+          "phase": "M-sonrası",
+          "samples": 7,
+          "S": {
+            "cpuCorePctAvg": 191,
+            "cpuCorePctMax": 247.4,
+            "cpuTotalPctAvg": 23.9,
+            "memMBAvg": 645,
+            "memMBMax": 669
+          },
+          "A": {
+            "cpuCorePctAvg": 27.2,
+            "cpuCorePctMax": 39.4,
+            "cpuTotalPctAvg": 3.4,
+            "memMBAvg": 549,
+            "memMBMax": 568
+          },
+          "B": {
+            "cpuCorePctAvg": 35.1,
+            "cpuCorePctMax": 50.4,
+            "cpuTotalPctAvg": 4.4,
+            "memMBAvg": 575,
+            "memMBMax": 588
+          }
+        }
+      ]
+    }
+  },
+  "errors": [],
+  "browser": "159.0.8154.6",
+  "streamDrops": [],
+  "finishedAt": "2026-11-20T13:21:44.734Z"
+}

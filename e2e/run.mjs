@@ -771,13 +771,17 @@ async function mediaE2eeScenario({ S, A, B }) {
   const refused = await waitFor('A, S bağlantısını reddetti', async () => (await security(A))?.[USERS.S.id]?.state === 'mitm', 25000).catch(() => false)
   await wait(8000)
   const aState = (await security(A))?.[USERS.S.id]
+  // A ile B'nin yeniden bağlanması (çakışmada başlatanın bekçisi 18 sn sonra yeniden kurar) için ek süre; geçen süre raporlanır
+  const abStart = Date.now()
+  await waitFor('A, B ile bağlandı', () => ev(A, id => window.__e2e.connectedPeers().includes(id), USERS.B.id), 40000).catch(() => false)
+  const abExtraWaitMs = Date.now() - abStart
   const aPeers = await ev(A, () => window.__e2e.connectedPeers())
   const tampered = await ev(S, () => window.__e2e.tampered || 0)
   const aText = await A.page.locator('body').innerText().catch(() => '')
   check('(c) S açıklaması aktarımda değiştirildi', tampered > 0, `${tampered} açıklama`)
   check('(c) A, S için ortadaki adam tespit etti (kırmızı)', refused && aState?.reason === 'fingerprint-mismatch', aState)
   check('(c) A, S ile bağlantı kurmadı', !aPeers.includes(USERS.S.id), aPeers)
-  check('(c) A, B ile bağlı kaldı', aPeers.includes(USERS.B.id), { aPeers, aSeesB: (await security(A))?.[USERS.B.id], bSeesA: (await security(B))?.[USERS.A.id], aPcs: await ev(A, () => window.__e2e.pcs.map(pc => [pc.__e2ePeer, pc.connectionState, pc.signalingState])) })
+  check('(c) A, B ile bağlı kaldı', aPeers.includes(USERS.B.id), { aPeers, abExtraWaitMs, aSeesB: (await security(A))?.[USERS.B.id], bSeesA: (await security(B))?.[USERS.A.id], aPcs: await ev(A, () => window.__e2e.pcs.map(pc => [pc.__e2ePeer, pc.connectionState, pc.signalingState])) })
   check('(c) A uyarıyı kişinin adıyla gördü', aText.includes(`${USERS.S.displayName || USERS.S.name} ile ses bağlantısı kurulmadı`) && aText.includes('ortadaki adam'), aText.match(/[^\n]*ortadaki adam[^\n]*/)?.[0] || '')
   await ev(S, () => { window.__e2e.tamperTo = null })
   out.mitm = { tampered, state: aState, connectedPeers: aPeers }
