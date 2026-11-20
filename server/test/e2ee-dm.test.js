@@ -42,6 +42,8 @@ async function startServer(t) {
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
   // Geçersiz FFmpeg yolu: bir yükleme FFmpeg'e ulaşırsa 500 ile başarısız olur
+  // Test kendi anahtarını kullanır: sunucu (loadEnv var olanı ezmez) ve bu süreç depoyu aynı anahtarla açar
+  process.env.MESSAGE_MEDIA_ENCRYPTION_KEY ||= randomBytes(32).toString('hex')
   const env = { ...process.env, PORT: String(port), DUCKIE_DATA_DIR: dataDir, AUTH_DATA_FILE: accountFile, NODE_ENV: 'test', FFMPEG_PATH: path.join(dataDir, 'ffmpeg-yok.exe') }
   const child = spawn(process.execPath, ['src/index.js'], { cwd: serverRoot, env, stdio: ['ignore', 'ignore', 'pipe'] })
   t.after(() => child.kill())
