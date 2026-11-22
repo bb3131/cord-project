@@ -40,7 +40,7 @@ function showCopyToast(text) {
     toast = document.createElement('div')
     toast.id = 'duckie-copy-toast'
     toast.setAttribute('role', 'status')
-    toast.style.cssText = 'position:fixed;left:50%;bottom:28px;z-index:200000;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:var(--panel-raised,#25262b);border:1px solid var(--border-subtle,#3a3448);color:var(--text-primary,#f2f3f5);font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.28);pointer-events:none;transition:opacity .15s'
+    toast.style.cssText = 'position:fixed;left:50%;bottom:104px;z-index:200000;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:var(--panel-raised,#25262b);border:1px solid var(--border-subtle,#3a3448);color:var(--text-primary,#f2f3f5);font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.28);pointer-events:none;transition:opacity .15s'
     document.body.appendChild(toast)
   }
   toast.textContent = text
