@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import useStore from '../../store/useStore'
 import { createGuildInvite } from '../../utils/guildInvites'
@@ -7,6 +7,8 @@ import Avatar from '../Avatar/Avatar'
 import styles from './ServerSidebar.module.css'
 import { useUserAudioMenu } from '../Voice/UserAudioMenu'
 import { getUserAudioPrefs, subscribeUserAudioPrefs } from '../Voice/voiceEngine'
+import ContextMenu, { CopyIdItem, MenuItem } from '../ContextMenu/ContextMenu'
+import { isDeveloperMode } from '../../utils/developerMode'
 
 export default function ServerSidebar({ server }) {
   const navigate = useNavigate()
@@ -30,6 +32,8 @@ export default function ServerSidebar({ server }) {
   const [channelDialog, setChannelDialog] = useState(null)
   const [inviteStatus, setInviteStatus] = useState('')
   const [inviteLink, setInviteLink] = useState('')
+  const [channelMenu, setChannelMenu] = useState(null)
+  const closeChannelMenu = useCallback(() => setChannelMenu(null), [])
 
   if (!server) return null
 
@@ -43,6 +47,12 @@ export default function ServerSidebar({ server }) {
   const canManageServer = Boolean(me?.id === server.ownerId || currentPermissions.some(permission => ['manageServer', 'administrator'].includes(permission)))
   const canManageChannels = canManageServer || currentPermissions.includes('manageChannels')
   const voiceMembershipConfirmed = ['joined', 'reconnecting'].includes(voiceConnectionState)
+
+  const openChannelMenu = (event, channel) => {
+    event.preventDefault()
+    if (!canManageChannels && !isDeveloperMode()) return
+    setChannelMenu({ channel, x: event.clientX, y: event.clientY })
+  }
 
   const handleVoiceClick = (ch) => {
     joinVoice(ch.id, ch.name, server.id)
@@ -118,6 +128,7 @@ export default function ServerSidebar({ server }) {
             navigate(`/servers/${server.id}/channels/${channel.id}`)
           }
         }}
+        onContextMenu={event => openChannelMenu(event, channel)}
       >
         <span className={styles.channelIcon}>{channel.type === 'voice' ? <SpeakerIcon /> : channel.type === 'suggestions' ? '✦' : channel.type === 'changelog' ? '↻' : channel.type === 'announcements' ? '▤' : '#'}</span>
         <span className={styles.channelText}>{channel.name}</span>
@@ -128,7 +139,7 @@ export default function ServerSidebar({ server }) {
       </button>}
     </div>
     {/* Kanalın açık alt başlıkları, kanalın hemen altında girintili gösterilir */}
-    {channel.type === 'text' && orderedChannels.filter(item => item.type === 'thread' && String(item.parentId) === String(channel.id) && !item.archived).map(thread => <button type="button" key={thread.id} className={`${styles.threadRow} ${String(channelId) === String(thread.id) ? styles.threadRowActive : ''}`} onClick={() => navigate(`/servers/${server.id}/channels/${thread.id}`)} title={thread.name}><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" d="M6 3v9a3 3 0 0 0 3 3h9" /></svg><span>{thread.name}</span></button>)}
+    {channel.type === 'text' && orderedChannels.filter(item => item.type === 'thread' && String(item.parentId) === String(channel.id) && !item.archived).map(thread => <button type="button" key={thread.id} className={`${styles.threadRow} ${String(channelId) === String(thread.id) ? styles.threadRowActive : ''}`} onClick={() => navigate(`/servers/${server.id}/channels/${thread.id}`)} onContextMenu={event => openChannelMenu(event, thread)} title={thread.name}><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" d="M6 3v9a3 3 0 0 0 3 3h9" /></svg><span>{thread.name}</span></button>)}
     {channel.type === 'voice' && occupants.size > 0 && <div className={styles.voiceOccupants} aria-label={`${occupants.size} kişi ses kanalında`}>
       {sortedOccupants.map(member => {
         const joining = member.voice?.connectionState === 'joining'
@@ -224,6 +235,11 @@ export default function ServerSidebar({ server }) {
           </div>
         </div>}
       </div>
+
+      {channelMenu && <ContextMenu x={channelMenu.x} y={channelMenu.y} onClose={closeChannelMenu} label={`${channelMenu.channel.name} kanal işlemleri`}>
+        {canManageChannels && channelMenu.channel.type !== 'thread' && <MenuItem onClick={() => { setChannelDialog({ mode: 'settings', channel: channelMenu.channel }); closeChannelMenu() }}>Kanalı Düzenle</MenuItem>}
+        <CopyIdItem label="Kanal ID'sini Kopyala" id={channelMenu.channel.id} onDone={closeChannelMenu} />
+      </ContextMenu>}
 
       {channelDialog && (
         <ChannelModal

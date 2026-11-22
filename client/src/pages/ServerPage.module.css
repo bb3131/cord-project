@@ -224,3 +224,6 @@
 .threadLink{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:5px 10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--panel-raised);color:var(--accent-bright,#9b8cff);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
 .threadLink:hover{border-color:var(--accent)}
 .memberActivity{position:relative;z-index:2;display:block;max-width:180px;overflow:hidden;color:var(--text-muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+/* Yazma alanı: global input:focus-visible sarı çerçevesi ve halka gölge yerine kenarlık hafifçe parlar. */
+.inputWrap .input:focus,.inputWrap .input:focus-visible{outline:none;box-shadow:none}
+.inputWrap:focus-within{border-color:color-mix(in srgb,var(--text-primary) 30%,var(--border-subtle));box-shadow:none;transform:none}

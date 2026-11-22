@@ -14,3 +14,4 @@
 .reset{min-height:30px;border:1px solid var(--border-subtle,#3a3448);border-radius:8px;background:transparent;color:var(--text-secondary,#c4c6cc);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .reset:hover{background:var(--panel-hover,#2a2633);color:var(--text-primary,#f2f3f5)}
 @keyframes audio-menu-pop{from{opacity:0;transform:scale(.97)}}
+.idCopy{padding:0 10px}

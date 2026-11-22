@@ -23,6 +23,7 @@ import { activateWallpaper, clearWallpaper, getWallpaperQuality, inspectWallpape
 import { apiUrl } from '../../utils/api'
 import { profileMediaKey, saveProfileMedia, uploadSharedProfileMedia } from '../../utils/profileMediaStorage'
 import { isDesktopRuntime } from '../../utils/isDesktopRuntime'
+import { setDeveloperMode, useDeveloperMode } from '../../utils/developerMode'
 
 const SECTIONS = [
   { id: 'my-account', label: 'Ana Profil', group: 'Kullanıcı Ayarları' },
@@ -37,9 +38,10 @@ const SECTIONS = [
   { id: 'appearance', label: 'Görünüm', group: null },
   { id: 'language', label: 'Dil', group: null },
   { id: 'desktop', label: 'Masaüstü Uygulaması', group: null },
+  { id: 'advanced', label: 'Gelişmiş', group: null },
   { id: 'support', label: 'Destek', group: 'Yardım' },
 ]
-const SECTION_MARKS = { support: '?', 'my-account': '◎', profiles: '◈', activity: '⌁', connections: '↔', privacy: '◇', blocked: '⊘', 'voice-video': '♫', notifications: '◉', appearance: '◐', language: '文', desktop: '▣' }
+const SECTION_MARKS = { support: '?', 'my-account': '◎', profiles: '◈', activity: '⌁', connections: '↔', privacy: '◇', blocked: '⊘', 'voice-video': '♫', notifications: '◉', appearance: '◐', language: '文', desktop: '▣', advanced: '⌘' }
 
 export default function Settings() {
   const navigate = useNavigate()
@@ -106,10 +108,22 @@ export default function Settings() {
         {active === 'appearance' && <AppearanceSettings themeId={themeId} setTheme={setTheme} accountId={me?.id || getAuthUser()?.id} />}
         {active === 'language' && <section className={styles.section}><h2>{t('Dil')}</h2><p className={styles.hint}>{t('Uygulamanın arayüz dilini seç.')}</p><label className={styles.fieldLabel}>{t('Uygulama dili')}<select className={styles.select} value={language} onChange={event => setLanguage(event.target.value)}><option value="tr">{t('Türkçe')}</option><option value="en">{t('İngilizce')}</option></select></label></section>}
         {active === 'desktop' && desktopRuntime && <DesktopSettings />}
+        {active === 'advanced' && <AdvancedSettings />}
         {active === 'support' && <SupportSettings />}
       </div>
     </div>
   )
+}
+
+function AdvancedSettings() {
+  const enabled = useDeveloperMode()
+  return <section className={styles.section}>
+    <h2>Gelişmiş</h2>
+    <div className={styles.activitySettings}><div className={styles.activityRow}>
+      <div className={styles.activityCopy}><strong>Geliştirici Modu</strong><p>Açıkken kullanıcı, kanal ve mesajlara sağ tıkladığında kimliklerini (ID) kopyalama seçenekleri görünür. Bot geliştirirken ya da destek isterken işine yarar. Bu ayar yalnızca bu cihazda saklanır.</p></div>
+      <button type="button" role="switch" aria-checked={enabled} aria-label="Geliştirici modu" className={`${styles.activitySwitch} ${enabled ? styles.activitySwitchOn : ''}`} onClick={() => setDeveloperMode(!enabled)}><span /></button>
+    </div></div>
+  </section>
 }
 
 function BlockedUsers() {

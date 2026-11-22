@@ -101,3 +101,6 @@
 /* Görüldü tikleri */
 .receipt{display:inline-flex;align-self:flex-end;margin-top:2px;color:var(--text-muted)}
 .receiptSeen{color:#4fb6ff}
+/* Yazma alanı: global input:focus-visible sarı çerçevesi yerine kutunun kenarlığı hafifçe parlar. */
+.composer input:focus,.composer input:focus-visible{outline:none;box-shadow:none}
+.composer:focus-within{border-color:color-mix(in srgb,var(--text-primary) 30%,var(--border-subtle))}

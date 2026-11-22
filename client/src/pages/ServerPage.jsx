@@ -1,4 +1,6 @@
 import useStickToBottom from '../utils/useStickToBottom'
+import { CopyIdItem } from '../components/ContextMenu/ContextMenu'
+import { isDeveloperMode } from '../utils/developerMode'
 import { EventsPanel, MessagePoll, PollComposer, ThreadComposer } from '../components/Platform/PlatformParts'
 import GifPicker, { GifButton, MessageGif } from '../components/Gifs/GifPicker'
 import { EphemeralNote, InteractionHeader, InteractionModalHost, LoadingResponse, MessageComponents, MessageEmbeds, MessageExtras, SlashSuggestions, parseSlashInput, sendInteraction, useChannelCommands } from '../components/Bots/BotMessageParts'
@@ -300,7 +302,7 @@ export default function ServerPage() {
     setForwardPicker(false)
     setMessageMenu({
       x: Math.max(8, Math.min(event.clientX, window.innerWidth - 274)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 430)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - (isDeveloperMode() ? 510 : 430))),
       message,
     })
   }
@@ -313,7 +315,7 @@ export default function ServerPage() {
     setMemberMenu({
       member,
       x: Math.max(8, Math.min(event.clientX, window.innerWidth - 324)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 590)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - (isDeveloperMode() ? 630 : 590))),
     })
   }
 
@@ -583,6 +585,7 @@ export default function ServerPage() {
           </div>}
           {canKick && memberMenu.member.id !== me?.id && memberMenu.member.id !== server.ownerId && <button className={styles.memberDanger} onClick={async () => { if (await appConfirm(`${memberMenu.member.username} sunucudan atılsın mı?`)) kickServerMember(server.id, memberMenu.member.id); closeMemberMenu() }}>Sunucudan At</button>}
           {canBan && memberMenu.member.id !== me?.id && memberMenu.member.id !== server.ownerId && <button className={styles.memberDanger} onClick={async () => { if (await appConfirm(`${memberMenu.member.username} sunucudan engellensin mi?`)) banServerMember(server.id, memberMenu.member.id); closeMemberMenu() }}>Sunucudan Engelle</button>}
+          <CopyIdItem label="Kullanıcı ID'sini Kopyala" id={memberMenu.member.id} onDone={closeMemberMenu} />
         </div>
       </div>}
 
@@ -602,6 +605,8 @@ export default function ServerPage() {
           <button className={styles.menuItem} onClick={() => { navigator.clipboard?.writeText(messageMenu.message.content || '').catch(() => {}); setMessageMenu(null) }}>▣ <span>Metni Kopyala</span></button>
           <button className={styles.menuItem} onClick={() => { toggleMessagePin(channelId, messageMenu.message.id); setMessageMenu(null) }}>{messageMenu.message.pinned ? '⌁' : '⚑'} <span>{messageMenu.message.pinned ? 'Sabitlemeyi Kaldır' : 'Mesajı Sabitle'}</span></button>
           {(messageMenu.message.author?.id === me?.id || canManageMessages) && <button className={styles.menuItem + ' ' + styles.deleteItem} onClick={async () => { const result = await deleteMessage(channelId, messageMenu.message.id); if (!result?.ok) setAttachmentError(result?.message || 'Mesaj silinemedi.'); setMessageMenu(null) }}>▤ <span>Mesajı Sil</span></button>}
+          <CopyIdItem className={styles.menuItem} label="Kullanıcı ID'sini Kopyala" id={messageMenu.message.author?.id} onDone={() => setMessageMenu(null)} />
+          <CopyIdItem className={styles.menuItem} label="Mesaj ID'sini Kopyala" id={messageMenu.message.id} onDone={() => setMessageMenu(null)} />
         </div>
       </div>}
     </div>
