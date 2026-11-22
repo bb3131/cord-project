@@ -1,7 +1,8 @@
 // DM ekranı için uçtan uca şifreleme parçaları: kilit simgesi, başlık notu, güvenlik kodu,
 // anahtar değişikliği uyarısı ve mesaj durumu. Mantık: utils/e2ee/
 import { useEffect, useState } from 'react'
-import { acceptKeyChange, fetchPublicBundle, getIdentity, markVerified, onKeysChange, safetyNumber } from '../../utils/e2ee'
+import { acceptKeyChange, fetchPublicBundle, getIdentity, getStatus, markVerified, onKeysChange, safetyNumber, unlockWithPassword } from '../../utils/e2ee'
+import { E2EE_STATE_TEXT } from '../../utils/e2ee/dm'
 import styles from './E2ee.module.css'
 
 export function LockIcon({ size = 13, title = 'Uçtan uca şifreli' }) {
@@ -12,7 +13,9 @@ function WarningIcon() {
   return <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2 1 21h22L12 2Zm1 15h-2v-2h2v2Zm0-4h-2V9h2v4Z" /></svg>
 }
 
-// mode: 'loading' | 'e2ee' | 'locked' | 'bot' | 'peer-no-keys'
+// mode: 'loading' | 'e2ee' | 'e2ee-pending' (karşı tarafın anahtarı yok; mesajlar bana şifrelenir, o anahtar
+// oluşturunca ona da mühürlenir) | 'locked' (sohbet şifreli, bu cihazda anahtar kilitli/yok) | 'bot' | 'plain'
+// (iki tarafın da hiç anahtarı yok). encrypting: gönderim şifreli olacak mı
 export function useDmE2ee(peer) {
   const [state, setState] = useState({ mode: 'loading', bundle: null })
   useEffect(() => {
@@ -21,8 +24,10 @@ export function useDmE2ee(peer) {
       if (!peer?.id) return
       if (peer.isBot) { if (active) setState({ mode: 'bot', bundle: null }); return }
       const [identity, bundle] = await Promise.all([getIdentity(), fetchPublicBundle(peer.id).catch(() => null)])
+      const ownStatus = identity ? 'unlocked' : await getStatus().catch(() => 'unknown')
       if (!active) return
-      setState({ mode: !bundle ? 'peer-no-keys' : identity ? 'e2ee' : 'locked', bundle })
+      const mode = identity ? (bundle ? 'e2ee' : 'e2ee-pending') : (bundle || ownStatus !== 'none' ? 'locked' : 'plain')
+      setState({ mode, bundle, ownStatus })
     }
     refresh()
     const stop = onKeysChange(refresh)
@@ -31,14 +36,52 @@ export function useDmE2ee(peer) {
   return state
 }
 
+export const isEncryptingMode = mode => mode === 'e2ee' || mode === 'e2ee-pending'
+
 export function DmE2eeHeader({ e2ee, onOpenSafety }) {
   if (e2ee.mode === 'e2ee' || e2ee.mode === 'locked') return <>
     <span className={styles.headerNote} title="Mesajlar yalnızca bu sohbetteki iki hesap tarafından okunabilir."><LockIcon /> Uçtan uca şifreli{e2ee.bundle?.verified ? ' · doğrulandı' : ''}</span>
     {e2ee.mode === 'e2ee' && <button type="button" className={styles.safetyButton} onClick={onOpenSafety}>Güvenlik kodu</button>}
   </>
+  if (e2ee.mode === 'e2ee-pending') return <span className={styles.headerNote} title="Karşı taraf şifreli mesaj anahtarlarını henüz oluşturmadı. Mesajların şifreli saklanır; anahtarını oluşturduğunda ona da açılır."><LockIcon /> Uçtan uca şifreli · karşı taraf bekleniyor</span>
   if (e2ee.mode === 'bot') return <span className={`${styles.headerNote} ${styles.plain}`} title="Botlar şifreli mesajları okuyamaz; bot sohbetleri şifrelenmez.">Şifrelenmemiş · bot sohbeti</span>
-  if (e2ee.mode === 'peer-no-keys') return <span className={`${styles.headerNote} ${styles.plain}`} title="Karşı taraf bir sonraki girişinde şifreli mesajlaşmayı etkinleştirecek.">Şifrelenmemiş</span>
   return null
+}
+
+// DM'de anahtarlar bu cihazda kilitliyken (veya hesapta henüz yokken) gönderim kutusunun üstündeki kart
+export function DmUnlockCard({ e2ee }) {
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (e2ee.mode !== 'locked') return null
+  const creating = e2ee.ownStatus === 'none'
+  const submit = async event => {
+    event.preventDefault()
+    setBusy(true); setError('')
+    try { await unlockWithPassword(password); setPassword('') } catch (failure) {
+      setError(failure?.code === 'WRAP_MISMATCH' ? 'Bu şifre anahtarlarını açmadı. Şifren yakın zamanda sıfırlandıysa kurtarma anahtarını kullan (Ayarlar > Şifreli Mesajlar).' : failure?.code === 'E2EE_PASSWORD' ? 'Hesap şifresi hatalı.' : failure?.message || 'Kilit açılamadı.')
+    } finally { setBusy(false) }
+  }
+  return <form className={styles.unlockCard} onSubmit={submit} aria-label="Şifreli mesajların kilidini aç">
+    <span className={styles.unlockIcon}><LockIcon size={18} title="Kilitli" /></span>
+    <div className={styles.unlockText}>
+      <strong>{creating ? 'Bu sohbet uçtan uca şifreli' : 'Şifreli mesajların bu cihazda kilitli'}</strong>
+      <span>{creating ? 'Mesajları okuyup göndermek için hesap şifreni bir kez gir; şifreleme anahtarın oluşturulur.' : 'Mesajları okuyup göndermek için hesap şifreni bir kez gir.'}</span>
+      {error && <span className={styles.error} role="alert">{error}</span>}
+    </div>
+    <input type="password" autoComplete="current-password" placeholder="Hesap şifren" aria-label="Kilit açmak için hesap şifren" value={password} onChange={event => setPassword(event.target.value)} required />
+    <button type="submit" disabled={busy || !password}>{busy ? 'Açılıyor…' : 'Kilidi aç'}</button>
+  </form>
+}
+
+// Açılamayan şifreli mesaj: boş balon yerine kilit simgeli bir satır
+export function EncryptedMessageState({ message }) {
+  const state = message.e2eeState || 'locked'
+  const bad = state === 'unverified' || state === 'error'
+  return <p className={`${styles.encryptedState} ${bad ? styles.bad : ''}`} data-e2ee-state={state}>
+    <LockIcon size={13} title={bad ? 'Şifreli mesaj doğrulanamadı' : 'Şifreli mesaj'} />
+    <span>{E2EE_STATE_TEXT[state] || E2EE_STATE_TEXT.locked}</span>
+  </p>
 }
 
 export function KeyChangeWarning({ peer, e2ee }) {
@@ -78,7 +121,5 @@ export function MessageE2eeMark({ message }) {
   return null
 }
 
-export function messageStateClass(message) {
-  if (!message?.e2ee || message.e2eeState === 'ok') return ''
-  return `${styles.stateText} ${message.e2eeState === 'unverified' || message.e2eeState === 'error' ? styles.bad : ''}`
-}
+// Şifreli ama bu cihazda açılmamış (henüz çözülmemiş dahil) mesaj
+export const isUnreadableE2ee = message => Boolean(message?.e2ee) && message.e2eeState !== 'ok'
