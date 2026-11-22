@@ -60,10 +60,10 @@ test('görüldü, klasör eşitleme ve kısıtlı yönetici', async t => {
 
   // Tam yönetici kısıtlı yönetici oluşturur; kısıtlı olan yalnızca kozmetik ekleyebilir
   const admin = await session('/api/admin/login', { username: 'ayse', password })
-  assert.equal((await bora.call('POST', '/api/admin/staff', { username: 'tasarimci', password: 'cok-gizli-parola' })).status, 403)
-  assert.equal((await admin.call('POST', '/api/admin/staff', { username: 'tasarimci', password: 'cok-gizli-parola' })).status, 201)
+  assert.equal((await bora.call('POST', '/api/admin/staff', { username: 'tasarimci', password: 'cok-gizli-parola', adminScopes: ['kozmetik'] })).status, 403)
+  assert.equal((await admin.call('POST', '/api/admin/staff', { username: 'tasarimci', password: 'cok-gizli-parola', adminScopes: ['kozmetik'] })).status, 201)
   const staff = await session('/api/admin/login', { username: 'tasarimci', password: 'cok-gizli-parola' })
-  assert.equal(staff.user.adminRole, 'cosmetics')
+  assert.equal(staff.user.adminRole, 'limited')
   for (const route of ['/api/admin/overview', '/api/admin/staff', '/api/admin/shield', '/api/admin/servers']) assert.equal((await staff.call('GET', route)).status, 403, route)
   assert.equal((await staff.call('POST', '/api/auth/login', {})).status !== 200, true)
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')

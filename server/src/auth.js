@@ -208,7 +208,7 @@ function publicUser(user, includeUserThemeCatalog = false) {
     shareActivityWhenOnline: Boolean(user.shareActivityWhenOnline),
     activity: user.activitySharingEnabled ? sharedActivity : null,
     onboardingChoices: publicOnboardingChoices(user.onboardingChoices),
-    ...(includeUserThemeCatalog ? { privacy: privacyOf(user), serverLayout: user.serverLayout || null, adminRole: adminRoleOf(user) } : {}),
+    ...(includeUserThemeCatalog ? { privacy: privacyOf(user), serverLayout: user.serverLayout || null, adminRole: adminRoleOf(user), adminScopes: adminScopesOf(user) } : {}),
     voice: user.voice || null,
     status: user.status || 'online',
     statusUntil: user.statusUntil || null,
@@ -786,22 +786,76 @@ function retireSession(session) {
   persistDatabase().catch(() => {})
 }
 
-export function requireAdmin(req, res, next) {
-  if (!req.authUser?.isAdmin) return res.status(403).json({ message: 'Bu alana yalnızca yönetici hesapları erişebilir.' })
-  next()
+// Yönetici paneli bölümleri. Her bölüm bir yetki kapsamıdır; '*' tüm bölümler demektir (kök yönetici).
+export const ADMIN_SCOPES = [
+  { id: 'genel', label: 'Genel bakış', description: 'İstatistikleri, canlı oturumları ve ses/bağlantı sağlığını görür.' },
+  { id: 'uyeler', label: 'Üyeler', description: 'Üyeleri listeler, hesap kapatır veya açar, uyarı ve DuckCoin gönderir.' },
+  { id: 'yoneticiler', label: 'Ekip (yöneticiler)', description: 'Yönetici hesabı oluşturur, siler ve yalnızca kendi sahip olduğu bölümlerin iznini verir.' },
+  { id: 'botlar', label: 'Botlar', description: 'Botları listeler, devre dışı bırakır veya yeniden açar.' },
+  { id: 'kalkan', label: 'Kalkan', description: 'Saldırı kalkanını izler, IP adreslerini yasaklar ve yasak kaldırır.' },
+  { id: 'rozetler', label: 'Rozetler', description: 'Rozet ekler, siler ve üyelere rozet verir veya geri alır.' },
+  { id: 'sunucular', label: 'Sunucular', description: 'Sunucuları listeler ve doğrulama rozeti verir veya kaldırır.' },
+  { id: 'resmi_sunucu', label: 'Resmi sunucu', description: 'Duckie topluluk sunucusunun ayarlarını, kategori ve kanallarını, simgesini düzenler.' },
+  { id: 'duyurular', label: 'Duyurular', description: 'Uygulama içi duyuru yayımlar ve siler.' },
+  { id: 'eposta', label: 'E-posta gönderimi', description: 'Üyelere e-posta kampanyası gönderir ve geçmiş gönderimleri görür.' },
+  { id: 'yamalar', label: 'Yamalar', description: 'Yama notu yayımlar ve listeler.' },
+  { id: 'oneriler', label: 'Öneriler', description: 'Sunucu önerilerini okur, onaylar veya reddeder.' },
+  { id: 'destek', label: 'Destek', description: 'Destek taleplerini okur, yanıtlar ve durumlarını değiştirir.' },
+  { id: 'duckie_botu', label: 'Duckie botu', description: 'Duckie bot profilini ve otomatik mesaj şablonlarını düzenler.' },
+  { id: 'kozmetik', label: 'Kozmetik ve isim plakaları', description: 'İsim plakası, avatar çerçevesi ve profil efekti ekler, düzenler, siler.' },
+]
+const ADMIN_SCOPE_IDS = new Set(ADMIN_SCOPES.map(scope => scope.id))
+
+// Kapsamı kaydedilmemiş yöneticiler (seed edilen duckie-admin ve bu değişiklikten önceki hesaplar) tam yetkili kalır.
+// Eski kısıtlı (kozmetik) yönetici hesapları yalnızca kozmetik bölümünü görür.
+export function adminScopesOf(user) {
+  if (user?.isBot) return []
+  if (user?.isAdmin) return Array.isArray(user.adminScopes) ? user.adminScopes.filter(id => id === '*' || ADMIN_SCOPE_IDS.has(id)) : ['*']
+  if (user?.isCosmeticAdmin) return ['kozmetik']
+  return []
+}
+const hasAdminScope = (user, scope) => { const scopes = adminScopesOf(user); return scopes.includes('*') || (scope !== '*' && scopes.includes(scope)) }
+// Hedef kapsamların hepsi verenin elinde mi? '*' yalnızca kök yöneticiden geçer.
+const canGrantScopes = (actor, scopes) => { const own = adminScopesOf(actor); return own.includes('*') || scopes.every(scope => scope !== '*' && own.includes(scope)) }
+
+// requireAdmin('rozetler') veya requireAdmin(['genel', 'uyeler']) (herhangi biri yeter). Kapsam verilmezse '*' gerekir.
+export function requireAdmin(scope = '*', res, next) {
+  // Eski kullanım (requireAdmin doğrudan ara katman olarak) kök yetki ister
+  if (scope && typeof scope === 'object' && !Array.isArray(scope)) return requireAdmin('*')(scope, res, next)
+  const needed = [scope].flat()
+  return (req, res, next) => {
+    if (!adminScopesOf(req.authUser).length) return res.status(403).json({ message: 'Bu alana yalnızca yönetici hesapları erişebilir.' })
+    if (!needed.some(item => hasAdminScope(req.authUser, item))) return res.status(403).json({ message: 'Bu bölüm için yetkin yok.', code: 'ADMIN_SCOPE_REQUIRED' })
+    next()
+  }
+}
+const adminRoleOf = user => { const scopes = adminScopesOf(user); return scopes.includes('*') ? 'full' : scopes.length ? 'limited' : null }
+
+export function getAdminMe(req, res) {
+  if (!adminScopesOf(req.authUser).length) return res.status(403).json({ message: 'Bu alana yalnızca yönetici hesapları erişebilir.' })
+  res.set('Cache-Control', 'no-store').json({ user: publicUser(req.authUser, true), scopes: adminScopesOf(req.authUser), catalog: ADMIN_SCOPES })
 }
 
-// Kısıtlı yönetici (kozmetik): yalnızca isim plakası, avatar dekorasyonu ve profil efekti ekleyebilir.
-// Üyeler, botlar, sunucular ve diğer yönetim alanlarına erişemez (requireAdmin onlara kapalıdır).
-export function requireCosmeticAdmin(req, res, next) {
-  if (!req.authUser?.isAdmin && !req.authUser?.isCosmeticAdmin) return res.status(403).json({ message: 'Bu alana yalnızca yöneticiler erişebilir.' })
-  next()
+// İstekteki kapsam listesini doğrular
+function readAdminScopes(value) {
+  if (!Array.isArray(value) || !value.length) return { error: 'En az bir bölüm seç.' }
+  const scopes = [...new Set(value.map(item => String(item)))]
+  if (scopes.some(id => id !== '*' && !ADMIN_SCOPE_IDS.has(id))) return { error: 'Bilinmeyen yönetim bölümü.' }
+  return { scopes: scopes.includes('*') ? ['*'] : scopes }
 }
-const adminRoleOf = user => user?.isAdmin ? 'full' : user?.isCosmeticAdmin ? 'cosmetics' : null
+const isAdminAccount = user => !user.isBot && Boolean(user.isAdmin || user.isCosmeticAdmin)
+const staffView = (actor, user) => ({ id: user.id, username: user.username, displayName: user.displayName, createdAt: user.createdAt, disabledAt: user.disabledAt || null, adminScopes: adminScopesOf(user), seeded: Boolean(user.adminSeeded), self: user.id === actor.id, editable: user.id !== actor.id && !user.adminSeeded && canGrantScopes(actor, adminScopesOf(user)) })
+// Kendini, seed edilen kök hesabı ve kendinden geniş yetkili yöneticiyi değiştiremez
+function findEditableStaff(req, res) {
+  const staff = database.users.find(user => user.id === String(req.params.staffId || '') && isAdminAccount(user))
+  if (!staff) { res.status(404).json({ message: 'Hesap bulunamadı.' }); return null }
+  if (!staffView(req.authUser, staff).editable) { res.status(403).json({ message: 'Bu yöneticiyi değiştirme yetkin yok.' }); return null }
+  return staff
+}
 
-// Tam yönetici kısıtlı yönetici hesabı oluşturur, listeler ve siler
-export function listStaffAccounts(_req, res) {
-  res.json({ staff: database.users.filter(user => user.isCosmeticAdmin && !user.isAdmin).map(user => ({ id: user.id, username: user.username, displayName: user.displayName, createdAt: user.createdAt, disabledAt: user.disabledAt || null })) })
+// Ekip: yöneticiler bölümü olan yönetici, kendi yetkileri içinde yönetici hesabı oluşturur, listeler, düzenler ve siler
+export function listStaffAccounts(req, res) {
+  res.json({ staff: database.users.filter(isAdminAccount).map(user => staffView(req.authUser, user)), catalog: ADMIN_SCOPES })
 }
 export async function createStaffAccount(req, res) {
   const username = String(req.body?.username || '').trim()
@@ -810,17 +864,32 @@ export async function createStaffAccount(req, res) {
   if (!/^[\p{L}\p{N}_.-]{3,32}$/u.test(username)) return res.status(400).json({ message: 'Kullanıcı adı 3–32 harf, rakam, nokta, tire veya alt çizgi olmalı.' })
   if (displayName.length < 2 || displayName.length > 32) return res.status(400).json({ message: 'Görünen ad 2–32 karakter olmalı.' })
   if (password.length < 10 || password.length > 256) return res.status(400).json({ message: 'Parola en az 10 karakter olmalı.' })
+  const { scopes, error } = readAdminScopes(req.body?.adminScopes)
+  if (error) return res.status(400).json({ message: error })
+  if (!canGrantScopes(req.authUser, scopes)) return res.status(403).json({ message: 'Sahip olmadığın bölümlerin yetkisini veremezsin.' })
   if (database.users.some(user => String(user.username || '').toLocaleLowerCase('tr-TR') === username.toLocaleLowerCase('tr-TR'))) return res.status(409).json({ message: 'Bu kullanıcı adı kullanımda.' })
   const hashed = await passwordHash(password)
   // E-postasız hesap: normal giriş sayfasından giremez, yalnızca yönetim panelinden girer
-  const staff = { id: randomBytes(16).toString('hex'), username, displayName, email: '', emailVerified: true, passwordSalt: hashed.salt, passwordHash: hashed.hash, createdAt: Date.now(), avatarColor: '#9b8cff', status: 'online', totpSecret: null, isCosmeticAdmin: true, createdBy: req.authUser.id }
+  const staff = { id: randomBytes(16).toString('hex'), username, displayName, email: '', emailVerified: true, passwordSalt: hashed.salt, passwordHash: hashed.hash, createdAt: Date.now(), avatarColor: '#9b8cff', status: 'online', totpSecret: null, isAdmin: true, adminScopes: scopes, createdBy: req.authUser.id }
   database.users.push(staff)
   await persistDatabase()
-  res.status(201).json({ staff: { id: staff.id, username, displayName, createdAt: staff.createdAt } })
+  res.status(201).json({ staff: staffView(req.authUser, staff) })
+}
+export async function updateStaffScopes(req, res) {
+  const staff = findEditableStaff(req, res)
+  if (!staff) return
+  const { scopes, error } = readAdminScopes(req.body?.adminScopes)
+  if (error) return res.status(400).json({ message: error })
+  if (!canGrantScopes(req.authUser, scopes)) return res.status(403).json({ message: 'Sahip olmadığın bölümlerin yetkisini veremezsin.' })
+  staff.isAdmin = true
+  staff.adminScopes = scopes
+  delete staff.isCosmeticAdmin
+  await persistDatabase()
+  res.json({ staff: staffView(req.authUser, staff) })
 }
 export async function deleteStaffAccount(req, res) {
-  const staff = database.users.find(user => user.id === String(req.params.staffId || '') && user.isCosmeticAdmin && !user.isAdmin)
-  if (!staff) return res.status(404).json({ message: 'Hesap bulunamadı.' })
+  const staff = findEditableStaff(req, res)
+  if (!staff) return
   database.users = database.users.filter(user => user !== staff)
   database.sessions = database.sessions.filter(session => session.userId !== staff.id)
   await persistDatabase()
@@ -875,6 +944,9 @@ export async function createAdminAccount(req, res) {
   if (displayName.length < 2 || displayName.length > 32) return res.status(400).json({ message: 'Görünen ad 2–32 karakter olmalı.' })
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ message: 'Öneri bildirimleri için geçerli bir e-posta adresi gerekli.' })
   if (password.length < 10 || password.length > 256) return res.status(400).json({ message: 'Yönetici parolası 10–256 karakter olmalı.' })
+  // ADMIN_KEY sahibi kök yetkilidir; bölüm seçilmezse yeni hesap tam yetkili olur
+  const { scopes, error: scopeError } = req.body?.adminScopes === undefined ? { scopes: ['*'] } : readAdminScopes(req.body.adminScopes)
+  if (scopeError) return res.status(400).json({ message: scopeError })
   if (database.users.some(user => user.username?.toLocaleLowerCase('tr-TR') === username.toLocaleLowerCase('tr-TR'))) return res.status(409).json({ message: 'Bu kullanıcı adı kullanımda.' })
   if (database.users.some(user => user.email?.toLowerCase() === email)) return res.status(409).json({ message: 'Bu e-posta başka bir hesapta kullanılıyor.' })
   const hashed = await passwordHash(password)
@@ -882,7 +954,7 @@ export async function createAdminAccount(req, res) {
     id: randomBytes(16).toString('hex'), username, displayName, email,
     emailVerified: true, passwordSalt: hashed.salt, passwordHash: hashed.hash,
     createdAt: Date.now(), avatarColor: '#e8a832', status: 'online',
-    phoneNumber: null, totpSecret: null, isAdmin: true,
+    phoneNumber: null, totpSecret: null, isAdmin: true, adminScopes: scopes,
   }
   database.users.push(admin)
   await persistDatabase()

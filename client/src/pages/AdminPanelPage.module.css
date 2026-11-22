@@ -143,3 +143,9 @@
 .plateEdit input:not([type=color]){height:34px;padding:0 10px;border:1px solid rgba(140,227,220,.2);border-radius:8px;background:#0b0f16;color:#eef4ff;font:inherit;font-size:12px}
 .plateEdit input[type=color]{width:34px;height:34px;padding:2px;border:1px solid rgba(140,227,220,.2);border-radius:8px;background:#0b0f16}
 @media(max-width:700px){.plateRow{flex-wrap:wrap}.platePreviewBox{width:100%}}
+.scopePicker{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:12px 0;padding:12px;border:1px solid rgba(140,227,220,.16);border-radius:10px}
+.scopePicker legend{padding:0 6px;color:#cbd2e1;font-size:12px;font-weight:700}
+.scopePicker label{display:flex;gap:9px;align-items:flex-start;padding:8px;border-radius:8px;background:#0d1018;cursor:pointer}
+.scopePicker label span{display:grid;gap:2px}
+.scopePicker small{color:#8f98ab;font-size:11px;line-height:1.35}
+.scopePicker .scopeAll{grid-column:1/-1;border:1px solid #8296ff44}
