@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Avatar from '../Avatar/Avatar'
+import { CopyIdItem } from '../ContextMenu/ContextMenu'
 import { getUserAudioPrefs, setUserAudioPrefs, subscribeUserAudioPrefs } from './voiceEngine'
 import styles from './UserAudioMenu.module.css'
 
@@ -44,6 +45,7 @@ function UserAudioMenu({ menu, onClose }) {
     {menu.showVoice !== false && <VolumeRow label="Kullanıcı ses düzeyi" value={prefs.voice} muted={prefs.voiceMuted} muteLabel="Bu kişiyi sustur" onVolume={voice => update({ voice, voiceMuted: false })} onMute={voiceMuted => update({ voiceMuted })} />}
     {menu.showStream && <VolumeRow label="Yayın ses düzeyi" value={prefs.stream} muted={prefs.streamMuted} muteLabel="Yayın sesini kapat" onVolume={stream => update({ stream, streamMuted: false })} onMute={streamMuted => update({ streamMuted })} />}
     {changed && <button type="button" className={styles.reset} onClick={() => update({ voice: 1, stream: 1, voiceMuted: false, streamMuted: false })}>Varsayılana döndür</button>}
+    <CopyIdItem className={`${styles.reset} ${styles.idCopy}`} label="Kullanıcı ID'sini Kopyala" id={menu.user.id} onDone={onClose} />
   </div>, document.body)
 }
 
