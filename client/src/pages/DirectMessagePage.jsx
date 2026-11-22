@@ -29,6 +29,7 @@ import { setVisibleInterval } from '../utils/visibleInterval'
 import { DmE2eeHeader, DmUnlockCard, EncryptedMessageState, KeyChangeWarning, MessageE2eeMark, SafetyNumberModal, isEncryptingMode, isUnreadableE2ee, useDmE2ee } from '../components/E2ee/E2eeDm'
 import { refreshPeer } from '../utils/e2ee'
 import { MAX_E2EE_ATTACHMENT_BYTES, uploadEncryptedAttachment } from '../utils/e2ee/dm'
+import { CopyIdItem } from '../components/ContextMenu/ContextMenu'
 
 // Bu kodlarla gönderim, anahtar kilidi açılınca düzelir (bkz. DmUnlockCard)
 const E2EE_LOCK_CODES = new Set(['LOCKED', 'E2EE_REQUIRED', 'E2EE_NO_KEYS'])
@@ -430,6 +431,8 @@ export default function DirectMessagePage() {
         {forwardPicker && <div className={styles.forwardPicker}>{friends.filter(item => item.id !== me?.id && item.id !== friendId).length ? friends.filter(item => item.id !== me?.id && item.id !== friendId).map(destination => <button type="button" key={destination.id} onClick={() => forwardTo(destination)}><Avatar user={destination} size={24} /><span>{destination.displayName || destination.username}</span></button>) : <small>İletecek başka bir arkadaş bulunamadı.</small>}</div>}
         {messageMenu.message.author?.id === me?.id && (!messageMenu.message.e2ee || messageMenu.message.e2eeState === 'ok') && <button type="button" role="menuitem" onClick={() => beginEdit(messageMenu.message)}><span className={styles.menuIcon}>✎</span><span>Mesajı düzenle</span></button>}
         <button type="button" role="menuitem" onClick={() => { navigator.clipboard?.writeText(messageMenu.message.content || '').catch(() => {}); setMessageMenu(null) }}><span className={styles.menuIcon}>▣</span><span>Metni kopyala</span><kbd>Ctrl C</kbd></button>
+        <CopyIdItem label="Kullanıcı ID'sini Kopyala" id={messageMenu.message.author?.id} onDone={() => setMessageMenu(null)} />
+        <CopyIdItem label="Mesaj ID'sini Kopyala" id={messageMenu.message.id} onDone={() => setMessageMenu(null)} />
         {messageMenu.message.author?.id === me?.id && <><div className={styles.menuDivider} /><button type="button" role="menuitem" className={styles.menuDelete} onClick={removeOwnMessage}><span className={styles.menuIcon}>⌫</span><span>Mesajı sil</span></button></>}
       </div>
     </div>}
