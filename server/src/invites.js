@@ -5,6 +5,11 @@ import { replaceFileAtomically } from './filePersistence.js'
 import { platformApis } from './platformApis.js'
 import { dataFile } from './dataStorage.js'
 import { withCurrentArt } from './gameArt.js'
+import { createRateLimiter } from './rateLimiter.js'
+
+// Sunucu silme onayında authenticator kodu denemeleri (kullanıcı başına)
+const allowDeleteAttempt = createRateLimiter()
+const deleteAttemptBucket = {}
 
 const storePath = process.env.DUCKIE_INVITES_FILE || dataFile('invites.json')
 const deletedServersPath = dataFile('deleted-servers.json')
@@ -432,7 +437,6 @@ function clientServer(server, code, activeUserIds = new Set(), profileForUser = 
     scheduledEvents: (server.scheduledEvents || []).filter(event => event.status !== 'canceled'),
     categories: (server.categories || []).map(({ id, name, position }) => ({ id, name, position })),
     roles: (server.roles || []).map(({ id, name, color, style, icon, permissions, separateMembers, position }) => ({ id, name, color, style, icon, permissions: permissions || [], separateMembers: Boolean(separateMembers), position })),
-    allowBotInvites: Boolean(server.allowBotInvites),
     settings: server.settings || {}, access: server.access || (server.communityEnabled ? 'discoverable' : 'invite'), tag: server.tag || null,
     members: (server.members || []).map(member => {
       const currentProfile = profileForUser?.(member.id)
@@ -804,6 +808,15 @@ export async function deleteServer(req, res) {
   const permissions = (actor?.roleIds || []).flatMap(id => latest.server.roles?.find(role => role.id === id)?.permissions || [])
   const canDelete = req.authUser.id === latest.server.ownerId || permissions.some(permission => ['manageServer', 'administrator'].includes(permission))
   if (!canDelete) return res.status(403).json({ message: 'Sunucuyu silme yetkin yok.' })
+  // Onay: iki adımlı doğrulama açık hesapta authenticator kodu, değilse sunucunun adı birebir yazılmalı
+  if (req.authUser.totpSecret) {
+    const code = String(req.body?.code ?? '').replace(/\s+/g, '')
+    if (!code) return res.status(400).json({ message: 'Sunucuyu silmek için authenticator uygulamandaki 6 haneli kodu gir.', code: 'TOTP_REQUIRED' })
+    if (!allowDeleteAttempt(deleteAttemptBucket, String(req.authUser.id), { max: 5, windowMs: 15 * 60_000 })) return res.status(429).json({ message: 'Çok fazla hatalı deneme yaptın. Birkaç dakika sonra tekrar dene.' })
+    if (!req.verifyTotp?.(req.authUser, code)) return res.status(403).json({ message: 'Authenticator kodu hatalı.', code: 'TOTP_INVALID' })
+  } else if (String(req.body?.name ?? '') !== String(latest.server.name ?? '')) {
+    return res.status(400).json({ message: 'Sunucuyu silmek için sunucu adını birebir yaz.', code: 'NAME_MISMATCH' })
+  }
   deletedServerIds.add(serverId)
   await persistDeletedServers()
   for (const [code] of entries) delete invites[code]
@@ -837,7 +850,7 @@ export async function deleteInvite(req, res) {
 // ("srv-<id>") ve varsa davet kodu kayıtları aynı kanonik anlık görüntüyü taşır.
 // ---------------------------------------------------------------------------
 const SERVER_STORAGE_PREFIX = 'srv-'
-export const ALL_SERVER_PERMISSIONS = ['viewChannels', 'sendMessages', 'manageChannels', 'manageRoles', 'manageMessages', 'connect', 'speak', 'manageServer', 'createInvites', 'attachFiles', 'administrator', 'kickMembers', 'banMembers', 'moderateMembers', 'mentionEveryone', 'addReactions', 'readMessageHistory', 'embedLinks', 'useApplicationCommands', 'manageWebhooks', 'viewAuditLog', 'manageNicknames', 'changeNickname', 'pinMessages', 'manageExpressions', 'muteMembers', 'deafenMembers', 'moveMembers', 'video', 'prioritySpeaker', 'createPolls', 'createPublicThreads', 'manageThreads', 'manageEvents', 'sendTtsMessages', 'sendVoiceMessages', 'createPrivateThreads', 'sendMessagesInThreads', 'useExternalApps', 'useExternalEmojis', 'useSoundboard', 'useEmbeddedActivities', 'requestToSpeak']
+export const ALL_SERVER_PERMISSIONS = ['viewChannels', 'sendMessages', 'manageChannels', 'manageRoles', 'manageMessages', 'connect', 'speak', 'manageServer', 'createInvites', 'attachFiles', 'administrator', 'kickMembers', 'banMembers', 'moderateMembers', 'mentionEveryone', 'addReactions', 'readMessageHistory', 'embedLinks', 'useApplicationCommands', 'manageWebhooks', 'viewAuditLog', 'manageNicknames', 'changeNickname', 'pinMessages', 'manageExpressions', 'muteMembers', 'deafenMembers', 'moveMembers', 'video', 'prioritySpeaker', 'createPolls', 'createPublicThreads', 'manageThreads', 'manageEvents', 'sendTtsMessages', 'sendVoiceMessages', 'createPrivateThreads', 'sendMessagesInThreads', 'useExternalApps', 'useExternalEmojis', 'useSoundboard', 'useEmbeddedActivities', 'requestToSpeak', 'inviteBots']
 const LEGACY_OPEN_PERMISSIONS = ['addReactions', 'readMessageHistory', 'embedLinks', 'useApplicationCommands', 'changeNickname', 'video', 'createPolls', 'createPublicThreads', 'sendMessagesInThreads', 'useExternalApps', 'useExternalEmojis', 'sendVoiceMessages', 'useSoundboard', 'useEmbeddedActivities', 'requestToSpeak']
 const CHANNEL_TYPES = new Set(['text', 'voice', 'announcements', 'suggestions', 'changelog', 'forum', 'stage', 'thread'])
 let serverChangeListener = () => {}
@@ -938,6 +951,8 @@ function sanitizeRoles(roles, server, actorPermissions, actorIsOwner, actorId = 
       const previousPermissions = new Set(previous?.permissions || [])
       permissions = permissions.filter(permission => previousPermissions.has(permission) || actorPermissions.has(permission))
     }
+    // Herkes rolüne bot daveti verilemez; aksi halde sunucudaki herkes bot ekleyebilirdi
+    if (name === '@everyone' && permissions.includes('inviteBots')) fail(400, '@everyone rolüne "Bot daveti" izni verilemez. Bu izni ayrı bir role ver.')
     return {
       ...(previous || {}),
       id, name, position,
@@ -1047,7 +1062,7 @@ function sanitizeInvites(list, server) {
   })
 }
 
-const MANAGE_SERVER_FIELDS = ['name', 'description', 'icon', 'banner', 'color', 'letter', 'iconColor', 'settings', 'tag', 'access', 'communityEnabled', 'features', 'stickers', 'voiceSounds', 'integrations', 'customInviteCode', 'emojis', 'soundboard', 'welcomeScreen', 'onboarding', 'allowBotInvites', 'commandPermissions', 'preferredLocale']
+const MANAGE_SERVER_FIELDS = ['name', 'description', 'icon', 'banner', 'color', 'letter', 'iconColor', 'settings', 'tag', 'access', 'communityEnabled', 'features', 'stickers', 'voiceSounds', 'integrations', 'customInviteCode', 'emojis', 'soundboard', 'welcomeScreen', 'onboarding', 'commandPermissions', 'preferredLocale']
 
 function defaultServer(owner, name) {
   const serverId = `${Date.now()}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`
@@ -1109,7 +1124,7 @@ const AUDIT_TYPES = [
   [/Alt başlık güncellendi/, 'thread_update', 'channel'], [/Alt başlık silindi/, 'thread_delete', 'channel'], [/İfade/, 'expression_update', 'expression'],
   [/[Ee]tkinlik/, 'scheduled_event_update', 'event'], [/[Rr]ol/, 'role_update', 'role'], [/[Dd]avet/, 'invite_update', 'invite'],
 ]
-const AUDIT_FIELDS = ['name', 'description', 'icon', 'banner', 'access', 'communityEnabled', 'allowBotInvites', 'customInviteCode', 'preferredLocale', 'verificationLevel', 'afkChannelId', 'systemChannelId']
+const AUDIT_FIELDS = ['name', 'description', 'icon', 'banner', 'access', 'communityEnabled', 'customInviteCode', 'preferredLocale', 'verificationLevel', 'afkChannelId', 'systemChannelId']
 function auditChanges(previous, server) {
   if (!previous) return undefined
   const changes = []
@@ -1192,7 +1207,6 @@ export async function updateServerRecord(req, res) {
         else if (field === 'letter') server.letter = cleanText(value, 2) || server.letter
         else if (field === 'access') server.access = value === 'discoverable' ? 'discoverable' : 'invite'
         else if (field === 'communityEnabled') server.communityEnabled = Boolean(value)
-        else if (field === 'allowBotInvites') server.allowBotInvites = Boolean(value)
         else if (field === 'preferredLocale') server.preferredLocale = /^[a-z]{2}(-[A-Z]{2})?$/.test(String(value || '')) ? String(value) : 'tr'
         else if (field === 'commandPermissions') {
           // Komut izinleri: { [komut veya uygulama kimliği]: [ { type: role|user|channel, id, permission } ] }
@@ -1252,8 +1266,9 @@ export async function updateServerRecord(req, res) {
         })
       } else if (['memberNotes', 'ignoredMemberIds', 'auditLog', 'mutedChannelIds', 'collapsedCategories'].includes(field)) {
         // Kişisel veya sunucunun kendi tuttuğu alanlar; istemciden paylaşılmaz.
-      } else if (['ownerId', 'bans', 'removedMemberIds', 'memberTags', 'isOfficial', 'verified', 'id', 'createdAt', 'updatedAt', 'isRemoteSynced'].includes(field)) {
-        // Korunan alanlar sessizce yok sayılır.
+      } else if (['ownerId', 'bans', 'removedMemberIds', 'memberTags', 'isOfficial', 'verified', 'id', 'createdAt', 'updatedAt', 'isRemoteSynced', 'allowBotInvites'].includes(field)) {
+        // Korunan alanlar sessizce yok sayılır. allowBotInvites eski "Bot davetine izin ver" anahtarıydı; artık
+        // bot daveti rol izniyle (inviteBots) verilir, eski istemciler hata almasın diye yok sayılır.
       } else fail(400, `Bilinmeyen sunucu alanı: ${field}`)
     }
     appendAudit(server, req.authUser, body.action, previous)
@@ -1393,16 +1408,15 @@ export function getServerTagPreview(req, res) {
 export { notifyServerChange }
 
 // ---- Botlar ----
-// Botu sunucuya yalnızca sunucuyu yönetebilen üye ekleyebilir.
+// Botu sunucuya sunucu sahibi, yönetici ya da "Bot daveti" (inviteBots) izinli bir rolü olan üye ekleyebilir.
+// serverPermissionsFor sahip ve yönetici için tüm izinleri döndürdüğünden tek kontrol yeterli.
 export async function installBotToServer(req, res) {
   const previous = getCanonicalServer(String(req.body?.serverId || ''))
   if (!previous) return res.status(404).json({ message: 'Sunucu bulunamadı.' })
   const permissions = serverPermissionsFor(previous, req.authUser.id)
-  if (!permissions.has('manageServer') && !permissions.has('administrator')) return res.status(403).json({ message: 'Bot eklemek için sunucuyu yönetme yetkin olmalı.' })
+  if (!permissions.has('inviteBots')) return res.status(403).json({ message: 'Bu sunucuya bot eklemek için sunucu sahibi, yönetici ya da "Bot daveti" izni olan bir rolün sahibi olmalısın.', code: 'MISSING_INVITE_BOTS' })
   const bot = req.botForInstall?.(req.params.botId, req.authUser.id)
   if (!bot) return res.status(404).json({ message: 'Bot bulunamadı veya herkese açık değil.' })
-  // Sunucu ayarlarında bot daveti açık değilse hiçbir bot eklenemez
-  if (!previous.allowBotInvites) return res.status(403).json({ message: 'Bu sunucuda bot daveti kapalı. Sunucu Ayarları > Güvenlik Kurulumu bölümünden "Bot davetine izin ver" seçeneğini aç.', code: 'BOT_INVITES_DISABLED' })
   if ((previous.bans || []).map(String).includes(String(bot.id))) return res.status(403).json({ message: 'Bu bot sunucudan engellenmiş.' })
   if ((previous.members || []).some(member => String(member.id) === String(bot.id))) return res.json({ ok: true, alreadyInstalled: true })
   const server = structuredClone(previous)

@@ -117,7 +117,7 @@ export function ActivitySection({ app }) {
 }
 
 // Davet bağlantısı oluşturucu: kapsamlar, botun kendi rolüne verilecek izinler ve kullanıcı hesabına kurulum
-const INVITE_PERMISSIONS = [
+export const INVITE_PERMISSIONS = [
   ['viewChannels', 'Kanalları görme'], ['sendMessages', 'Mesaj gönderme'], ['embedLinks', 'Embed gönderme'], ['attachFiles', 'Dosya ekleme'],
   ['addReactions', 'Tepki ekleme'], ['readMessageHistory', 'Geçmişi okuma'], ['manageMessages', 'Mesajları yönetme'], ['manageThreads', 'Alt başlıkları yönetme'],
   ['createPublicThreads', 'Alt başlık açma'], ['mentionEveryone', '@everyone kullanma'], ['useApplicationCommands', 'Komut kullanma'],

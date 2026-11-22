@@ -577,6 +577,11 @@ function verifyTotp(secret, code) {
   return false
 }
 
+// Hassas işlemlerin (ör. sunucu silme) authenticator kodunu doğrulaması için
+export function verifyUserTotp(user, code) {
+  return verifyTotp(user?.totpSecret, code)
+}
+
 function findChallenge(token) {
   const tokenHash = digest(token || '')
   const challenge = database.challenges.find(item => equalHash(item.tokenHash, tokenHash) && item.expiresAt > Date.now())

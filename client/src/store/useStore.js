@@ -1499,13 +1499,14 @@ const useStore = create((set, get) => ({
 
   removeServer: (serverId) => set(state => ({ servers: state.servers.filter(server => server.id !== serverId) })),
 
-  deleteServer: async serverId => {
+  // confirmation: { name } veya iki adımlı doğrulama açıksa { code }; sunucu tarafı da doğrular
+  deleteServer: async (serverId, confirmation = {}) => {
     const server = get().servers.find(item => item.id === serverId)
     if (!server) return { ok: false, message: 'Sunucu bulunamadı.' }
     const token = getAuthToken()
     if (token && token !== 'local-token' && (server.isRemoteSynced || server.customInviteCode || server.invites?.length)) {
       try {
-        const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(serverId)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        const response = await fetch(apiUrl(`/api/servers/${encodeURIComponent(serverId)}`), { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(confirmation) })
         const result = await response.json().catch(() => ({}))
         if (!response.ok) {
           const codes = [...new Set([server.customInviteCode, ...(server.invites || []).map(invite => invite.code)].filter(Boolean))]
@@ -1518,7 +1519,7 @@ const useStore = create((set, get) => ({
             }
           } else {
             const detail = result.message || (response.status === 404 ? 'Sunucu API kaydı bulunamadı; backend sürecini yeniden başlat.' : `Sunucu silinemedi (${response.status}).`)
-            return { ok: false, message: detail }
+            return { ok: false, message: detail, code: result.code || '' }
           }
         }
       } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; sunucu silinemedi.' } }
