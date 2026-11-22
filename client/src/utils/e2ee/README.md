@@ -51,6 +51,30 @@ unwrapped key or a wrapping key. After login the keys are kept in IndexedDB
 For other features (for example signing DTLS fingerprints in voice calls), use `sign` and
 `verify`. The signing key never leaves the `CryptoKey`.
 
+## DM policy and pending recipients
+
+- If EITHER participant has keys, every new DM must be an envelope. The server rejects plaintext with
+  `409 E2EE_REQUIRED` (also third-party OAuth `POST /v1/dms/:id/messages`: `409 e2ee_required`). Bot DMs stay plaintext.
+  Plaintext is accepted only when neither side has ever created keys.
+- The sender must have keys (`E2EE_NO_KEYS` otherwise). A locked client never sends plaintext: `shouldEncryptFor`
+  throws `LOCKED` and the DM screen shows the inline unlock card.
+- Peer without keys: the envelope is sealed to the sender only and stored with `pendingRecipients: [peerId]`.
+  The recipient sees "Bu şifreli mesaj, gönderen tekrar çevrimiçi olduğunda açılacak" once it has keys.
+- First key setup (`PUT /users/@me/e2ee` with no previous keys) emits `e2ee:keys-ready { userId }` to the
+  user's DM partners. The sender's client (`resealPendingDirectMessages` in `dm.js`, run on `keys-ready`, on
+  unlock and on app start while unlocked) verifies its own signature, unwraps the content key from its own
+  entry, wraps it for the new recipient (`core.addEnvelopeRecipients`) and re-signs.
+- `POST /users/@me/dms/:userId/messages/:messageId/recipients { e2ee }`: only the message author; `v`, `skv`,
+  `iv`, `ct` and every existing `keys` entry must be unchanged; added entries only for users in
+  `pendingRecipients` who now have keys, at their current version; `skv` must be the sender's current version;
+  the new `sig` is verified on the server against the sender's published signing key. Not marked as edited.
+
+| Function | Result |
+| --- | --- |
+| `sealFor(ids, bytes, { allowPending: true })` | skips recipients without keys instead of throwing `NO_KEYS` |
+| `addRecipients(envelope, ids)` | re-sealed envelope for ids that now have (TOFU-unchanged) keys, or null |
+| `refreshPeer(userId)` / `isKnownBot(userId)` | drop cached bundles after `keys-ready` / the server said this id is a bot |
+
 ## Envelope v1
 
 ```json

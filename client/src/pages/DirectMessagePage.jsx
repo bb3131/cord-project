@@ -26,8 +26,12 @@ import { SecurityBadge } from '../components/Voice/VoiceSecurity'
 import { RichMessage, hasCodeBlocks } from '../components/CodeBlock'
 import { EphemeralNote, InteractionHeader, LoadingResponse, MessageComponents, MessageEmbeds, MessageExtras, SlashSuggestions, parseSlashInput, sendInteraction, useChannelCommands } from '../components/Bots/BotMessageParts'
 import { setVisibleInterval } from '../utils/visibleInterval'
-import { DmE2eeHeader, KeyChangeWarning, MessageE2eeMark, SafetyNumberModal, messageStateClass, useDmE2ee } from '../components/E2ee/E2eeDm'
+import { DmE2eeHeader, DmUnlockCard, EncryptedMessageState, KeyChangeWarning, MessageE2eeMark, SafetyNumberModal, isEncryptingMode, isUnreadableE2ee, useDmE2ee } from '../components/E2ee/E2eeDm'
+import { refreshPeer } from '../utils/e2ee'
 import { MAX_E2EE_ATTACHMENT_BYTES, uploadEncryptedAttachment } from '../utils/e2ee/dm'
+
+// Bu kodlarla gönderim, anahtar kilidi açılınca düzelir (bkz. DmUnlockCard)
+const E2EE_LOCK_CODES = new Set(['LOCKED', 'E2EE_REQUIRED', 'E2EE_NO_KEYS'])
 
 export default function DirectMessagePage() {
   const { friendId } = useParams()
@@ -75,7 +79,7 @@ export default function DirectMessagePage() {
   // Uçtan uca şifreleme durumu (bot ve anahtarı olmayan kişiyle sohbet şifrelenmez)
   const e2ee = useDmE2ee(friend)
   const [safetyOpen, setSafetyOpen] = useState(false)
-  const uploadDmFile = file => e2ee.mode === 'e2ee' ? uploadEncryptedAttachment(file, friendId) : uploadMessageMedia(file, { kind: 'dm', peerId: friendId })
+  const uploadDmFile = file => isEncryptingMode(e2ee.mode) ? uploadEncryptedAttachment(file, friendId) : uploadMessageMedia(file, { kind: 'dm', peerId: friendId })
   const profileTheme = normalizeProfileTheme(friend?.profileTheme)
   const messagingBlocked = Boolean(conversation?.blocked || blocked.some(user => user.id === friendId))
   const isFriend = friends.some(item => String(item.id) === String(friendId))
@@ -229,10 +233,15 @@ export default function DirectMessagePage() {
       setReplyTarget(null)
       setNotice('')
       void sendDirectMessage(friendId, text, resolveMentionIds(text, [friend].filter(Boolean)), [], reply).then(result => {
-        if (!result?.ok) setNotice(result?.message || 'Mesaj gönderilemedi.')
+        if (result?.ok) return
+        // Şifreli sohbet ama anahtar kilitli: kırmızı hata yerine kilit açma kartı; yazılan metin geri gelir
+        if (E2EE_LOCK_CODES.has(result?.code)) { setInput(current => current || text); refreshPeer(friendId); return }
+        setNotice(result?.message || 'Mesaj gönderilemedi.')
       })
       return
     }
+    // Kilitliyken ek düz olarak yüklenmesin; önce kilit açma kartından anahtar açılmalı
+    if (e2ee.mode === 'locked') return
     setSending(true)
     try {
       const attachments = []
@@ -240,6 +249,7 @@ export default function DirectMessagePage() {
       const result = editingMessageId
         ? await editDirectMessage(friendId, editingMessageId, input)
         : await sendDirectMessage(friendId, input, resolveMentionIds(input, [friend].filter(Boolean)), attachments, replyTarget ? { id: replyTarget.id, author: replyTarget.author, content: replyTarget.content } : null)
+      if (!result.ok && E2EE_LOCK_CODES.has(result.code)) { refreshPeer(friendId); return }
       if (!result.ok) throw new Error(result.message)
       setFiles([])
       setInput('')
@@ -267,10 +277,10 @@ export default function DirectMessagePage() {
 
   const addFiles = chosen => {
     // Şifreli ekler sunucuda sıkıştırılamaz; bu yüzden sınır 15 MB
-    const limit = e2ee.mode === 'e2ee' ? MAX_E2EE_ATTACHMENT_BYTES : MAX_MESSAGE_UPLOAD_BYTES
+    const limit = isEncryptingMode(e2ee.mode) ? MAX_E2EE_ATTACHMENT_BYTES : MAX_MESSAGE_UPLOAD_BYTES
     const accepted = chosen.filter(file => SUPPORTED_MESSAGE_MEDIA_TYPES.has(file.type) && file.size <= limit)
     setFiles(current => [...current, ...accepted].slice(0, 10))
-    if (accepted.length !== chosen.length) setNotice(e2ee.mode === 'e2ee' ? 'Şifreli sohbette yalnızca 15 MB altındaki fotoğraf, video ve ses dosyaları eklenebilir.' : 'Yalnızca 40 MB altındaki fotoğraf ve videolar eklenebilir.')
+    if (accepted.length !== chosen.length) setNotice(isEncryptingMode(e2ee.mode) ? 'Şifreli sohbette yalnızca 15 MB altındaki fotoğraf, video ve ses dosyaları eklenebilir.' : 'Yalnızca 40 MB altındaki fotoğraf ve videolar eklenebilir.')
     else setNotice('')
   }
 
@@ -381,7 +391,8 @@ export default function DirectMessagePage() {
           <div className={styles.messageBody}>
             {!grouped && <div className={styles.meta}><strong style={{ ...nameStyleCss(NAME_STYLES.find(style => style.id === message.author?.nameStyle) || NAME_STYLES[0]), ...nameEffectCss(message.author?.nameEffect, message.author?.nameColor || '#f2f3f5') }}>{message.author?.displayName || message.author?.username || (mine ? me?.displayName : friend.displayName) || 'Kullanıcı'}</strong>{(message.author?.isBot || message.author?.isOfficial) && <span className={styles.officialBotBadge}>{message.author?.isOfficial ? 'RESMİ BOT' : 'BOT'}</span>}<time>{new Date(message.timestamp).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</time></div>}
             {message.replyTo && (() => { const quoted = message.replyTo.content === undefined ? messages.find(item => item.id === message.replyTo.id) || message.replyTo : message.replyTo; return <div className={styles.replyQuote}><span>↶</span><strong>{quoted.author?.displayName || quoted.author?.username || 'Mesaj'}</strong><small>{quoted.content || 'Ek içeren mesaj'}</small></div> })()}
-            {hasCodeBlocks(message.content) ? <><RichMessage content={message.content} renderText={(text, key) => <p key={key}><MentionText content={text} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} /></p>} />{(message.edited || message.pending) && <small className={styles.editedMark}>{message.pending ? ' (gönderiliyor)' : ' (düzenlendi)'}</small>}</> : <p className={messageStateClass(message)}><MentionText content={message.content} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} /><MessageE2eeMark message={message} />{message.edited && <small className={styles.editedMark}> (düzenlendi)</small>}{message.pending && <small className={styles.editedMark} role="status"> (gönderiliyor)</small>}</p>}
+            {/* Açılamayan şifreli mesaj kilitli bir satır olarak; metni olmayan (yalnızca ek/GIF) mesajda boş balon çizilmez */}
+            {isUnreadableE2ee(message) ? <EncryptedMessageState message={message} /> : hasCodeBlocks(message.content) ? <><RichMessage content={message.content} renderText={(text, key) => <p key={key}><MentionText content={text} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} /></p>} />{(message.edited || message.pending) && <small className={styles.editedMark}>{message.pending ? ' (gönderiliyor)' : ' (düzenlendi)'}</small>}</> : message.content ? <p><MentionText content={message.content} mentionIds={message.mentionIds} users={[me, friend].filter(Boolean)} /><MessageE2eeMark message={message} />{message.edited && <small className={styles.editedMark}> (düzenlendi)</small>}{message.pending && <small className={styles.editedMark} role="status"> (gönderiliyor)</small>}</p> : (message.edited || message.pending) && <small className={styles.editedMark} role="status">{message.pending ? '(gönderiliyor)' : '(düzenlendi)'}</small>}
             {/* Şifreli mesajda bağlantı önizlemesi yok: davet kodu sunucuya sorulursa içerik sızar */}
             {!message.e2ee && [...new Set(extractInviteCodes(message.content))].map(code => <ServerInviteEmbed key={code} code={code} />)}
             <MessageGif gif={message.gif} />
@@ -397,6 +408,7 @@ export default function DirectMessagePage() {
     {needsDmRequest && <div className={styles.notice} role="status">{dmRequestPending ? 'Mesaj isteğin gönderildi. Kabul edilmesini bekliyorsun.' : 'Bu kullanıcıyla henüz arkadaş değilsin. İlk mesajın, kabul edilene kadar mesaj isteği olarak gönderilir.'}</div>}
     {friendTyping && <div className={styles.typingIndicator} aria-live="polite"><span className={styles.typingDots}><i /><i /><i /></span>{friend.displayName || friend.username} yazıyor</div>}
     {notice && <div className={styles.notice} role="status">{notice}</div>}
+    <DmUnlockCard e2ee={e2ee} />
     <form className={styles.composer} onSubmit={submit} style={{ position: 'relative' }}>
       {gifOpen && <GifPicker onClose={() => setGifOpen(false)} onPick={sendGif} />}
       {(replyTarget || editingMessageId) && <div className={styles.composerContext}><span>{editingMessageId ? 'Mesaj düzenleniyor' : `Yanıtlanan: ${replyTarget.author?.displayName || replyTarget.author?.username || 'Mesaj'}`}</span><button type="button" onClick={() => { setReplyTarget(null); setEditingMessageId(null); setInput('') }} aria-label="İşlemi iptal et">×</button></div>}

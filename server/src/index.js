@@ -63,7 +63,7 @@ import { createEmailCampaignHandler, createOperationsHandler, listEmailCampaigns
 import { createServerChannel, createServerRecord, deleteServerChannel, getServerBans, getServerRecord, getServerTagPreview, removeServerBan, searchServers, setServerChangeListener, setServerDiscoverable, updateServerChannel, updateServerRecord } from './invites.js'
 import { canViewServerChannel, getCanonicalServer, getServerChannelPermissions, createAdminServer, deleteInvite, deleteServer, ensureOfficialServer, getAdminOfficialServer, getAdminServers, getDiscoverableServers, getInvite, getJoinedServers, getSharedServerForMember, getSharedServerIdsForMember, getServerMemberIds, joinDiscoverableServer, joinInvite, registerInvite, updateAdminOfficialServer, updateAdminServerVerification, updateServerMember } from './invites.js'
 import { sendSystemDirectMessage } from './directMessages.js'
-import { markDirectMessagesRead, decideDirectMessageRequest, deleteDirectMessage, editDirectMessage, getDirectMessageInbox, getDirectMessageRequests, getDirectMessages, sendDirectMessage, sendDirectMessageRequest } from './directMessages.js'
+import { markDirectMessagesRead, decideDirectMessageRequest, deleteDirectMessage, editDirectMessage, getDirectMessageInbox, getDirectMessageRequests, getDirectMessages, notifyE2eeKeysReady, resealDirectMessage, sendDirectMessage, sendDirectMessageRequest } from './directMessages.js'
 import { endPoll, votePoll, addMessageReaction, bulkDeleteChannelMessages, deleteChannelMessage, editChannelMessage, getChannelMessages, getPinnedMessages, removeMessageReaction, searchChannelMessages, sendChannelMessage, setMessagePinned, setMessageRealtime } from './channelMessages.js'
 import { createFollowup, createInteraction, createWebhook, deleteCommand, deleteOriginalResponse, deleteWebhook, editOriginalResponse, emitServerDiff, executeWebhook, getApplicationDirectory, getAuditLog, getChannelCommands, listCommands, listWebhooks, overwriteCommands, respondToInteraction, setPlatformRealtime, setWebhookLookup, updateWebhook, upsertCommand } from './botPlatform.js'
 import { createStaffAccount, deleteStaffAccount, getAdminMe, listStaffAccounts, updateStaffScopes } from './auth.js'
@@ -1084,7 +1084,7 @@ app.post('/api/servers/:serverId/channels/:channelId/messages', authenticate, sa
 app.delete('/api/servers/:serverId/channels/:channelId/messages/:messageId', authenticate, safe(deleteChannelMessage))
 // Uçtan uca şifreli DM anahtar dizini (server/src/e2ee.js)
 app.get('/users/@me/e2ee', authenticate, safe(getOwnKeys))
-app.put('/users/@me/e2ee', authenticate, safe(putOwnKeys))
+app.put('/users/@me/e2ee', authenticate, safe((req, res) => putOwnKeys(req, res, userId => notifyE2eeKeysReady(userId, io))))
 app.post('/users/@me/password', authenticate, safe(changePassword))
 app.get('/users/:userId/e2ee-keys', authenticate, safe(getPublicKeys))
 app.get('/users/@me/dms', authenticate, safe(getDirectMessageInbox))
@@ -1098,6 +1098,7 @@ app.post('/users/@me/dms/:userId', authenticate, safe((req, res) => sendDirectMe
 app.post('/users/@me/dms/:userId/read', authenticate, safe((req, res) => markDirectMessagesRead(req, res, io)))
 app.delete('/users/@me/dms/:userId/messages/:messageId', authenticate, safe(deleteDirectMessage))
 app.patch('/users/@me/dms/:userId/messages/:messageId', authenticate, safe(editDirectMessage))
+app.post('/users/@me/dms/:userId/messages/:messageId/recipients', authenticate, safe((req, res) => resealDirectMessage(req, res, io)))
 app.post('/auth/mfa/setup', authenticate, safe(startTotpSetup))
 app.post('/auth/mfa/enable', authenticate, safe(enableTotp))
 app.post('/auth/mfa/disable', authenticate, safe(disableTotp))

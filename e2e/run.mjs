@@ -114,7 +114,7 @@ function seed() {
     return { id: u.id, username: u.name, displayName: u.name, email: u.email, emailVerified: true, passwordSalt: salt, passwordHash: scryptSync(PASSWORD, salt, 64).toString('hex'), createdAt: Date.now(), status: 'online', avatarColor: '#5865f2' }
   }
   const now = Date.now()
-  writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify({ users: Object.values(USERS).map(account), sessions: [], challenges: [], friendRequests: [], friendships: DM_E2EE ? [{ leftId: USERS.A.id, rightId: USERS.B.id, createdAt: now }] : [], blockedUsers: [] }))
+  writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify({ users: Object.values(USERS).map(account), sessions: [], challenges: [], friendRequests: [], friendships: DM_E2EE ? [{ leftId: USERS.A.id, rightId: USERS.B.id, createdAt: now }, { leftId: USERS.S.id, rightId: USERS.B.id, createdAt: now }] : [], blockedUsers: [] }))
   const server = {
     id: 'srv1', ownerId: USERS.S.id, name: 'E2E Sunucu',
     channels: [{ id: 'txt', name: 'genel', type: 'text' }, { id: 'vc', name: VOICE_CHANNEL, type: 'voice' }],
@@ -604,9 +604,11 @@ async function leakScenario(S, A, B) {
 }
 
 // ---------------- DM uçtan uca şifreleme senaryosu (--dm-e2ee) ----------------
-// A ve B arkadaştır. İkisi de girer (anahtarlar oluşur, kurtarma anahtarı "kaydettim" ile kapatılır),
-// birbirine DM atar. Sunucunun diskteki DM dosyasında düz metin olmamalı; yenileme ve çıkış/giriş
-// sonrası mesajlar hâlâ okunmalı.
+// A-B ve S-B arkadaştır. A ve S girer (anahtarlar oluşur, kurtarma anahtarı "kaydettim" ile kapatılır).
+// B eski bir istemci gibi anahtarsız girer (anahtar oluşturma isteği engellenir, cihaz anahtarları silinir).
+// A ve S, B'ye yazar: sunucuda zarf (düz metin değil) ve bekleyen alıcı olmalı. S çevrimdışı olur; B açılış
+// penceresinden anahtar oluşturur: A'nın çevrimiçi istemcisi (e2ee:keys-ready) hemen, S'nin istemcisi geri
+// gelince yeniden mühürler ve B iki mesajı da okur. Sonra karşılıklı DM, yenileme ve çıkış/giriş denetlenir.
 async function dismissRecoveryKey(user) {
   const dialog = user.page.getByRole('dialog', { name: /Kurtarma anahtarın/ })
   await dialog.waitFor({ state: 'visible', timeout: 30000 })
@@ -616,7 +618,7 @@ async function dismissRecoveryKey(user) {
 }
 async function sendDm(user, baseUrl, peerId, text) {
   await user.page.goto(`${baseUrl}/dm/${peerId}`)
-  await user.page.getByRole('button', { name: 'Güvenlik kodu' }).waitFor({ timeout: 20000 })
+  await user.page.locator('header span:has-text("Uçtan uca şifreli")').first().waitFor({ timeout: 20000 })
   const input = user.page.getByRole('textbox', { name: 'Direkt mesaj' })
   await input.fill(text)
   await input.press('Enter')
@@ -634,14 +636,57 @@ async function dmE2eeScenario(baseUrl, dataDir) {
   const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail }); log(`DM ${ok ? 'OK' : 'HATA'}: ${name}${detail ? ` (${detail})` : ''}`) }
   const { decodeChatSnapshot } = await import(pathToFileURL(path.join(repo, 'server', 'src', 'secureChatStore.js')).href)
   const storedDms = () => { try { return JSON.stringify(decodeChatSnapshot(readFileSync(path.join(dataDir, 'direct-messages.json'))).data) } catch { return '' } }
-  const A = await launchUser('A'), B = await launchUser('B')
-  for (const user of [A, B]) user.page.on('response', response => { if (response.status() >= 400) log(user.key, 'HTTP', response.status(), response.request().method(), new URL(response.url()).pathname) })
+  const storedMessages = () => { try { return Object.values(decodeChatSnapshot(readFileSync(path.join(dataDir, 'direct-messages.json'))).data).flatMap(item => item.messages || []) } catch { return [] } }
+  const A = await launchUser('A'), B = await launchUser('B'), S = await launchUser('S')
+  for (const user of [A, B, S]) user.page.on('response', response => { if (response.status() >= 400) log(user.key, 'HTTP', response.status(), response.request().method(), new URL(response.url()).pathname) })
   try {
     const fromA = `merhaba-b-${randomBytes(4).toString('hex')}`
     const fromB = `selam-a-${randomBytes(4).toString('hex')}`
-    for (const user of [A, B]) { await login(user, baseUrl); await dismissRecoveryKey(user); log(user.key, 'giriş yaptı, anahtar oluştu') }
+    const fromS = `cevrimdisi-${randomBytes(4).toString('hex')}`
+    for (const user of [A, S]) { await login(user, baseUrl); await dismissRecoveryKey(user); log(user.key, 'giriş yaptı, anahtar oluştu') }
+
+    // B: E2EE öncesi istemci gibi anahtarsız (girişteki anahtar oluşturma engellenir, cihaz anahtarları silinir)
+    const blockKeySetup = route => route.request().method() === 'PUT' ? route.abort() : route.continue()
+    await B.page.route('**/users/@me/e2ee', blockKeySetup)
+    await login(B, baseUrl)
+    await B.page.evaluate(() => new Promise(resolve => { const request = indexedDB.deleteDatabase('duckie-e2ee-identity'); request.onsuccess = request.onerror = request.onblocked = () => resolve(true) }))
+    await B.page.unroute('**/users/@me/e2ee', blockKeySetup)
     await sendDm(A, baseUrl, USERS.B.id, fromA)
-    check('B, A\'nın şifreli mesajını okur', await seesDm(B, baseUrl, USERS.A.id, [fromA]).catch(() => false))
+    check('A, anahtarsız B için "karşı taraf bekleniyor" görür', await A.page.getByText('Uçtan uca şifreli · karşı taraf bekleniyor').first().isVisible().catch(() => false))
+    await A.page.getByText(fromA).first().waitFor({ timeout: 20000 })
+    await sendDm(S, baseUrl, USERS.B.id, fromS)
+    await S.page.getByText(fromS).first().waitFor({ timeout: 20000 })
+    await waitFor('bekleyen zarflar yazıldı', async () => storedMessages().filter(item => item.pendingRecipients?.includes(USERS.B.id)).length >= 2, 15000).catch(() => {})
+    const pendingStored = storedMessages().filter(item => item.author?.id === USERS.A.id || item.author?.id === USERS.S.id)
+    check('anahtarsız B\'ye giden mesajlar zarf olarak saklandı, düz metin yok', pendingStored.length >= 2 && pendingStored.every(item => item.e2ee && !item.content) && !storedDms().includes(fromA) && !storedDms().includes(fromS), pendingStored.map(item => `${item.author?.id}:${item.e2ee ? 'zarf' : 'DUZ'}`).join(','))
+    check('zarflarda B bekleyen alıcı', pendingStored.every(item => item.pendingRecipients?.includes(USERS.B.id) && item.e2ee.keys.length === 1))
+
+    // S çevrimdışı olur: B anahtar oluşturduğunda S'nin istemcisi açık değil
+    await S.page.goto('about:blank')
+    await B.page.goto(`${baseUrl}/dm/${USERS.A.id}`)
+    const unlockDialog = B.page.getByRole('dialog', { name: /Şifreli mesajlar/ })
+    check('B açılışta tek kilit açma penceresi görür', await unlockDialog.waitFor({ state: 'visible', timeout: 20000 }).then(() => true).catch(() => false))
+    check('pencere metni', await unlockDialog.getByText('Şifreli mesajlarını bu cihazda açmak için hesap şifreni bir kez gir.').isVisible().catch(() => false))
+    check('kilitli mesaj kilit simgeli satır olarak görünür', await B.page.getByText('Şifreli mesaj · görmek için kilidi aç').first().waitFor({ timeout: 20000 }).then(() => true).catch(() => false))
+    const emptyBubbles = await B.page.locator('main article p').evaluateAll(nodes => nodes.filter(node => !node.textContent.trim()).length)
+    check('boş mesaj balonu yok', emptyBubbles === 0, `${emptyBubbles} boş balon`)
+    // "Şimdi değil" -> DM ekranında satır içi kart; kart üzerinden anahtar oluşturulur
+    await unlockDialog.getByRole('button', { name: 'Şimdi değil' }).click()
+    const card = B.page.getByRole('form', { name: 'Şifreli mesajların kilidini aç' })
+    check('DM ekranında kırmızı hata yerine kilit açma kartı', await card.waitFor({ state: 'visible', timeout: 10000 }).then(() => true).catch(() => false) && !(await B.page.getByText('Mesaj göndermek için şifreli mesaj anahtarlarını aç').count()))
+    await card.getByLabel('Kilit açmak için hesap şifren').fill(USERS.B.password)
+    await card.getByRole('button', { name: 'Kilidi aç' }).click()
+    await dismissRecoveryKey(B)
+    log('B anahtar oluşturdu')
+    check('A çevrimiçiyken yeniden mühürledi, B A\'nın mesajını okur', await seesDm(B, baseUrl, USERS.A.id, [fromA]).catch(() => false))
+    await B.page.goto(`${baseUrl}/dm/${USERS.S.id}`)
+    check('S çevrimdışı: B bekleyen yer tutucuyu görür', await B.page.getByText('Bu şifreli mesaj, gönderen tekrar çevrimiçi olduğunda açılacak').first().waitFor({ timeout: 20000 }).then(() => true).catch(() => false))
+    await S.page.goto(`${baseUrl}/dm/${USERS.B.id}`)
+    check('S geri gelince yeniden mühürledi, B S\'nin mesajını okur', await seesDm(B, baseUrl, USERS.S.id, [fromS]).catch(() => false))
+    await waitFor('bekleyenler temizlendi', async () => !storedMessages().some(item => item.pendingRecipients?.length), 15000).catch(() => {})
+    check('sunucuda bekleyen alıcı kalmadı, zarflar iki alıcılı', storedMessages().filter(item => item.e2ee).every(item => !item.pendingRecipients?.length && item.e2ee.keys.length === 2))
+    await S.browser.close().catch(() => {})
+
     await sendDm(B, baseUrl, USERS.A.id, fromB)
     check('A, B\'nin şifreli mesajını ve kendi mesajını okur', await seesDm(A, baseUrl, USERS.B.id, [fromA, fromB]).catch(() => false))
     check('mesajlarda kilit simgesi var', await A.page.getByRole('img', { name: 'Uçtan uca şifreli mesaj' }).count() >= 2)
@@ -663,13 +708,13 @@ async function dmE2eeScenario(baseUrl, dataDir) {
     check('çıkış/giriş sonrası A geçmişi okur', await seesDm(A, baseUrl, USERS.B.id, [fromA, fromB]).catch(() => false))
     check('yeniden girişte yeni kurtarma anahtarı istenmedi', !(await A.page.getByRole('dialog', { name: /Kurtarma anahtarın/ }).isVisible().catch(() => false)))
   } catch (error) {
-    for (const user of [A, B]) {
+    for (const user of [A, B, S]) {
       await user.page.screenshot({ path: path.join(here, 'results', `dm-hata-${user.key}.png`) }).catch(() => {})
       log(user.key, 'sayfa:', user.page.url(), (await user.page.locator('header').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200))
     }
     throw error
   } finally {
-    for (const user of [A, B]) await user.browser.close().catch(() => {})
+    for (const user of [A, B, S]) await user.browser.close().catch(() => {})
   }
   return { checks }
 }

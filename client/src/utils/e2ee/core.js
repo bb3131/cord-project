@@ -167,6 +167,22 @@ async function keyEncryptionKey(sharedBits, to, kv, epk) {
 }
 const contentAad = sender => utf8(`duckie-e2ee-msg:v1:${sender}`)
 
+// İçerik anahtarını bir alıcı için sarar: geçici ECDH + HKDF + AES-GCM
+async function wrapContentKey(contentKeyBytes, recipient) {
+  const ephemeral = await subtle().generateKey(DH_ALG, true, ['deriveBits'])
+  const epk = publicJwk(await subtle().exportKey('jwk', ephemeral.publicKey))
+  const shared = await subtle().deriveBits({ name: 'ECDH', public: await importDhPublic(recipient.dh) }, ephemeral.privateKey, 256)
+  const kek = await keyEncryptionKey(shared, recipient.userId, recipient.version, epk)
+  const wrapIv = random(12)
+  const wk = await subtle().encrypt({ name: 'AES-GCM', iv: wrapIv }, kek, contentKeyBytes)
+  return { to: recipient.userId, kv: recipient.version, epk, iv: toBase64Url(wrapIv), wk: toBase64Url(wk) }
+}
+async function unwrapContentKey(dhPrivate, entry) {
+  const shared = await subtle().deriveBits({ name: 'ECDH', public: await importDhPublic(entry.epk) }, dhPrivate, 256)
+  const kek = await keyEncryptionKey(shared, entry.to, entry.kv, entry.epk)
+  return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: fromBase64Url(entry.iv) }, kek, fromBase64Url(entry.wk)))
+}
+
 // sender: { userId, version, signPrivate }; recipients: [{ userId, version, dh: jwk }] (gönderen de dahil edilmeli)
 export async function sealEnvelope(sender, recipients, plaintext) {
   if (!sender?.signPrivate) throw new E2eeError('LOCKED', 'Şifreleme anahtarların kilitli.')
@@ -177,17 +193,33 @@ export async function sealEnvelope(sender, recipients, plaintext) {
   const iv = random(12)
   const ct = await subtle().encrypt({ name: 'AES-GCM', iv, additionalData: contentAad(sender.userId) }, contentKey, plaintext)
   const keys = []
-  for (const recipient of unique) {
-    const ephemeral = await subtle().generateKey(DH_ALG, true, ['deriveBits'])
-    const epk = publicJwk(await subtle().exportKey('jwk', ephemeral.publicKey))
-    const shared = await subtle().deriveBits({ name: 'ECDH', public: await importDhPublic(recipient.dh) }, ephemeral.privateKey, 256)
-    const kek = await keyEncryptionKey(shared, recipient.userId, recipient.version, epk)
-    const wrapIv = random(12)
-    const wk = await subtle().encrypt({ name: 'AES-GCM', iv: wrapIv }, kek, contentKeyBytes)
-    keys.push({ to: recipient.userId, kv: recipient.version, epk, iv: toBase64Url(wrapIv), wk: toBase64Url(wk) })
-  }
+  for (const recipient of unique) keys.push(await wrapContentKey(contentKeyBytes, recipient))
   const envelope = { v: ENVELOPE_VERSION, sender: sender.userId, skv: sender.version, iv: toBase64Url(iv), ct: toBase64Url(ct), keys }
   return { ...envelope, sig: await signBytes(sender.signPrivate, envelopeSigningBytes(envelope)) }
+}
+
+// Yeniden mühürleme (bekleyen alıcı anahtar oluşturdu): gönderen kendi girdisinden içerik anahtarını açar,
+// yeni alıcılar için sarar ve zarfı yeniden imzalar. ct ve mevcut girdiler değişmez.
+// Önce mevcut imza kendi anahtarımızla doğrulanır: sunucu uydurma bir zarfı bize imzalatamaz.
+// sender: { userId, version, signPrivate, dhPrivate }; senderSignJwk: kendi açık imza anahtarımız
+export async function addEnvelopeRecipients(sender, envelope, senderSignJwk, recipients) {
+  if (!sender?.signPrivate || !sender?.dhPrivate) throw new E2eeError('LOCKED', 'Şifreleme anahtarların kilitli.')
+  if (envelope?.v !== ENVELOPE_VERSION) throw new E2eeError('UNSUPPORTED', 'Şifreli mesaj sürümü desteklenmiyor.')
+  if (envelope.sender !== sender.userId) throw new E2eeError('NOT_SENDER', 'Yalnızca mesajı gönderen alıcı ekleyebilir.')
+  if (envelope.skv !== sender.version) throw new E2eeError('OLD_KEY', 'Bu mesaj eski bir anahtarla şifrelenmiş.')
+  if (!senderSignJwk || !(await verifyBytes(senderSignJwk, envelopeSigningBytes(envelope), envelope.sig))) throw new E2eeError('BAD_SIGNATURE', 'Bu mesaj doğrulanamadı.')
+  const own = (envelope.keys || []).find(item => item.to === sender.userId && item.kv === sender.version)
+  if (!own) throw new E2eeError('NOT_RECIPIENT', 'Bu mesajda kendi anahtar girdin yok.')
+  let contentKeyBytes
+  try { contentKeyBytes = await unwrapContentKey(sender.dhPrivate, own) } catch { throw new E2eeError('DECRYPT_FAILED', 'Şifreli mesaj açılamadı.') }
+  const keys = [...envelope.keys]
+  for (const recipient of recipients) {
+    if (keys.some(item => item.to === recipient.userId)) continue
+    keys.push(await wrapContentKey(contentKeyBytes, recipient))
+  }
+  const { sig: _old, ...rest } = envelope
+  const next = { ...rest, keys }
+  return { ...next, sig: await signBytes(sender.signPrivate, envelopeSigningBytes(next)) }
 }
 
 // identity: { userId, version, dhPrivate }; senderSignJwk: gönderenin zarftaki skv sürümüne ait imza anahtarı
@@ -200,9 +232,7 @@ export async function openEnvelope(identity, envelope, senderSignJwk) {
   // İmza önce doğrulanır: geçersiz imzalı içerik hiç çözülmez ve gösterilmez
   if (!senderSignJwk || !(await verifyBytes(senderSignJwk, envelopeSigningBytes(envelope), envelope.sig))) throw new E2eeError('BAD_SIGNATURE', 'Bu mesaj doğrulanamadı.')
   try {
-    const shared = await subtle().deriveBits({ name: 'ECDH', public: await importDhPublic(entry.epk) }, identity.dhPrivate, 256)
-    const kek = await keyEncryptionKey(shared, entry.to, entry.kv, entry.epk)
-    const contentKeyBytes = await subtle().decrypt({ name: 'AES-GCM', iv: fromBase64Url(entry.iv) }, kek, fromBase64Url(entry.wk))
+    const contentKeyBytes = await unwrapContentKey(identity.dhPrivate, entry)
     const contentKey = await subtle().importKey('raw', contentKeyBytes, 'AES-GCM', false, ['decrypt'])
     return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: fromBase64Url(envelope.iv), additionalData: contentAad(envelope.sender) }, contentKey, fromBase64Url(envelope.ct)))
   } catch {

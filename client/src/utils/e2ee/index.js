@@ -17,6 +17,9 @@ let current = null // { userId, keyVersion, signPrivate, dhPrivate, publicBundle
 let loading = null
 let pendingRecoveryKey = null
 const bundleCache = new Map()
+const knownBots = new Set()
+// Sunucu bu kullanıcının bot olduğunu söyledi (bot sohbetleri şifrelenmez)
+export const isKnownBot = userId => knownBots.has(String(userId))
 
 const authUserId = () => String(getAuthUser()?.id || '')
 
@@ -196,6 +199,7 @@ export async function fetchPublicBundle(userId, { force = false } = {}) {
   const promise = (async () => {
     let remote
     try { remote = await api('GET', `/users/${encodeURIComponent(userId)}/e2ee-keys`) } catch (error) {
+      if (error.code === 'E2EE_BOT') knownBots.add(userId)
       if (error.code === 'E2EE_NO_KEYS' || error.code === 'E2EE_BOT') return null
       throw error
     }
@@ -267,8 +271,9 @@ export async function verifyPinned(userId, data, signature, { version } = {}) {
   return { ok: Boolean(jwk) && await core.verifyBytes(jwk, asBytes(data), signature), bundle }
 }
 
-// Alıcılar kullanıcı kimlikleridir; gönderen (bu hesap) her zaman eklenir ki kendi geçmişini okuyabilsin
-export async function sealFor(recipientIds, plaintextBytes) {
+// Alıcılar kullanıcı kimlikleridir; gönderen (bu hesap) her zaman eklenir ki kendi geçmişini okuyabilsin.
+// allowPending: anahtarı olmayan alıcı atlanır (sunucu onu bekleyen alıcı yapar, anahtar oluşturunca addRecipients)
+export async function sealFor(recipientIds, plaintextBytes, { allowPending = false } = {}) {
   const identity = await getIdentity()
   if (!identity) throw new core.E2eeError('LOCKED', 'Şifreli mesaj göndermek için anahtarlarını aç.')
   const ids = [...new Set([identity.userId, ...recipientIds.map(String)])]
@@ -276,10 +281,30 @@ export async function sealFor(recipientIds, plaintextBytes) {
   for (const id of ids) {
     if (id === identity.userId) { recipients.push({ userId: id, version: identity.keyVersion, dh: identity.publicBundle.dh }); continue }
     const bundle = await fetchPublicBundle(id)
+    if (!bundle && allowPending) continue
     if (!bundle) throw new core.E2eeError('NO_KEYS', 'Karşı taraf şifreli mesajlaşmayı henüz etkinleştirmedi.')
     recipients.push({ userId: id, version: bundle.version, dh: bundle.dh })
   }
   return core.sealEnvelope({ userId: identity.userId, version: identity.keyVersion, signPrivate: identity.signPrivate }, recipients, asBytes(plaintextBytes))
+}
+
+// Kendi gönderdiğim zarfı, sonradan anahtar oluşturan alıcılara da mühürler (ct değişmez, imza yenilenir).
+// Anahtarı olmayan veya onaylanmamış anahtar değişikliği olan alıcı atlanır; eklenecek kimse yoksa null.
+export async function addRecipients(envelope, recipientIds) {
+  const identity = await getIdentity()
+  if (!identity) throw new core.E2eeError('LOCKED', 'Şifreleme anahtarların kilitli.')
+  const recipients = []
+  for (const id of recipientIds.map(String)) {
+    const bundle = await fetchPublicBundle(id, { force: true }).catch(() => null)
+    if (bundle && !bundle.changed) recipients.push({ userId: id, version: bundle.version, dh: bundle.dh })
+  }
+  if (!recipients.length) return null
+  return core.addEnvelopeRecipients({ userId: identity.userId, version: identity.keyVersion, signPrivate: identity.signPrivate, dhPrivate: identity.dhPrivate }, envelope, identity.publicBundle.sign, recipients)
+}
+
+// Karşı taraf anahtar oluşturdu (e2ee:keys-ready): önbellek temizlenir, DM ekranları durumu yeniler
+export function refreshPeer(userId) {
+  emit({ type: 'peer-keys', userId: String(userId) })
 }
 
 // open(envelope) -> { plaintext: Uint8Array, senderId, verified: true }; hata kodları: LOCKED, OLD_KEY, NOT_RECIPIENT, BAD_SIGNATURE, DECRYPT_FAILED

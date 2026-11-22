@@ -180,9 +180,10 @@ test('E2EE DM: anahtar dizini, zarf doğrulaması, düz metin saklanmaz, bildiri
   assert.equal(edited.status, 200)
   assert.equal(edited.body.message.edited, true)
 
-  // ---- Anahtarı olmayan karşı taraf (carol): düz metin hâlâ çalışır, şifreli zarf reddedilir
-  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { content: 'şifresiz eski usul' })).status, 201)
-  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { e2ee: envelope })).body.code, 'E2EE_NO_KEYS')
+  // ---- Anahtarı olmayan karşı taraf (carol): alice'in anahtarı olduğu için düz metin reddedilir;
+  // zarf yalnızca alice'e (bekleyen alıcı) şifrelenebilir, bob'a şifrelenmiş zarf sohbetle eşleşmez
+  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { content: 'şifresiz eski usul' })).body.code, 'E2EE_REQUIRED')
+  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { e2ee: envelope })).body.code, 'E2EE_RECIPIENTS')
 
   // ---- Opak ek: FFmpeg'e hiç gitmez, 15 MB sınırı korunur
   const big = Buffer.alloc(15 * 1024 * 1024 + 1024, 7)
@@ -198,7 +199,7 @@ test('E2EE DM: anahtar dizini, zarf doğrulaması, düz metin saklanmaz, bildiri
   assert.equal((await alice.call('POST', '/users/@me/dms/bob', { content: 'x', attachments: [{ id: opaque.body.attachment.id }] })).status, 409)
   const carolOpaque = await alice.call('POST', '/users/@me/dms/carol/attachments', Buffer.from('abc'), { 'Content-Type': 'application/x-duckie-e2ee' })
   assert.equal(carolOpaque.status, 201)
-  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { content: 'x', attachments: [{ id: carolOpaque.body.attachment.id }] })).status, 400, 'düz mesaj opak ek taşıyamaz')
+  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { content: 'x', attachments: [{ id: carolOpaque.body.attachment.id }] })).status, 409, 'şifreli sohbette düz mesaj (ve opak ek) reddedilir')
   assert.equal((await alice.call('POST', '/api/servers/x/channels/y/attachments', Buffer.from('abc'), { 'Content-Type': 'application/x-duckie-e2ee' })).status >= 400, true)
   const withFile = await alice.call('POST', '/users/@me/dms/bob', { e2ee: await seal(aliceKeys, [aliceKeys, bobKeys], 'ekli'), attachments: [{ id: opaque.body.attachment.id }] })
   assert.equal(withFile.status, 201)
@@ -235,4 +236,108 @@ test('E2EE DM: anahtar dizini, zarf doğrulaması, düz metin saklanmaz, bildiri
   assert.deepEqual(afterReset.body.history.map(item => item.version), [1])
   // Eski sürüme şifrelenmiş zarf artık kabul edilmez
   assert.equal((await alice.call('POST', '/users/@me/dms/bob', { e2ee: envelope })).status, 409)
+})
+
+const connectSocket = async (t, origin, session) => {
+  const socket = io(origin, { auth: session.device.socketAuth(session.token), transports: ['websocket'], reconnection: false })
+  t.after(() => socket.close())
+  await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject) })
+  socket.emit('dm:register')
+  await new Promise(resolve => setTimeout(resolve, 300))
+  return socket
+}
+const nextEvent = (socket, name, ms = 5000) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error(`${name} gelmedi`)), ms)
+  socket.once(name, payload => { clearTimeout(timer); resolve(payload) })
+})
+
+test('E2EE DM: taraflardan birinin anahtarı varsa düz metin yok; bekleyen alıcı, keys-ready ve alıcı ekleme', async t => {
+  const { origin, dataDir } = await startServer(t)
+  const alice = await signIn(origin, 'alice@example.com')
+  const bob = await signIn(origin, 'bob@example.com')
+  const carol = await signIn(origin, 'carol@example.com')
+
+  // İki tarafın da anahtarı yokken (eski hesaplar) düz metin çalışır
+  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { content: 'anahtarsız dönem' })).status, 201)
+
+  const aliceKeys = await createKeys(alice, 'alice')
+  assert.equal(aliceKeys.result.status, 200)
+  // Yalnızca alice'in anahtarı var: iki yönde de düz metin reddedilir
+  assert.equal((await alice.call('POST', '/users/@me/dms/carol', { content: SECRET })).body.code, 'E2EE_REQUIRED')
+  const carolPlain = await carol.call('POST', '/users/@me/dms/alice', { content: SECRET })
+  assert.equal(carolPlain.status, 409)
+  assert.equal(carolPlain.body.code, 'E2EE_REQUIRED')
+  // Anahtarı olmayan gönderen zarf da gönderemez (önce anahtar oluşturmalı / kilidi açmalı)
+  const carolDraft = { ...await core.generateIdentityKeys(), userId: 'carol', version: 1 }
+  assert.equal((await carol.call('POST', '/users/@me/dms/alice', { e2ee: await seal(carolDraft, [carolDraft, aliceKeys], SECRET) })).body.code, 'E2EE_NO_KEYS')
+
+  // alice -> carol: zarf yalnızca alice'e; sunucu carol'u bekleyen alıcı olarak işaretler
+  const pendingEnvelope = await seal(aliceKeys, [aliceKeys], SECRET)
+  const sent = await alice.call('POST', '/users/@me/dms/carol', { e2ee: pendingEnvelope })
+  assert.equal(sent.status, 201, JSON.stringify(sent.body))
+  assert.deepEqual(sent.body.message.pendingRecipients, ['carol'])
+  assert.equal(sent.body.message.content, '')
+  const messageId = sent.body.message.id
+  const route = `/users/@me/dms/carol/messages/${messageId}/recipients`
+  const self = { userId: 'alice', version: 1, signPrivate: aliceKeys.signPrivate, dhPrivate: aliceKeys.dhPrivate }
+  const reseal = (envelope, recipients, sender = self) => core.addEnvelopeRecipients(sender, envelope, aliceKeys.publicBundle.sign, recipients.map(item => ({ userId: item.userId, version: item.version, dh: item.publicBundle.dh })))
+
+  // carol henüz anahtar oluşturmadı: ona mühürleme reddedilir
+  assert.equal((await alice.call('POST', route, { e2ee: await reseal(pendingEnvelope, [carolDraft]) })).body.code, 'E2EE_NO_KEYS')
+
+  // carol anahtar oluşturur: DM ortağı alice'e e2ee:keys-ready gider, carol ile sohbeti olmayan bob'a gitmez
+  const aliceSocket = await connectSocket(t, origin, alice)
+  const bobSocket = await connectSocket(t, origin, bob)
+  const carolSocket = await connectSocket(t, origin, carol)
+  let bobNotified = false
+  bobSocket.on('e2ee:keys-ready', () => { bobNotified = true })
+  const ready = nextEvent(aliceSocket, 'e2ee:keys-ready')
+  const carolKeys = await createKeys(carol, 'carol')
+  assert.equal(carolKeys.result.status, 200)
+  assert.deepEqual(await ready, { userId: 'carol' })
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(bobNotified, false)
+  // Mevcut anahtarın yeniden sarılması (ilk kurulum değil) tekrar bildirim üretmez
+  let repeated = false
+  aliceSocket.on('e2ee:keys-ready', () => { repeated = true })
+  const rewrap = await carol.call('PUT', '/users/@me/e2ee', { password: PASSWORD, version: 1, publicBundle: carolKeys.publicBundle, passwordWrap: carolKeys.body.passwordWrap })
+  assert.equal(rewrap.status, 200)
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(repeated, false)
+
+  const bobKeys = await createKeys(bob, 'bob')
+  const good = await reseal(pendingEnvelope, [carolKeys])
+  // Yalnızca gönderen: sohbetin diğer katılımcısı (carol) alıcı ekleyemez
+  assert.equal((await carol.call('POST', `/users/@me/dms/alice/messages/${messageId}/recipients`, { e2ee: good })).status, 403)
+  // Bekleyen olmayan kullanıcı (bob) eklenemez
+  assert.equal((await alice.call('POST', route, { e2ee: await reseal(pendingEnvelope, [carolKeys, bobKeys]) })).body.code, 'E2EE_RECIPIENTS')
+  assert.equal((await alice.call('POST', route, { e2ee: await reseal(pendingEnvelope, [bobKeys]) })).body.code, 'E2EE_RECIPIENTS')
+  // İçerik, mevcut girdiler ve imza değiştirilemez
+  assert.equal((await alice.call('POST', route, { e2ee: { ...good, ct: core.toBase64Url(core.utf8('degistirilmis-icerik-xx')) } })).body.code, 'E2EE_RESEAL_CONTENT')
+  assert.equal((await alice.call('POST', route, { e2ee: { ...good, keys: good.keys.slice(1) } })).body.code, 'E2EE_RESEAL_KEYS')
+  assert.equal((await alice.call('POST', route, { e2ee: { ...good, keys: [{ ...good.keys[0], wk: good.keys[1].wk }, good.keys[1]] } })).body.code, 'E2EE_RESEAL_KEYS')
+  const staleSig = await alice.call('POST', route, { e2ee: { ...good, sig: pendingEnvelope.sig } })
+  assert.equal(staleSig.status, 400)
+  assert.equal(staleSig.body.code, 'E2EE_BAD_SIGNATURE')
+  const bobSigned = await core.addEnvelopeRecipients({ ...self, signPrivate: bobKeys.signPrivate }, pendingEnvelope, aliceKeys.publicBundle.sign, [{ userId: 'carol', version: 1, dh: carolKeys.publicBundle.dh }])
+  assert.equal((await alice.call('POST', route, { e2ee: bobSigned })).body.code, 'E2EE_BAD_SIGNATURE')
+
+  // Geçerli alıcı ekleme: bekleyen kaldırılır, carol'a message:update gider ve carol mesajı açar
+  const update = nextEvent(carolSocket, 'message:update')
+  const added = await alice.call('POST', route, { e2ee: good })
+  assert.equal(added.status, 200, JSON.stringify(added.body))
+  assert.equal(added.body.message.pendingRecipients, undefined)
+  assert.equal(added.body.message.edited, undefined, 'alıcı eklemek düzenleme sayılmaz')
+  const event = await update
+  assert.equal(event.userId, 'alice')
+  const opened = await core.openEnvelope({ userId: 'carol', version: 1, dhPrivate: carolKeys.dhPrivate }, event.message.e2ee, aliceKeys.publicBundle.sign)
+  assert.equal(JSON.parse(core.fromUtf8(opened)).t, SECRET)
+  assert.equal((await alice.call('POST', route, { e2ee: good })).body.code, 'E2EE_NOT_PENDING')
+
+  // Diskte düz metin yok, zarf iki alıcılı
+  await new Promise(resolve => setTimeout(resolve, 800))
+  const stored = decodeChatSnapshot(readFileSync(path.join(dataDir, 'direct-messages.json'))).data
+  assert.ok(!JSON.stringify(stored).includes(SECRET))
+  const storedMessage = Object.values(stored).flatMap(item => item.messages).find(item => item.id === messageId)
+  assert.deepEqual(storedMessage.e2ee.keys.map(item => item.to), ['alice', 'carol'])
 })

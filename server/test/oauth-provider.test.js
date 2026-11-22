@@ -57,7 +57,8 @@ test('Duckie OAuth discovery, PKCE, scopes, revocation, and read-only federation
   await writeFile(accountFile, JSON.stringify({
     users: [
       { id: userId, username: 'oauth-user', displayName: 'OAuth User', avatarColor: '#123456', status: 'online', createdAt: now },
-      { id: friendId, username: 'oauth-friend', displayName: 'OAuth Friend', avatarColor: '#654321', status: 'online', createdAt: now },
+      // Arkadaşın şifreli mesaj anahtarı var: OAuth uygulaması bu sohbete düz metin yazamaz
+      { id: friendId, username: 'oauth-friend', displayName: 'OAuth Friend', avatarColor: '#654321', status: 'online', createdAt: now, e2ee: { version: 1 } },
     ],
     sessions: [{ tokenHash: sessionHash, userId, expiresAt: now + 60 * 60 * 1000, deviceKey: duckieDevice.publicJwk }],
     friendships: [{ leftId: userId, rightId: friendId }],
@@ -85,6 +86,8 @@ test('Duckie OAuth discovery, PKCE, scopes, revocation, and read-only federation
       PORT: String(port),
       APP_ORIGIN: origin,
       CLIENT_ORIGIN: 'http://localhost:5173',
+      // Geçici veri dizini: Windows'ta varsayılan C:\ProgramData\Duckie\data (gerçek yerel veri) okunmasın
+      DUCKIE_DATA_DIR: tempDirectory,
       AUTH_DATA_FILE: accountFile,
       DUCKIE_INVITES_FILE: invitationFile,
       DUCKIE_DM_FILE: dmFile,
@@ -226,6 +229,12 @@ test('Duckie OAuth discovery, PKCE, scopes, revocation, and read-only federation
       const insufficientScope = await fetch(`${origin}${path}`, { headers: { ...keyHeaders, Authorization: `Bearer ${profileOnly.access_token}` } })
       assert.equal(insufficientScope.status, 403, `${path} must reject an access token without its own scope`)
     }
+
+    // Uçtan uca şifreli sohbet (bir tarafın anahtarı var): OAuth düz metin gönderimi reddedilir
+    const sender = await consentAndExchange(['send:messages'])
+    const plaintextToE2ee = await fetch(`${origin}/v1/dms/${friendId}/messages`, { method: 'POST', headers: { ...keyHeaders, Authorization: `Bearer ${sender.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'oauth plaintext' }) })
+    assert.equal(plaintextToE2ee.status, 409)
+    assert.equal((await plaintextToE2ee.json()).error, 'e2ee_required')
 
     const revokeResponse = await fetch(`${origin}/oauth/revoke`, {
       method: 'POST',

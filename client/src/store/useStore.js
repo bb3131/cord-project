@@ -735,7 +735,7 @@ const useStore = create((set, get) => ({
       if (!response.ok) return { ok: false, message: result.message || 'Mesaj isteği gönderilemedi.' }
       set(state => ({ directMessages: { ...state.directMessages, [userId]: { ...(state.directMessages[userId] || {}), requestRequired: true, requestPending: true } } }))
       return { ok: true, pending: true }
-    } catch { return { ok: false, message: 'Sunucuya ulaşılamadı; mesaj isteği gönderilemedi.' } }
+    } catch (error) { return { ok: false, message: error?.code === 'LOCKED' ? error.message : 'Sunucuya ulaşılamadı; mesaj isteği gönderilemedi.', code: error?.code } }
   },
   decideDirectMessageRequest: async (requestId, action) => {
     const token = getAuthToken()
