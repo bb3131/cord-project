@@ -71,16 +71,7 @@ test('bot oluşturulur, sunucuya eklenir, mesaj alır ve gönderir; geçersiz an
   assert.equal((await botCall('POST', `/api/bot/v1/servers/${server.id}/channels/${channel.id}/messages`, { content: 'x' })).status, 403)
   // Özel botu başkası ekleyemez; yetkisiz üye de ekleyemez
   assert.equal((await guest('POST', `/api/developer/bots/${bot.id}/install`, { serverId: server.id })).status, 403)
-  // Sunucuda bot daveti kapalıyken sahibi bile ekleyemez
-  const refused = await owner('POST', `/api/developer/bots/${bot.id}/install`, { serverId: server.id })
-  assert.equal(refused.status, 403)
-  assert.equal((await refused.json()).code, 'BOT_INVITES_DISABLED')
-  // Yetkisiz üye ayarı açamaz; sahibi açar
-  assert.equal((await guest('PATCH', `/api/servers/${server.id}`, { allowBotInvites: true })).status, 403)
-  const opened = await owner('PATCH', `/api/servers/${server.id}`, { allowBotInvites: true })
-  assert.equal(opened.status, 200)
-  assert.equal((await opened.json()).server.allowBotInvites, true)
-  assert.equal((await guest('POST', `/api/developer/bots/${bot.id}/install`, { serverId: server.id })).status, 403)
+  // Sunucu sahibi bot davetine ayrıca izin vermeden ekleyebilir (eski "Bot davetine izin ver" anahtarı kaldırıldı)
   assert.equal((await owner('POST', `/api/developer/bots/${bot.id}/install`, { serverId: server.id })).status, 200)
 
   // Canlı olay: kullanıcı yazar, bot duyar ve yanıtlar

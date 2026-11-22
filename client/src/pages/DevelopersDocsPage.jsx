@@ -456,7 +456,7 @@ export default function DevelopersDocsPage() {
             <li><b>Tokeni kopyala.</b> Token yalnızca oluşturulduğunda bir kez gösterilir. Kaybedersen <i>Bot &gt; Tokeni sıfırla</i> ile yenisini üret; eskisi ve ona bağlı tüm bağlantılar anında kapanır.</li>
             <li><b>Tokeni sakla.</b> Botunun klasöründeki <code>.env</code> dosyasına yaz; bu dosyayı paylaşma ve git'e ekleme.</li>
             <li><b>Botu çalıştır.</b> Bot bağlanıp <code>dm:register</code> gönderdiği anda çevrimiçi görünür; bağlantı kesilince çevrimdışı olur.</li>
-            <li><b>Sunucuna davet et.</b> Portaldaki <i>OAuth2</i> bölümünden davet bağlantısını al. Sunucuda <i>Sunucu Ayarları &gt; Güvenlik Kurulumu &gt; Bot davetine izin ver</i> açık olmalı.</li>
+            <li><b>Sunucuna davet et.</b> Portaldaki <i>OAuth2</i> bölümünden davet bağlantısını al. Botu sunucu sahibi, yönetici ya da <i>Bot daveti</i> izni olan bir rolün sahibi ekleyebilir.</li>
           </ol>
           <Code label=".env">{'DUCKIE_BOT_TOKEN=buraya-tokenini-yapistir'}</Code>
           <Code label=".gitignore">{'.env\nnode_modules/'}</Code>
@@ -535,8 +535,7 @@ Authorization: Bot 4ec8db0cb471ae976b2bc093c2017c3e.XXXXXXXXXXXXXXXX`}</Code>
           <Code label="URL">{`${BASE}/oauth2/authorize?client_id=<BOT_KIMLIGI>&scope=bot%20applications.commands&permissions=manageMessages,kickMembers,banMembers`}</Code>
           <p>Bağlantıyı açan kişi giriş yapar, bir sunucu seçer ve <i>Yetkilendir</i> der. <code>permissions</code> verilmişse (virgülle ayrılmış izin adları, bkz. <a href="#izinler">İzinler</a>) sunucuda botun adını taşıyan, bota ait (<code>managed: true</code>, <code>{'tags: { botId }'}</code>) bir rol oluşturulur ve bota verilir. Ekleyen kişide olmayan izinler bu role yazılmaz. Bota ait rol, bot sunucudayken silinemez; bot atılınca veya yasaklanınca kendiliğinden silinir. <code>permissions</code> yoksa bot yalnızca <code>@everyone</code> rolüyle girer ve yöneticiler sonradan rol verir. Varsayılan izinleri portal yerine <code>{`PATCH ${V1}/applications/@me`}</code> ile <code>{'installParams: { scopes, permissions }'}</code> olarak da kaydedebilirsin. Ekleme şu koşullarla başarılı olur:</p>
           <Table head={['Koşul', 'Sağlanmazsa']} rows={[
-            ['allowBotInvites', 'Sunucuda "Bot davetine izin ver" kapalıysa 403 BOT_INVITES_DISABLED. Sunucu sahibi bile ekleyemez.'],
-            ['manageServer', 'Ekleyen kişinin sunucuyu yönetme (veya yönetici) yetkisi yoksa 403.'],
+            ['inviteBots', 'Ekleyen kişi sunucu sahibi, yönetici ya da "Bot daveti" (inviteBots) izinli bir rolün sahibi değilse 403 MISSING_INVITE_BOTS. @everyone rolüne bu izin verilemez.'],
             ['public', 'Bot herkese açık değilse yalnızca botun sahibi ekleyebilir; diğerleri için 404.'],
           ]} />
           <p>Sunucudan engellenmiş bot tekrar eklenemez. Uygulama silindiğinde bot tüm sunuculardan çıkarılır. Herkese açık botlar <a href="#dizin">Uygulama dizini</a>'nde listelenir.</p>
@@ -1307,7 +1306,7 @@ socket.onAny((event, payload, meta) => { if (meta?.seq) lastSeq = meta.seq })`}<
             ['40007', 'USER_BANNED', 'Kullanıcı bu sunucudan yasaklı'],
             ['40033', 'ALREADY_CROSSPOSTED', 'Mesaj zaten yayınlandı'],
             ['40060', 'INTERACTION_ALREADY_ACKNOWLEDGED', 'Etkileşime zaten yanıt verildi; followups kullan'],
-            ['50001', 'MISSING_ACCESS / BOT_INVITES_DISABLED / NOT_IN_VOICE', 'Erişim yok (bot daveti kapalı, ses kanalında değil …)'],
+            ['50001', 'MISSING_ACCESS / MISSING_INVITE_BOTS / NOT_IN_VOICE', 'Erişim yok (bot daveti izni yok, ses kanalında değil …)'],
             ['50004', 'WIDGET_DISABLED', 'Widget kapalı'],
             ['50007', 'CANNOT_DM_USER', 'Kullanıcıya DM gönderilemiyor'],
             ['50013', 'MISSING_PERMISSIONS / ROLE_HIERARCHY', 'İzin yok veya hedef rolün botunkine eşit/yüksek'],

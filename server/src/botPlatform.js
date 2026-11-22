@@ -992,7 +992,7 @@ export function emitServerDiff(previous, server) {
       const added = [...after].filter(id => !before.has(id)), removed = [...before].filter(id => !after.has(id))
       if (added.length || removed.length) events.push(['thread:members:update', { serverId, threadId: String(thread.id), memberCount: after.size, addedMemberIds: added, removedMemberIds: removed }])
     }
-    const pick = item => JSON.stringify([item.name, item.description, item.icon, item.banner, item.settings, item.access, item.allowBotInvites])
+    const pick = item => JSON.stringify([item.name, item.description, item.icon, item.banner, item.settings, item.access])
     if (pick(previous) !== pick(server)) events.push(['server:update', { serverId, name: server.name, description: server.description || '', icon: server.icon || null }])
   } else events.push(['server:create', { serverId, name: server.name }])
   for (const botId of bots) for (const [event, payload] of events) push(botId, event, payload)

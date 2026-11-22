@@ -69,7 +69,7 @@ import { createFollowup, createInteraction, createWebhook, deleteCommand, delete
 import { createStaffAccount, deleteStaffAccount, listStaffAccounts, requireCosmeticAdmin } from './auth.js'
 import { createCosmetic, deleteCosmetic, updateCosmetic, listCosmetics, serveCosmeticMedia, uploadCosmeticMedia } from './cosmeticCatalog.js'
 import { listAccountRecords, exportMyData, getPrivacySettings, setAdminBotDisabled, revokeSessions, updatePrivacySettings } from './auth.js'
-import { authenticateBot, authenticateBotSocketToken, createDeveloperBot, deleteDeveloperBot, getBotForInstall, getBotSelf, getPublicBotInfo, requireOwnedBot, listDeveloperBots, resetDeveloperBotToken, updateDeveloperBot } from './auth.js'
+import { authenticateBot, authenticateBotSocketToken, createDeveloperBot, deleteDeveloperBot, getBotForInstall, verifyUserTotp, getBotSelf, getPublicBotInfo, requireOwnedBot, listDeveloperBots, resetDeveloperBotToken, updateDeveloperBot } from './auth.js'
 import { getGifFavorites, getGifProviders, searchGifs, setGifFavorites } from './gifs.js'
 import { activityAuthorize, approveAuthorization, authenticateAppUser, cancelSubscription, consumeEntitlement, createExpression, createScheduledEvent, createThread, deleteExpression, deleteScheduledEvent, deleteThread, describeAuthorization, exchangeAppToken, getAppSettings, getAppStore, listActivityApps, listAuthorizedApps, listEntitlements, listExpressions, listScheduledEvents, listThreads, oauthConnections, oauthGuilds, oauthMe, purchaseSku, resetClientSecret, revokeAppToken, revokeAuthorizedApp, setEventInterest, setUserScanner, setVoiceMemberLookup, startActivity, stopActivity, updateAppSettings, updateExpression, updateScheduledEvent, updateThread } from './platformFeatures.js'
 import { attachBotSocket, deliverToBot, emitToMember, setGatewayRealtime } from './botGateway.js'
@@ -838,7 +838,7 @@ app.post('/users/@me/blocked/:userId', authenticate, safe(blockUser))
 app.delete('/users/@me/blocked/:userId', authenticate, safe(unblockUser))
 app.get('/users/@me/servers', authenticate, (req, _res, next) => { req.activeUserIds = activeUserIds(); req.profileForUser = getPublicUserById; next() }, safe(getJoinedServers))
 app.patch('/api/servers/:serverId/members/:userId', authenticate, safe(updateServerMember))
-app.delete('/api/servers/:serverId', authenticate, safe(deleteServer))
+app.delete('/api/servers/:serverId', authenticate, (req, _res, next) => { req.verifyTotp = verifyUserTotp; next() }, safe(deleteServer))
 app.post('/api/servers', authenticate, withServerContext, safe(createServerRecord))
 app.get('/api/servers/:serverId', authenticate, withServerContext, getServerRecord)
 app.patch('/api/servers/:serverId', authenticate, withServerContext, safe(updateServerRecord))
