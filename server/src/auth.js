@@ -962,9 +962,11 @@ export async function createAdminAccount(req, res) {
 }
 
 export function getAdminOverview(req, res) {
+  // E-posta adresleri yalnızca üye yönetimi veya e-posta yetkisi olan yöneticiye gider (rozet/bot yetkilisi görmez)
+  const seeEmails = hasAdminScope(req.authUser, 'uyeler') || hasAdminScope(req.authUser, 'eposta')
   const activeIds = req.activeUserIds || new Set()
   // Botlar üye listesinde değil, ayrı Botlar sekmesinde gösterilir
-  const users = database.users.filter(user => !user.isBot).map(user => ({ id: user.id, username: user.username, displayName: user.displayName, email: user.email, emailVerified: Boolean(user.emailVerified), badges: publicUser(user).badges, status: user.status || 'online', createdAt: user.createdAt, isAdmin: Boolean(user.isAdmin), active: activeIds.has(user.id), disabledAt: user.disabledAt || null, disabledReason: user.disabledReason || '' }))
+  const users = database.users.filter(user => !user.isBot).map(user => ({ id: user.id, username: user.username, displayName: user.displayName, ...(seeEmails ? { email: user.email } : {}), emailVerified: Boolean(user.emailVerified), badges: publicUser(user).badges, status: user.status || 'online', createdAt: user.createdAt, isAdmin: Boolean(user.isAdmin), active: activeIds.has(user.id), disabledAt: user.disabledAt || null, disabledReason: user.disabledReason || '' }))
   const bots = database.users.filter(user => user.isBot).map(bot => {
     const owner = database.users.find(user => user.id === bot.botOwnerId)
     return { id: bot.id, name: bot.displayName, username: bot.username, description: bot.bio || '', avatar: bot.avatar || null, avatarColor: bot.avatarColor || '#5865f2', public: Boolean(bot.botPublic), createdAt: bot.createdAt, online: activeIds.has(bot.id), disabledAt: bot.disabledAt || null, serverCount: getSharedServerIdsForMember(bot.id).length, commandCount: (bot.botCommands || []).length, owner: owner ? { id: owner.id, username: owner.username, displayName: owner.displayName } : null }
