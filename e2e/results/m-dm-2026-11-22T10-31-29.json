@@ -1,0 +1,36 @@
+{
+  "label": "m-dm",
+  "appSource": "çalışma ağacı (commit edilmemiş değişiklikler dahil)",
+  "live": false,
+  "target": null,
+  "startedAt": "2026-11-22T10:31:29.982Z",
+  "quick": false,
+  "leak": null,
+  "leakSim": false,
+  "durations": {
+    "qualitySample": 60,
+    "liveSample": 10,
+    "freeze": 180,
+    "throttled": 90,
+    "churnCycles": 10,
+    "ttffClicks": 12,
+    "envelopeMs": 8000,
+    "mediaSample": 60
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "E": {
+      "perPhase": []
+    }
+  },
+  "errors": [
+    "page.goto: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:61676/login\", waiting until \"load\"\u001b[22m\n\n    at login (C:\\Projects\\cord\\e2e\\run.mjs:295:14)\n    at dmE2eeScenario (C:\\Projects\\cord\\e2e\\run.mjs:646:40)\n    at async file:///C:/Projects/cord/e2e/run.mjs:861:27"
+  ],
+  "streamDrops": [],
+  "finishedAt": "2026-11-22T10:34:07.998Z"
+}

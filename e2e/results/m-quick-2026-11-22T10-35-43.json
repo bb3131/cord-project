@@ -1,0 +1,63 @@
+{
+  "label": "m-quick",
+  "appSource": "çalışma ağacı (commit edilmemiş değişiklikler dahil)",
+  "live": false,
+  "target": null,
+  "startedAt": "2026-11-22T10:35:43.395Z",
+  "quick": true,
+  "leak": null,
+  "leakSim": false,
+  "durations": {
+    "qualitySample": 15,
+    "liveSample": 6,
+    "freeze": 30,
+    "throttled": 20,
+    "churnCycles": 4,
+    "ttffClicks": 6,
+    "envelopeMs": 8000,
+    "mediaSample": 20
+  },
+  "host": {
+    "platform": "win32 10.0.19045",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz",
+    "memGB": 15.9
+  },
+  "scenarios": {
+    "E": {
+      "perPhase": [
+        {
+          "phase": "init",
+          "samples": 2,
+          "S": {
+            "cpuCorePctAvg": 11.9,
+            "cpuCorePctMax": 16.5,
+            "cpuTotalPctAvg": 1.5,
+            "memMBAvg": 376,
+            "memMBMax": 387
+          },
+          "A": {
+            "cpuCorePctAvg": 0.1,
+            "cpuCorePctMax": 0.2,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 296,
+            "memMBMax": 296
+          },
+          "B": {
+            "cpuCorePctAvg": 0,
+            "cpuCorePctMax": 0,
+            "cpuTotalPctAvg": 0,
+            "memMBAvg": 296,
+            "memMBMax": 297
+          }
+        }
+      ]
+    }
+  },
+  "errors": [
+    "page.goto: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:61829/login\", waiting until \"load\"\u001b[22m\n\n    at login (C:\\Projects\\cord\\e2e\\run.mjs:295:14)\n    at C:\\Projects\\cord\\e2e\\run.mjs:869:11"
+  ],
+  "browser": "159.0.8154.6",
+  "streamDrops": [],
+  "finishedAt": "2026-11-22T10:36:47.715Z"
+}

@@ -1,0 +1,6 @@
+10:35:51 sunucu 61795 istemci http://127.0.0.1:61829
+10:36:44 HATA page.goto: Timeout 30000ms exceeded.
+Call log:
+[2m  - navigating to "http://127.0.0.1:61829/login", waiting until "load"[22m
+
+10:36:59 rapor: C:\Projects\cord\e2e\results\m-quick-2026-11-22T10-35-43.md | başarısız kontrol: 0

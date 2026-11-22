@@ -1,0 +1,9 @@
+10:31:37 sunucu 61650 istemci http://127.0.0.1:61676
+10:33:04 A sayfa: http://127.0.0.1:61676/login 
+10:33:35 B sayfa: about:blank 
+10:34:05 S sayfa: about:blank 
+10:34:07 HATA page.goto: Timeout 30000ms exceeded.
+Call log:
+[2m  - navigating to "http://127.0.0.1:61676/login", waiting until "load"[22m
+
+10:34:09 rapor: C:\Projects\cord\e2e\results\m-dm-2026-11-22T10-31-29.md | başarısız kontrol: 0
