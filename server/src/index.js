@@ -66,7 +66,7 @@ import { sendSystemDirectMessage } from './directMessages.js'
 import { markDirectMessagesRead, decideDirectMessageRequest, deleteDirectMessage, editDirectMessage, getDirectMessageInbox, getDirectMessageRequests, getDirectMessages, sendDirectMessage, sendDirectMessageRequest } from './directMessages.js'
 import { endPoll, votePoll, addMessageReaction, bulkDeleteChannelMessages, deleteChannelMessage, editChannelMessage, getChannelMessages, getPinnedMessages, removeMessageReaction, searchChannelMessages, sendChannelMessage, setMessagePinned, setMessageRealtime } from './channelMessages.js'
 import { createFollowup, createInteraction, createWebhook, deleteCommand, deleteOriginalResponse, deleteWebhook, editOriginalResponse, emitServerDiff, executeWebhook, getApplicationDirectory, getAuditLog, getChannelCommands, listCommands, listWebhooks, overwriteCommands, respondToInteraction, setPlatformRealtime, setWebhookLookup, updateWebhook, upsertCommand } from './botPlatform.js'
-import { createStaffAccount, deleteStaffAccount, listStaffAccounts, requireCosmeticAdmin } from './auth.js'
+import { createStaffAccount, deleteStaffAccount, getAdminMe, listStaffAccounts, updateStaffScopes } from './auth.js'
 import { createCosmetic, deleteCosmetic, updateCosmetic, listCosmetics, serveCosmeticMedia, uploadCosmeticMedia } from './cosmeticCatalog.js'
 import { listAccountRecords, exportMyData, getPrivacySettings, setAdminBotDisabled, revokeSessions, updatePrivacySettings } from './auth.js'
 import { authenticateBot, authenticateBotSocketToken, createDeveloperBot, deleteDeveloperBot, getBotForInstall, getBotSelf, getPublicBotInfo, requireOwnedBot, listDeveloperBots, resetDeveloperBotToken, updateDeveloperBot } from './auth.js'
@@ -678,69 +678,71 @@ req.activeUserIds = activeUserIds()
 	}
 	next()
 }
-app.get('/api/admin/overview', authenticate, requireAdmin, addAdminPresence, safe(getAdminOverview))
+app.get('/api/admin/overview', authenticate, requireAdmin(['genel', 'uyeler', 'botlar', 'rozetler', 'eposta']), addAdminPresence, safe(getAdminOverview))
 app.get('/api/badges', safe(getBadgeCatalog))
 app.get('/api/badges/media/:id', safe(serveBadgeMedia))
 // Kalkan durumu ve elle yasak / yasak kaldırma (yönetici)
-app.get('/api/admin/shield', authenticate, requireAdmin, (_req, res) => res.set('Cache-Control', 'no-store').json(shield.stats()))
-app.post('/api/admin/shield/unban', authenticate, requireAdmin, (req, res) => res.json({ ok: shield.unban(String(req.body?.ip || '')) }))
-app.post('/api/admin/shield/ban', authenticate, requireAdmin, (req, res) => {
+app.get('/api/admin/shield', authenticate, requireAdmin('kalkan'), (_req, res) => res.set('Cache-Control', 'no-store').json(shield.stats()))
+app.post('/api/admin/shield/unban', authenticate, requireAdmin('kalkan'), (req, res) => res.json({ ok: shield.unban(String(req.body?.ip || '')) }))
+app.post('/api/admin/shield/ban', authenticate, requireAdmin('kalkan'), (req, res) => {
 	const ip = String(req.body?.ip || '').trim()
 	if (!/^[0-9a-f:.]{3,45}$/i.test(ip)) return res.status(400).json({ message: 'Geçerli bir IP adresi gir.' })
 	shield.ban(ip, Math.max(1, Math.min(10_080, Number(req.body?.minutes) || 60)))
 	res.json({ ok: true })
 })
-app.patch('/api/admin/bots/:botId', authenticate, requireAdmin, (req, _res, next) => { req.disconnectUser = userId => disconnectUserSockets(userId); next() }, safe(setAdminBotDisabled))
-app.post('/api/admin/badges', authenticate, requireAdmin, express.raw({ type: ['image/png', 'image/webp'], limit: '2mb' }), safe(createAdminBadge))
-app.delete('/api/admin/badges/:badgeId', authenticate, requireAdmin, safe(deleteAdminBadge))
-app.get('/api/admin/servers', authenticate, requireAdmin, addAdminPresence, safe(getAdminServers))
-app.patch('/api/admin/servers/:serverId/verified', authenticate, requireAdmin, safe(async (req, res) => {
+app.patch('/api/admin/bots/:botId', authenticate, requireAdmin('botlar'), (req, _res, next) => { req.disconnectUser = userId => disconnectUserSockets(userId); next() }, safe(setAdminBotDisabled))
+app.post('/api/admin/badges', authenticate, requireAdmin('rozetler'), express.raw({ type: ['image/png', 'image/webp'], limit: '2mb' }), safe(createAdminBadge))
+app.delete('/api/admin/badges/:badgeId', authenticate, requireAdmin('rozetler'), safe(deleteAdminBadge))
+app.get('/api/admin/servers', authenticate, requireAdmin(['sunucular', 'resmi_sunucu']), addAdminPresence, safe(getAdminServers))
+app.patch('/api/admin/servers/:serverId/verified', authenticate, requireAdmin('sunucular'), safe(async (req, res) => {
 	await updateAdminServerVerification(req, res)
 	if (res.statusCode >= 400 || req.body?.verified !== true) return
 	// Yalnızca sunucu sahibine bildirim gider; aynı sunucu için bir kez
 	const server = getCanonicalServer(req.params.serverId)
 	if (server?.ownerId && !server.isOfficial) await sendSystemDirectMessage(String(server.ownerId), `${server.name} sunucun Duckie tarafından doğrulandı. Doğrulanmış sunucu rozeti artık sunucu adının yanında görünüyor.`, io, `server-verified:${server.id}`).catch(error => console.error('[servers] verification DM failed:', error))
 }))
-app.get('/api/admin/servers/official', authenticate, requireAdmin, safe(getAdminOfficialServer))
+app.get('/api/admin/servers/official', authenticate, requireAdmin('resmi_sunucu'), safe(getAdminOfficialServer))
 const withServerContext = (req, _res, next) => { req.activeUserIds = activeUserIds(); req.profileForUser = getPublicUserById; next() }
 app.get('/api/discover/servers', authenticate, withServerContext, safe(getDiscoverableServers))
 app.post('/api/discover/servers/:serverId/join', authenticate, safe(joinDiscoverableServer))
-app.post('/api/admin/servers', authenticate, requireAdmin, safe(createAdminServer))
-app.patch('/api/admin/servers/official', authenticate, requireAdmin, safe(updateAdminOfficialServer))
-app.get('/api/admin/announcements', authenticate, requireAdmin, safe(listAdminAnnouncements))
-app.post('/api/admin/announcements', authenticate, requireAdmin, safe(createAnnouncement))
-app.delete('/api/admin/announcements/:id', authenticate, requireAdmin, safe(deleteAnnouncement))
-app.get('/api/admin/changelogs', authenticate, requireAdmin, safe(listAdminChangelogs))
-app.post('/api/admin/changelogs', authenticate, requireAdmin, safe(createChangelog))
-app.get('/api/admin/suggestions', authenticate, requireAdmin, safe(listAdminSuggestions))
-app.patch('/api/admin/suggestions/:id', authenticate, requireAdmin, safe((req, res) => decideSuggestion(req, res, io)))
-app.get('/api/admin/bot-settings', authenticate, requireAdmin, safe(getAdminBotSettings))
-app.patch('/api/admin/bot-settings', authenticate, requireAdmin, safe(updateAdminBotSettings))
+app.post('/api/admin/servers', authenticate, requireAdmin('resmi_sunucu'), safe(createAdminServer))
+app.patch('/api/admin/servers/official', authenticate, requireAdmin('resmi_sunucu'), safe(updateAdminOfficialServer))
+app.get('/api/admin/announcements', authenticate, requireAdmin('duyurular'), safe(listAdminAnnouncements))
+app.post('/api/admin/announcements', authenticate, requireAdmin('duyurular'), safe(createAnnouncement))
+app.delete('/api/admin/announcements/:id', authenticate, requireAdmin('duyurular'), safe(deleteAnnouncement))
+app.get('/api/admin/changelogs', authenticate, requireAdmin('yamalar'), safe(listAdminChangelogs))
+app.post('/api/admin/changelogs', authenticate, requireAdmin('yamalar'), safe(createChangelog))
+app.get('/api/admin/suggestions', authenticate, requireAdmin('oneriler'), safe(listAdminSuggestions))
+app.patch('/api/admin/suggestions/:id', authenticate, requireAdmin('oneriler'), safe((req, res) => decideSuggestion(req, res, io)))
+app.get('/api/admin/bot-settings', authenticate, requireAdmin('duckie_botu'), safe(getAdminBotSettings))
+app.patch('/api/admin/bot-settings', authenticate, requireAdmin('duckie_botu'), safe(updateAdminBotSettings))
 app.get('/api/nameplates', safe(listNameplates))
 app.get('/api/nameplates/media/:filename', safe(serveNameplateVideo))
-app.post('/api/admin/nameplates/media', authenticate, requireCosmeticAdmin, express.raw({ type: NAMEPLATE_UPLOAD_TYPES, limit: '25mb' }), safe(uploadNameplateVideo))
-app.post('/api/admin/nameplates', authenticate, requireCosmeticAdmin, safe(createNameplate))
-app.patch('/api/admin/nameplates/:id', authenticate, requireCosmeticAdmin, safe(updateNameplate))
-app.delete('/api/admin/nameplates/:id', authenticate, requireCosmeticAdmin, safe(deleteNameplate))
+app.post('/api/admin/nameplates/media', authenticate, requireAdmin('kozmetik'), express.raw({ type: NAMEPLATE_UPLOAD_TYPES, limit: '25mb' }), safe(uploadNameplateVideo))
+app.post('/api/admin/nameplates', authenticate, requireAdmin('kozmetik'), safe(createNameplate))
+app.patch('/api/admin/nameplates/:id', authenticate, requireAdmin('kozmetik'), safe(updateNameplate))
+app.delete('/api/admin/nameplates/:id', authenticate, requireAdmin('kozmetik'), safe(deleteNameplate))
 // Avatar dekorasyonları ve profil efektleri (kısıtlı yönetici de ekleyebilir)
 app.get('/api/cosmetics', safe(listCosmetics))
 app.get('/api/cosmetics/media/:filename', safe(serveCosmeticMedia))
-app.post('/api/admin/cosmetics/media', authenticate, requireCosmeticAdmin, express.raw({ type: ['image/png', 'image/gif', 'image/webp', 'video/webm', 'video/mp4'], limit: '10mb' }), safe(uploadCosmeticMedia))
-app.post('/api/admin/cosmetics', authenticate, requireCosmeticAdmin, safe(createCosmetic))
-app.patch('/api/admin/cosmetics/:id', authenticate, requireCosmeticAdmin, safe(updateCosmetic))
-app.delete('/api/admin/cosmetics/:id', authenticate, requireCosmeticAdmin, safe(deleteCosmetic))
+app.post('/api/admin/cosmetics/media', authenticate, requireAdmin('kozmetik'), express.raw({ type: ['image/png', 'image/gif', 'image/webp', 'video/webm', 'video/mp4'], limit: '10mb' }), safe(uploadCosmeticMedia))
+app.post('/api/admin/cosmetics', authenticate, requireAdmin('kozmetik'), safe(createCosmetic))
+app.patch('/api/admin/cosmetics/:id', authenticate, requireAdmin('kozmetik'), safe(updateCosmetic))
+app.delete('/api/admin/cosmetics/:id', authenticate, requireAdmin('kozmetik'), safe(deleteCosmetic))
 // Kısıtlı yönetici hesapları (yalnızca tam yönetici)
-app.get('/api/admin/staff', authenticate, requireAdmin, safe(listStaffAccounts))
-app.post('/api/admin/staff', authenticate, requireAdmin, safe(createStaffAccount))
-app.delete('/api/admin/staff/:staffId', authenticate, requireAdmin, safe(deleteStaffAccount))
+app.get('/api/admin/staff', authenticate, requireAdmin('yoneticiler'), safe(listStaffAccounts))
+app.post('/api/admin/staff', authenticate, requireAdmin('yoneticiler'), safe(createStaffAccount))
+app.patch('/api/admin/staff/:staffId', authenticate, requireAdmin('yoneticiler'), safe(updateStaffScopes))
+app.get('/api/admin/me', authenticate, getAdminMe)
+app.delete('/api/admin/staff/:staffId', authenticate, requireAdmin('yoneticiler'), safe(deleteStaffAccount))
 app.get('/api/announcements', authenticate, safe(getAnnouncements))
 app.get('/api/changelogs', authenticate, safe(getChangelogs))
 app.post('/api/admin/create-account', safe(createAdminAccount))
-app.patch('/api/admin/users/:userId', authenticate, requireAdmin, safe(setAdminUserState))
-app.get('/api/admin/operations', authenticate, requireAdmin, createOperationsHandler({ voiceRooms, io, turnAvailable }))
-app.get('/api/admin/warn-categories', authenticate, requireAdmin, (_req, res) => res.json({ categories: SITE_WARN_CATEGORIES }))
-app.get('/api/admin/users/:userId/info', authenticate, requireAdmin, (req, _res, next) => { req.activeUserIds = activeUserIds(); req.serverIdsFor = getSharedServerIdsForMember; next() }, getAdminUserInfo)
-app.post('/api/admin/users/:userId/warn', authenticate, requireAdmin, safe(async (req, res) => {
+app.patch('/api/admin/users/:userId', authenticate, requireAdmin('uyeler'), safe(setAdminUserState))
+app.get('/api/admin/operations', authenticate, requireAdmin('genel'), createOperationsHandler({ voiceRooms, io, turnAvailable }))
+app.get('/api/admin/warn-categories', authenticate, requireAdmin('uyeler'), (_req, res) => res.json({ categories: SITE_WARN_CATEGORIES }))
+app.get('/api/admin/users/:userId/info', authenticate, requireAdmin('uyeler'), (req, _res, next) => { req.activeUserIds = activeUserIds(); req.serverIdsFor = getSharedServerIdsForMember; next() }, getAdminUserInfo)
+app.post('/api/admin/users/:userId/warn', authenticate, requireAdmin('uyeler'), safe(async (req, res) => {
 	await warnAdminUser(req, res)
 	const issued = req.issuedWarning
 	if (!issued) return
@@ -774,13 +776,13 @@ app.get('/api/support/tickets', authenticate, support.listMine)
 app.post('/api/support/tickets', authenticate, safe(support.create))
 app.get('/api/support/tickets/:id', authenticate, support.getMine)
 app.post('/api/support/appeal', safe(support.appeal))
-app.get('/api/admin/support/tickets', authenticate, requireAdmin, support.adminList)
-app.get('/api/admin/support/tickets/:id', authenticate, requireAdmin, support.adminGet)
-app.post('/api/admin/support/tickets/:id/messages', authenticate, requireAdmin, safe(support.adminReply))
-app.patch('/api/admin/support/tickets/:id', authenticate, requireAdmin, safe(support.adminSetStatus))
-app.get('/api/admin/email-campaigns', authenticate, requireAdmin, listEmailCampaigns)
-app.post('/api/admin/email-campaigns', authenticate, requireAdmin, safe(createEmailCampaignHandler({ getRecipients: getEmailRecipients })))
-app.patch('/api/admin/users/:userId/badges', authenticate, requireAdmin, safe(async (req, res) => {
+app.get('/api/admin/support/tickets', authenticate, requireAdmin('destek'), support.adminList)
+app.get('/api/admin/support/tickets/:id', authenticate, requireAdmin('destek'), support.adminGet)
+app.post('/api/admin/support/tickets/:id/messages', authenticate, requireAdmin('destek'), safe(support.adminReply))
+app.patch('/api/admin/support/tickets/:id', authenticate, requireAdmin('destek'), safe(support.adminSetStatus))
+app.get('/api/admin/email-campaigns', authenticate, requireAdmin('eposta'), listEmailCampaigns)
+app.post('/api/admin/email-campaigns', authenticate, requireAdmin('eposta'), safe(createEmailCampaignHandler({ getRecipients: getEmailRecipients })))
+app.patch('/api/admin/users/:userId/badges', authenticate, requireAdmin('rozetler'), safe(async (req, res) => {
 	await setAdminUserBadges(req, res)
 	const changes = req.badgeChanges
 	if (res.statusCode >= 400 || !changes) return
@@ -790,7 +792,7 @@ app.patch('/api/admin/users/:userId/badges', authenticate, requireAdmin, safe(as
 	if (changes.granted.length || changes.removed.length) { broadcastPresence(changes.userId); io.to(`user:${changes.userId}`).emit('economy:updated', economySnapshot(changes.userId)) }
 }))
 // Yönetici panelinden bir üyeye DuckCoin gönderme. Üyeye Duckie botu DM ile haber verir.
-app.post('/api/admin/users/:userId/coins', authenticate, requireAdmin, safe(async (req, res) => {
+app.post('/api/admin/users/:userId/coins', authenticate, requireAdmin('uyeler'), safe(async (req, res) => {
 	const target = getPublicUserById(req.params.userId)
 	if (!target) return res.status(404).json({ message: 'Üye bulunamadı.' })
 	const result = adminGrantCoins(target.id, req.body?.amount)
@@ -808,7 +810,9 @@ app.post('/api/admin/login', safe(adminLogin))
 app.post('/api/admin/complete-login', safe(completeLogin))
 app.post('/api/admin/logout', authenticate, (req, _res, next) => { req.notifyPresence = broadcastPresence; next() }, safe(logoutAndDisconnect))
 app.put('/users/@me/media/:kind', authenticate, express.raw({ type: ['image/*', 'video/*'], limit: '8mb' }), safe(uploadProfileMedia))
-app.put('/api/admin/profile-media/:ownerId/:kind', authenticate, requireAdmin, express.raw({ type: ['image/*', 'video/*'], limit: '8mb' }), safe(uploadAdminProfileMedia))
+// Bot profili Duckie botu, resmi sunucu simgesi resmi sunucu bölümüne aittir; başka sahipler kök yetki ister
+const requireProfileMediaScope = (req, res, next) => requireAdmin(req.params.ownerId === 'duckie-system-bot' ? 'duckie_botu' : String(req.params.ownerId || '').startsWith('duckie-server-') ? 'resmi_sunucu' : '*')(req, res, next)
+app.put('/api/admin/profile-media/:ownerId/:kind', authenticate, requireProfileMediaScope, express.raw({ type: ['image/*', 'video/*'], limit: '8mb' }), safe(uploadAdminProfileMedia))
 app.get('/users/:userId/media/:kind/:filename', safe(getProfileMedia))
 app.get('/users/:userId/profile-summary', authenticate, (req, _res, next) => { req.serverIdsFor = getSharedServerIdsForMember; req.serverFor = getSharedServerForMember; next() }, getProfileSummary)
 app.post('/api/servers/:serverId/channels/:channelId/attachments', authenticate, express.raw({ type: ['image/*', 'video/*', 'audio/*'], limit: '40mb' }), safe(uploadMessageMedia))
