@@ -316,6 +316,6 @@ export async function sendDuckieDmMessage(req, res, io) {
     io?.to(`user:${peerId}`).emit('message:new', { kind: 'dm', userId: req.oauthUserId, message })
     res.set('Cache-Control', 'no-store').status(201).json({ message })
   } catch (error) {
-    oauthError(res, error.status || 500, error.status === 403 ? 'access_denied' : error.status === 400 ? 'invalid_request' : 'server_error', error.message || 'Message could not be sent.')
+    oauthError(res, error.status || 500, error.code || (error.status === 403 ? 'access_denied' : error.status === 400 ? 'invalid_request' : 'server_error'), error.message || 'Message could not be sent.')
   }
 }

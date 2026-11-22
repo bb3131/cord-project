@@ -11,7 +11,7 @@ import { replaceFileAtomically } from './filePersistence.js'
 import { dataFile } from './dataStorage.js'
 import { createDmRequest, decideDmRequest, hasAcceptedDmRequest, listDmRequests } from './dmRequests.js'
 import { messageLengthError } from './messageLimits.js'
-import { e2eeRequiredBetween, validateDmEnvelope } from './e2ee.js'
+import { e2eeRequiredBetween, pendingRecipientsOf, validateDmEnvelope, validateRecipientAddition } from './e2ee.js'
 
 const dataPath = process.env.DUCKIE_DM_FILE || dataFile('direct-messages.json')
 const botProfilePath = dataFile('duckie-bot-profile.json')
@@ -180,7 +180,7 @@ export async function decideDirectMessageRequest(req, res, io) {
     const sender = getPublicUserById(request.senderId)
     if (sender && (request.body || request.e2ee)) {
       const key = conversationKey(request.senderId, req.authUser.id)
-      message = { id: `${Date.now()}-${randomUUID()}`, author: { id: sender.id, username: sender.username, displayName: sender.displayName || sender.username, avatar: sender.avatar || null, avatarMediaKey: sender.avatarMediaKey || null, avatarMediaType: sender.avatarMediaType || '', avatarColor: sender.avatarColor || '#5865f2' }, content: request.e2ee ? '' : request.body, ...(request.e2ee ? { e2ee: request.e2ee } : {}), attachments: [], mentionIds: [], replyTo: null, timestamp: new Date(request.createdAt).toISOString() }
+      message = { id: `${Date.now()}-${randomUUID()}`, author: { id: sender.id, username: sender.username, displayName: sender.displayName || sender.username, avatar: sender.avatar || null, avatarMediaKey: sender.avatarMediaKey || null, avatarMediaType: sender.avatarMediaType || '', avatarColor: sender.avatarColor || '#5865f2' }, content: request.e2ee ? '' : request.body, ...(request.e2ee ? { e2ee: request.e2ee, ...pendingField(request.e2ee, [req.authUser.id]) } : {}), attachments: [], mentionIds: [], replyTo: null, timestamp: new Date(request.createdAt).toISOString() }
       conversations[key] ||= { users: [request.senderId, req.authUser.id], messages: [] }
       conversations[key].messages.push(message)
       void persist().catch(error => console.error('[direct-messages] accepted request persistence failed:', error?.message || error))
@@ -279,6 +279,13 @@ export async function sendFederatedDirectMessage(userId, peerId, content) {
     error.status = 403
     throw error
   }
+  // OAuth uygulamaları zarf üretemez: şifreli sohbete düz metin yazamaz
+  if (e2eeRequiredBetween(userId, peerId)) {
+    const error = new Error('This conversation is end-to-end encrypted; plaintext messages cannot be sent through the API.')
+    error.status = 409
+    error.code = 'e2ee_required'
+    throw error
+  }
   const normalizedContent = String(content || '').trim()
   if (!normalizedContent || messageLengthError(normalizedContent)) {
     const error = new Error(messageLengthError(normalizedContent) || 'Mesaj boş olamaz.')
@@ -324,7 +331,7 @@ export async function sendDirectMessage(req, res, io) {
     const attachments = await validateMessageMedia(attachmentIds, req, { kind: 'dm', peerId: friendId }, { e2ee: true })
     if (!attachments) return res.status(400).json({ message: 'Eklerden biri geçersiz veya bu DM için şifreli olarak yüklenmemiş.' })
     const replyId = req.body?.replyTo && typeof req.body.replyTo === 'object' ? String(req.body.replyTo.id || '').slice(0, 100) : ''
-    return storeUserDirectMessage(req, res, io, friendId, { content: '', attachments, e2ee, mentionIds: [], replyTo: replyId ? { id: replyId } : null })
+    return storeUserDirectMessage(req, res, io, friendId, { content: '', attachments, e2ee, ...pendingField(e2ee, [friendId]), mentionIds: [], replyTo: replyId ? { id: replyId } : null })
   }
   if (e2eeRequiredBetween(req.authUser.id, friendId)) return res.status(409).json({ message: 'Bu sohbet uçtan uca şifreli. Mesaj göndermek için şifreli mesaj anahtarlarını aç.', code: 'E2EE_REQUIRED' })
   const content = String(req.body?.content || '').trim()
@@ -386,9 +393,11 @@ export async function editDirectMessage(req, res) {
     if (!message.e2ee || req.body?.e2ee === undefined) return res.status(400).json({ message: 'Şifreli mesaj yalnızca yeniden şifrelenerek düzenlenebilir.', code: 'E2EE_EDIT' })
     let e2ee
     try { e2ee = validateDmEnvelope(req.body.e2ee, req.authUser.id, friendId) } catch (error) { return res.status(error.status || 400).json({ message: error.message, code: error.code }) }
-    const previous = { e2ee: message.e2ee, edited: message.edited }
+    const previous = { e2ee: message.e2ee, edited: message.edited, pendingRecipients: message.pendingRecipients }
     message.e2ee = e2ee
     message.edited = true
+    delete message.pendingRecipients
+    Object.assign(message, pendingField(e2ee, [friendId]))
     try {
       await persist()
       return res.json({ message })
@@ -429,6 +438,45 @@ export async function deleteDirectMessage(req, res) {
     conversation.messages.splice(index, 0, message)
     res.status(500).json({ message: 'Mesaj silinemedi.' })
   }
+}
+
+// ---- Uçtan uca şifreleme: bekleyen alıcılar
+// Karşı tarafın henüz anahtarı yokken gönderilen şifreli mesaj yalnızca gönderene şifrelenir ve
+// pendingRecipients ile işaretlenir. Karşı taraf anahtar oluşturunca (e2ee:keys-ready) gönderenin
+// istemcisi içerik anahtarını ona da mühürler ve buraya "alıcı ekle" güncellemesi gönderir.
+function pendingField(envelope, peerIds) {
+  const pending = pendingRecipientsOf(envelope, peerIds)
+  return pending.length ? { pendingRecipients: pending } : {}
+}
+
+export async function resealDirectMessage(req, res, io) {
+  const friendId = String(req.params.userId || '')
+  const conversation = conversations[conversationKey(req.authUser.id, friendId)]
+  if (!conversation?.users?.includes(req.authUser.id) || !conversation.users.includes(friendId)) return res.status(404).json({ message: 'Konuşma bulunamadı.' })
+  const message = conversation.messages.find(item => item.id === req.params.messageId)
+  if (!message) return res.status(404).json({ message: 'Mesaj bulunamadı.' })
+  if (message.author?.id !== req.authUser.id) return res.status(403).json({ message: 'Yalnızca mesajı gönderen alıcı ekleyebilir.', code: 'E2EE_SENDER_MISMATCH' })
+  if (!message.e2ee || !message.pendingRecipients?.length) return res.status(409).json({ message: 'Bu mesajda bekleyen alıcı yok.', code: 'E2EE_NOT_PENDING' })
+  let result
+  try { result = await validateRecipientAddition(message.e2ee, req.body?.e2ee, { senderId: req.authUser.id, pending: message.pendingRecipients }) } catch (error) { return res.status(error.status || 400).json({ message: error.message, code: error.code }) }
+  const previous = { e2ee: message.e2ee, pendingRecipients: message.pendingRecipients }
+  message.e2ee = result.envelope
+  if (result.pending.length) message.pendingRecipients = result.pending
+  else delete message.pendingRecipients
+  try { await persist() } catch {
+    Object.assign(message, previous)
+    return res.status(500).json({ message: 'Alıcı eklenemedi.' })
+  }
+  io?.to(`user:${friendId}`).emit('message:update', { kind: 'dm', userId: req.authUser.id, message })
+  io?.to(`user:${req.authUser.id}`).emit('message:update', { kind: 'dm', userId: friendId, message })
+  res.json({ message })
+}
+
+// İlk anahtar kurulumu: kullanıcının DM ortaklarına haber verilir; çevrimiçi istemcileri bekleyen mesajları yeniden mühürler
+export function notifyE2eeKeysReady(userId, io) {
+  const peers = new Set(Object.values(conversations).filter(conversation => conversation.users?.includes(userId)).map(conversation => conversation.users.find(id => id !== userId)).filter(id => id && !getBotRecord(id)))
+  for (const peerId of peers) io?.to(`user:${peerId}`).emit('e2ee:keys-ready', { userId })
+  return [...peers]
 }
 
 // ---- Görüldü bilgisi

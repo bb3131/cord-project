@@ -89,15 +89,65 @@ export function validateEnvelope(envelope, { senderId, senderVersion, recipients
 
 export const e2eeVersionOf = userId => getAccountRecord(String(userId))?.e2ee?.version || 0
 
-// Her iki taraf da anahtar oluşturduysa düz metin DM kabul edilmez (bot DM'leri hariç).
-export const e2eeRequiredBetween = (leftId, rightId) => !getBotRecord(leftId) && !getBotRecord(rightId) && e2eeVersionOf(leftId) > 0 && e2eeVersionOf(rightId) > 0
+// Taraflardan BİRİNİN anahtarı varsa sohbet uçtan uca şifrelidir ve düz metin DM kabul edilmez
+// (bot DM'leri hariç). Anahtarı olmayan taraf "bekleyen alıcı" olur; bkz. validateDmEnvelope.
+export const e2eeRequiredBetween = (leftId, rightId) => !getBotRecord(leftId) && !getBotRecord(rightId) && (e2eeVersionOf(leftId) > 0 || e2eeVersionOf(rightId) > 0)
 
+// Gönderenin anahtarı şarttır. Karşı tarafın anahtarı varsa zarf ikisine, yoksa yalnızca gönderene
+// şifrelenir; karşı taraf anahtar oluşturunca gönderen içerik anahtarını ona da mühürler (validateRecipientAddition).
 export function validateDmEnvelope(envelope, senderId, peerId) {
   if (getBotRecord(peerId) || getBotRecord(senderId)) throw fail('Botlar şifreli mesajları okuyamaz; bu sohbet şifrelenmez.', 400, 'E2EE_BOT')
   const senderVersion = e2eeVersionOf(senderId)
   const peerVersion = e2eeVersionOf(peerId)
-  if (!senderVersion || !peerVersion) throw fail('Şifreli mesaj için iki tarafın da anahtarı olmalı.', 409, 'E2EE_NO_KEYS')
-  return validateEnvelope(envelope, { senderId, senderVersion, recipients: new Map([[senderId, senderVersion], [peerId, peerVersion]]) })
+  if (!senderVersion) throw fail('Şifreli mesaj göndermek için önce şifreli mesaj anahtarlarını aç.', 409, 'E2EE_NO_KEYS')
+  const recipients = new Map([[senderId, senderVersion]])
+  if (peerVersion) recipients.set(peerId, peerVersion)
+  return validateEnvelope(envelope, { senderId, senderVersion, recipients })
+}
+
+// Zarfta girdisi olmayan sohbet katılımcıları: anahtar oluşturunca gönderen onlara yeniden mühürler
+export const pendingRecipientsOf = (envelope, userIds) => userIds.filter(id => !envelope.keys.some(item => item.to === id))
+
+// İstemcideki envelopeSigningBytes ile bayt bayt aynı (client/src/utils/e2ee/core.js)
+const envelopeSigningBytes = envelope => Buffer.from(JSON.stringify([
+  'duckie-e2ee-sig:v1', envelope.v, envelope.sender, envelope.skv, envelope.iv, envelope.ct,
+  envelope.keys.map(item => [item.to, item.kv, item.epk.x, item.epk.y, item.iv, item.wk]),
+]))
+async function verifyEnvelopeSignature(envelope, signJwk) {
+  try {
+    const key = await globalThis.crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: signJwk.x, y: signJwk.y }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
+    return await globalThis.crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, Buffer.from(envelope.sig, 'base64url'), envelopeSigningBytes(envelope))
+  } catch { return false }
+}
+
+// "Alıcı ekle" güncellemesi: şifreli içerik (v, skv, iv, ct) ve mevcut alıcı girdileri aynen kalır; yalnızca
+// bekleyen ve artık anahtarı olan kullanıcılar için yeni girdi eklenir. Gönderen güncellenmiş zarfı güncel
+// imza anahtarıyla yeniden imzalar ve imza burada doğrulanır. Dönen: { envelope, pending }
+export async function validateRecipientAddition(stored, next, { senderId, pending }) {
+  if (!plainObject(next)) throw fail('Şifreli mesaj zarfı geçersiz.')
+  if (Buffer.byteLength(JSON.stringify(next)) > MAX_ENVELOPE_BYTES) throw fail('Şifreli mesaj çok büyük.', 413, 'E2EE_TOO_LARGE')
+  if (stored?.sender !== senderId || next.sender !== senderId) throw fail('Yalnızca mesajı gönderen alıcı ekleyebilir.', 403, 'E2EE_SENDER_MISMATCH')
+  for (const field of ['v', 'skv', 'iv', 'ct']) if (next[field] !== stored[field]) throw fail('Alıcı eklerken şifreli içerik değiştirilemez.', 400, 'E2EE_RESEAL_CONTENT')
+  if (stored.skv !== e2eeVersionOf(senderId)) throw fail('Mesaj eski bir anahtarla şifrelenmiş; alıcı eklenemez.', 409, 'E2EE_KEY_STALE')
+  if (!Array.isArray(next.keys) || next.keys.length > MAX_RECIPIENTS) throw fail('Zarfın alıcı listesi geçersiz.')
+  const sameEntry = (left, right) => plainObject(left) && left.to === right.to && left.kv === right.kv && left.iv === right.iv && left.wk === right.wk && left.epk?.x === right.epk?.x && left.epk?.y === right.epk?.y
+  for (const entry of stored.keys) if (!next.keys.some(item => sameEntry(item, entry))) throw fail('Mevcut alıcı girdileri değiştirilemez.', 400, 'E2EE_RESEAL_KEYS')
+  const added = []
+  for (const item of next.keys) {
+    if (stored.keys.some(entry => sameEntry(item, entry))) continue
+    if (!plainObject(item)) throw fail('Zarfın alıcı listesi geçersiz.')
+    const to = userIdOf(item.to)
+    if (!pending.includes(to) || added.some(entry => entry.to === to) || stored.keys.some(entry => entry.to === to)) throw fail('Yalnızca bekleyen alıcılar eklenebilir.', 400, 'E2EE_RECIPIENTS')
+    const version = e2eeVersionOf(to)
+    if (!version) throw fail('Bu kullanıcının henüz şifreleme anahtarı yok.', 409, 'E2EE_NO_KEYS')
+    if (keyVersion(item.kv) !== version) throw fail('Karşı tarafın şifreleme anahtarı değişti; yeniden dene.', 409, 'E2EE_KEY_STALE')
+    added.push({ to, kv: item.kv, epk: cleanPublicJwk(item.epk), iv: iv12(item.iv), wk: b64(item.wk, { exact: 64 }) })
+  }
+  if (!added.length) throw fail('Eklenecek yeni bir alıcı yok.', 400, 'E2EE_RECIPIENTS')
+  const envelope = { ...stored, keys: [...stored.keys, ...added], sig: b64(next.sig, { exact: 86 }) }
+  const signJwk = getAccountRecord(senderId)?.e2ee?.publicBundle?.sign
+  if (!signJwk || !(await verifyEnvelopeSignature(envelope, signJwk))) throw fail('Zarfın imzası doğrulanamadı.', 400, 'E2EE_BAD_SIGNATURE')
+  return { envelope, pending: pending.filter(id => !added.some(entry => entry.to === id)) }
 }
 
 // ------------------------------------------------------------------ Anahtar dizini
@@ -145,7 +195,8 @@ const sendError = (res, error) => res.status(error.status || 500).json({ message
 // İlk kurulum, yeniden sarma (kurtarma anahtarıyla geri yükleme / yeni kurtarma anahtarı) ve
 // anahtar sıfırlama (sürüm + 1). Her değişiklik hesap şifresini ister: çalınan bir oturum
 // tek başına anahtarları değiştiremez.
-export async function putOwnKeys(req, res) {
+// onFirstSetup(userId): ilk anahtar kurulumundan sonra çağrılır (DM ortaklarına e2ee:keys-ready)
+export async function putOwnKeys(req, res, onFirstSetup) {
   const user = req.authUser
   try {
     if (user.isBot) throw fail('Botlar şifreleme anahtarı oluşturamaz.', 403, 'E2EE_BOT')
@@ -173,6 +224,7 @@ export async function putOwnKeys(req, res) {
     user.e2ee = { ...next, updatedAt: Date.now() }
     try { await persistAccounts() } catch (error) { user.e2ee = previous; throw error }
     getOwnKeys(req, res)
+    if (!existing) try { onFirstSetup?.(user.id) } catch (error) { console.error('[e2ee] keys-ready notification failed:', error?.message || error) }
   } catch (error) { sendError(res, error) }
 }
 
