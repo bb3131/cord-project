@@ -1,0 +1,78 @@
+/* OAuth2 bot daveti ve uygulama onay ekranı. Renkler index.css tema değişkenlerinden gelir. */
+.invite{display:grid;place-items:center;min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:24px 16px;background:var(--shell-gradient,var(--app-bg,#0b0f14));color:var(--text-primary,#eaf0f7)}
+.inviteCard{display:flex;flex-direction:column;gap:18px;box-sizing:border-box;width:min(480px,100%);padding:26px;border:1px solid var(--border-subtle,rgba(190,211,235,.14));border-radius:18px;background:var(--panel-raised,#1e2937);box-shadow:0 24px 60px rgba(0,0,0,.4)}
+
+/* Bot başlığı */
+.inviteHead{display:flex;align-items:center;gap:16px;min-width:0}
+.inviteHead i{display:grid;flex:none;place-items:center;overflow:hidden;width:68px;height:68px;border-radius:50%;box-shadow:0 0 0 3px var(--panel-raised,#1e2937),0 0 0 5px var(--border-strong,rgba(139,183,255,.42));color:#fff;font-size:28px;font-style:normal;font-weight:800}
+.inviteHead i img{width:100%;height:100%;object-fit:cover}
+.inviteHead>div{min-width:0}
+.inviteHead h1{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;font-size:21px;line-height:1.25;overflow-wrap:anywhere}
+.inviteHead small{display:block;margin-top:3px;color:var(--text-secondary,#b2bfce);font-size:13px}
+.botTag{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;background:var(--accent-strong,#7895ff);color:#0b0f14;font-size:10.5px;font-weight:800;letter-spacing:.06em}
+.verified{display:inline-flex;color:var(--accent,#8ce3dc)}
+.description{margin:0;padding:12px 14px;border-radius:12px;background:var(--field-bg,rgba(5,9,14,.46));color:var(--text-secondary,#b2bfce);font-size:13.5px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-line}
+
+.sectionLabel{margin:0 0 8px;color:var(--text-secondary,#b2bfce);font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.muted{margin:0;color:var(--text-secondary,#b2bfce);font-size:13px;line-height:1.5}
+.help{display:flex;gap:8px;margin:8px 0 0;color:var(--text-secondary,#b2bfce);font-size:12.5px;line-height:1.5}
+.help svg{flex:none;margin-top:2px;color:var(--accent,#8ce3dc)}
+
+/* Sunucu seçici */
+.picker{position:relative}
+.pickerButton,.option{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:52px;padding:8px 12px;border:1px solid var(--border-subtle,rgba(190,211,235,.14));border-radius:12px;background:var(--field-bg,rgba(5,9,14,.46));color:var(--text-primary,#eaf0f7);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+.pickerButton:hover:not(:disabled),.pickerButton[aria-expanded=true]{border-color:var(--border-strong,rgba(139,183,255,.42))}
+.pickerButton:disabled{cursor:not-allowed;color:var(--text-secondary,#b2bfce)}
+.pickerButton>span:nth-child(2),.option>span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chevron{flex:none;color:var(--text-secondary,#b2bfce);transition:transform .15s}
+.pickerButton[aria-expanded=true] .chevron{transform:rotate(180deg)}
+.menu{position:absolute;z-index:5;top:calc(100% + 6px);left:0;right:0;display:grid;gap:2px;max-height:260px;overflow-y:auto;margin:0;padding:6px;border:1px solid var(--border-strong,rgba(139,183,255,.42));border-radius:12px;background:var(--panel-raised,#1e2937);box-shadow:0 16px 40px rgba(0,0,0,.45);list-style:none}
+.option{min-height:44px;border-color:transparent;background:transparent}
+.option:hover,.option:focus-visible{background:var(--panel-hover,rgba(139,183,255,.13));outline:none}
+.option[aria-selected=true]{background:var(--accent-soft,rgba(140,227,220,.15))}
+.option svg{flex:none;color:var(--accent,#8ce3dc)}
+.serverIcon{display:grid;flex:none;place-items:center;overflow:hidden;width:32px;height:32px;border-radius:10px;color:#fff;font-size:14px;font-weight:800}
+.serverIcon img{width:100%;height:100%;object-fit:cover}
+.emptyIcon{background:var(--panel-hover,rgba(139,183,255,.13));color:var(--text-secondary,#b2bfce)}
+
+/* İzin listesi */
+.permissions{display:grid;gap:8px;margin:0;padding:12px 14px;border:1px solid var(--border-subtle,rgba(190,211,235,.14));border-radius:12px;list-style:none}
+.permissions li{display:flex;align-items:center;gap:10px;color:var(--text-primary,#eaf0f7);font-size:13.5px}
+.check{display:grid;flex:none;place-items:center;width:20px;height:20px;border-radius:50%;background:rgba(59,165,92,.2);color:#6fdc8c}
+.rules{display:flex;flex-direction:column;gap:6px;margin:0;padding-left:18px;color:var(--text-secondary,#b2bfce);font-size:13px;line-height:1.5}
+
+/* Durum kutuları */
+.error,.notice{display:flex;align-items:flex-start;gap:10px;margin:0;padding:11px 13px;border:1px solid transparent;border-radius:12px;font-size:13px;line-height:1.5}
+.error{border-color:rgba(237,66,69,.45);background:rgba(237,66,69,.12);color:#ffb7b9}
+.notice{border-color:rgba(59,165,92,.45);background:rgba(59,165,92,.12);color:#9ce9b1}
+.error svg,.notice svg{flex:none;margin-top:1px}
+.success{display:grid;justify-items:center;gap:10px;padding:8px 0;text-align:center}
+.successIcon{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:rgba(59,165,92,.18);color:#6fdc8c}
+.success h2{margin:0;font-size:18px}
+.success p{margin:0;color:var(--text-secondary,#b2bfce);font-size:13.5px}
+.skeleton{height:68px;border-radius:12px;background:linear-gradient(90deg,var(--field-bg,rgba(5,9,14,.46)),var(--panel-hover,rgba(139,183,255,.13)),var(--field-bg,rgba(5,9,14,.46)));background-size:200% 100%;animation:shimmer 1.2s linear infinite}
+
+/* Eylemler */
+.inviteActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding-top:4px}
+.ghost,.primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;min-height:42px;padding:0 20px;border-radius:11px;font:inherit;font-size:14px;font-weight:700;text-decoration:none;cursor:pointer}
+.ghost{border:1px solid var(--border-subtle,rgba(190,211,235,.14));background:transparent;color:var(--text-primary,#eaf0f7)}
+.ghost:hover{background:var(--panel-hover,rgba(139,183,255,.13))}
+.primary{min-width:140px;border:1px solid var(--accent-strong,#7895ff);background:var(--accent-strong,#7895ff);color:#0b0f14}
+.primary:hover:not(:disabled){filter:brightness(1.1)}
+/* Devre dışı da okunur kalsın: yazı rengi korunur, yalnızca zemin soluklaşır */
+.primary:disabled{border-color:var(--border-subtle,rgba(190,211,235,.14));background:var(--panel-hover,rgba(139,183,255,.13));color:var(--text-secondary,#b2bfce);cursor:not-allowed}
+.reason{flex-basis:100%;margin:0;color:var(--text-secondary,#b2bfce);font-size:12.5px;text-align:right}
+.ghost:focus-visible,.primary:focus-visible,.pickerButton:focus-visible{outline:2px solid var(--accent,#8ce3dc);outline-offset:2px}
+
+/* Uygulama onay ekranındaki (UserConsent) form alanları */
+.inviteCard label{display:flex;flex-direction:column;gap:6px;color:var(--text-secondary,#b2bfce);font-size:13px;font-weight:700}
+.inviteCard select{min-height:40px;padding:0 10px;border:1px solid var(--border-subtle,rgba(190,211,235,.14));border-radius:10px;background:var(--field-bg,rgba(5,9,14,.46));color:var(--text-primary,#eaf0f7);font:inherit}
+
+@media (max-width:480px){
+  .inviteCard{padding:20px 16px;border-radius:16px}
+  .inviteHead i{width:56px;height:56px;font-size:23px}
+  .inviteActions{flex-direction:column-reverse}
+  .ghost,.primary{width:100%}
+  .reason{text-align:center}
+}
+@keyframes shimmer{to{background-position:-200% 0}}

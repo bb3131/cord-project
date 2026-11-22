@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import DeleteServerModal from './DeleteServerModal'
 import { useNavigate } from 'react-router-dom'
 import useStore from '../../store/useStore'
 import Avatar from '../Avatar/Avatar'
@@ -38,7 +39,7 @@ const everyoneLast = roles => {
 export default function ServerSettingsModal({ server, onClose }) {
   const [section, setSection] = useState('profile')
   const [selectedRoleId, setSelectedRoleId] = useState(server.roles?.find(item => item.name !== '@everyone')?.id || server.roles?.find(item => item.name === '@everyone')?.id || '')
-  const [deleteText, setDeleteText] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [inviteMaxUses, setInviteMaxUses] = useState('Sınırsız')
   const [inviteDuration, setInviteDuration] = useState('7d')
   const [notice, setNotice] = useState('')
@@ -46,7 +47,6 @@ export default function ServerSettingsModal({ server, onClose }) {
   const fileRef = useRef(null)
   const navigate = useNavigate()
   const updateServer = useStore(state => state.updateServer)
-  const deleteServerRequest = useStore(state => state.deleteServer)
   const claimServerTag = useStore(state => state.claimServerTag)
   const setMemberRole = useStore(state => state.setMemberRole)
   const refreshJoinedServers = useStore(state => state.refreshJoinedServers)
@@ -130,13 +130,6 @@ export default function ServerSettingsModal({ server, onClose }) {
     try { await navigator.clipboard.writeText(link.url); flash('Davet bağlantısı oluşturuldu ve kopyalandı.') }
     catch { flash('Davet bağlantısı oluşturuldu. Aşağıdaki alandan seçip kopyalayabilirsin.') }
   }
-  const deleteServer = async () => {
-    if (deleteText !== server.name) return
-    const result = await deleteServerRequest(server.id)
-    if (!result?.ok) { flash(result?.message || 'Sunucu silinemedi.'); return }
-    onClose()
-    navigate('/friends')
-  }
   const changeText = (field, value, label) => save({ [field]: value }, label)
   const handleAsset = (field, event) => upload(event.target.files?.[0], data => changeText(field, data, field === 'icon' ? 'Sunucu simgesi güncellendi' : 'Sunucu görseli güncellendi'))
 
@@ -184,7 +177,7 @@ export default function ServerSettingsModal({ server, onClose }) {
           {section === 'automod' && <AutoModPage settings={settings} saveSettings={saveSettings} />}
           {section === 'community' && <CommunityPage server={server} save={save} />}
           {section === 'template' && <TemplatePage server={server} flash={flash} />}
-          {section === 'delete' && <><PageTitle title="Sunucuyu Sil" description="Bu işlem geri alınamaz. Silmek için sunucu adını yazıp onayla." /><div className={styles.dangerCard}><h3>{server.name} sunucusunu sil</h3><p>Kanallar, roller ve bu sunucuda saklanan ayarlar bu tarayıcıdan kaldırılır.</p><input className={styles.input} value={deleteText} onChange={event => setDeleteText(event.target.value)} placeholder={server.name} /><button className={styles.dangerButton} disabled={deleteText !== server.name} onClick={deleteServer}>Sunucuyu Sil</button></div></>}
+          {section === 'delete' && <><PageTitle title="Sunucuyu Sil" description="Bu işlem geri alınamaz. Silmeden önce sunucu adını ya da iki adımlı doğrulama kodunu girmen istenir." /><div className={styles.dangerCard}><h3>{server.name} sunucusunu sil</h3><p>Kanallar, roller ve bu sunucuda saklanan ayarlar bu tarayıcıdan kaldırılır.</p><button className={styles.dangerButton} onClick={() => setDeleteOpen(true)}>Sunucuyu Sil</button></div>{deleteOpen && <DeleteServerModal server={server} onClose={() => setDeleteOpen(false)} onDeleted={() => { onClose(); navigate('/friends') }} />}</>}
         </main>
       </div>
     </div>
@@ -194,8 +187,8 @@ export default function ServerSettingsModal({ server, onClose }) {
 function PageTitle({ title, description }) { return <header className={styles.pageTitle}><h1>{title}</h1>{description && <p>{description}</p>}</header> }
 function Divider() { return <div className={styles.divider} /> }
 function Field({ label, children }) { return <div className={styles.field}><label>{label}</label>{children}</div> }
-function Toggle({ checked, onChange, label }) { return <button className={`${styles.toggle} ${checked ? styles.toggleOn : ''}`} type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}><span /></button> }
-function SettingToggle({ title, description, checked, onChange }) { return <div className={styles.settingToggle}><div><strong>{title}</strong>{description && <p>{description}</p>}</div><Toggle checked={checked} onChange={onChange} label={title} /></div> }
+function Toggle({ checked, onChange, label, disabled = false }) { return <button className={`${styles.toggle} ${checked ? styles.toggleOn : ''}`} type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} style={disabled ? { opacity: .45, cursor: 'not-allowed' } : undefined} onClick={() => onChange(!checked)}><span /></button> }
+function SettingToggle({ title, description, checked, onChange, disabled = false }) { return <div className={styles.settingToggle}><div><strong>{title}</strong>{description && <p>{description}</p>}</div><Toggle checked={checked} onChange={onChange} label={title} disabled={disabled} /></div> }
 
 function ServerPreview({ server }) {
   return <aside className={styles.previewCard}>
@@ -348,7 +341,7 @@ function RolesPage({ server, role, setSelectedRoleId, addRole, updateRole, moveR
     {PERMISSION_GROUPS.map(group => {
       const permissions = group.items.filter(([id, title, description]) => `${title} ${description} ${id}`.toLocaleLowerCase('tr-TR').includes(permissionSearch.toLocaleLowerCase('tr-TR')))
       if (!permissions.length) return null
-      return <section className={styles.permissionGroup} key={group.title}><h2>{group.title}</h2>{permissions.map(([id, title, description]) => <SettingToggle key={id} title={title} description={description} checked={(role?.permissions || []).includes(id)} onChange={checked => updateRole({ permissions: checked ? [...new Set([...(role?.permissions || []), id])] : (role?.permissions || []).filter(item => item !== id) })} />)}</section>
+      return <section className={styles.permissionGroup} key={group.title}><h2>{group.title}</h2>{permissions.map(([id, title, description]) => <SettingToggle key={id} title={title} description={id === 'inviteBots' && role?.name === '@everyone' ? '@everyone rolüne verilemez: sunucudaki herkes bot ekleyebilirdi. Bu izni ayrı bir role ver.' : description} disabled={id === 'inviteBots' && role?.name === '@everyone'} checked={(role?.permissions || []).includes(id)} onChange={checked => updateRole({ permissions: checked ? [...new Set([...(role?.permissions || []), id])] : (role?.permissions || []).filter(item => item !== id) })} />)}</section>
     })}
   </>}{tab === 'members' && <><SectionHeading title="Rol Üyeleri" description="Bu role üye ekle veya rolden çıkar." />{(server.members || []).map(member => <SettingToggle key={member.id} title={member.displayName || member.username} description={`@${member.username}`} checked={(member.roleIds || []).includes(role?.id)} onChange={checked => updateMember(server.id, member.id, role?.id, checked)} />)}</>}{tab === 'links' && <EmptyState title="Rol bağlantıları" text="Bağlantılı uygulama ve rol eşlemeleri burada görünür." />}<button className={styles.dangerText} onClick={() => deleteRole(role.id)}>Rolü Sil</button></div></div>
 }
@@ -407,6 +400,7 @@ const PERMISSION_GROUPS = [
     ['useApplicationCommands', 'Uygulama Komutlarını Kullan', 'Üyelerin eğik çizgi ve içerik menüsü komutlarını kullanmasına izin verir.'],
     ['useActivities', 'Kullanıcı Etkinlikleri', 'Üyelerin ses kanallarındaki etkinlikleri kullanmasını sağlar.'],
     ['useExternalApps', 'Harici Uygulamaları Kullan', 'Üyelerin hesaplarına ekledikleri uygulamaların mesaj göndermesine izin verir.'],
+    ['inviteBots', 'Bot Daveti', 'Üyelerin bu sunucuya bot eklemesine izin verir. Sunucu sahibi ve yöneticiler bu izin olmadan da bot ekleyebilir.'],
   ]},
   { title: 'Etkinlik İzinleri', items: [
     ['createEvents', 'Etkinlik Oluştur', 'Üyelere sunucuda etkinlik oluşturma izni verir.'],
@@ -451,7 +445,7 @@ function IntegrationsPage({ server, save }) {
     try { const result = await call('', 'POST', { name: name.trim(), channelId }); setCreated(result.webhook); setName(''); load() } catch (reason) { setError(reason.message) }
   }
   const remove = async id => { setError(''); try { await call(`/${id}`, 'DELETE'); if (created?.id === id) setCreated(null); load() } catch (reason) { setError(reason.message) } }
-  return <><PageTitle title="Entegrasyonlar" description="Sunucunu webhook ve bağlı uygulamalarla özelleştir." /><SettingToggle title="Bot davetine izin ver" description="Açıkken sunucuyu yönetebilen üyeler bu sunucuya bot ekleyebilir. Kapalıyken hiçbir bot davet edilemez." checked={Boolean(server.allowBotInvites)} onChange={value => save({ allowBotInvites: value }, value ? 'Bot daveti açıldı' : 'Bot daveti kapatıldı')} /><Divider />
+  return <><PageTitle title="Entegrasyonlar" description="Sunucunu webhook ve bağlı uygulamalarla özelleştir." />
     <div className={styles.integrationCard}><div><strong>Webhook'lar</strong><small>{webhooks.length} webhook · Dış servisler bu adrese mesaj gönderir</small></div>
       <form onSubmit={create}><input className={styles.input} value={name} onChange={event => setName(event.target.value)} placeholder="Webhook adı" maxLength={80} /><select className={styles.input} value={channelId} onChange={event => setChannelId(event.target.value)} aria-label="Webhook kanalı">{textChannels.map(channel => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}</select><button className={styles.primary}>Webhook Oluştur</button></form></div>
     {error && <p className={styles.dangerText} role="alert">{error}</p>}
@@ -478,12 +472,11 @@ function DirectoryPage({ server }) {
   }, [query])
   return <><PageTitle title="Uygulama Dizini" description="Herkese açık botları keşfet ve sunucuna ekle." />{storeApp && <AppStore appId={storeApp} onClose={() => setStoreApp('')} />}
     <input className={styles.input} value={query} onChange={event => setQuery(event.target.value)} placeholder="Uygulama ara" aria-label="Uygulama ara" />
-    {!server.allowBotInvites && <p className={styles.muted}>Bu sunucuda bot daveti kapalı. Eklemeden önce Güvenlik Kurulumu bölümünden aç.</p>}
     {apps === null ? <p className={styles.muted}>Yükleniyor…</p> : !apps.length ? <EmptyState title="Uygulama bulunamadı" text="Geliştiriciler botlarını herkese açtığında burada listelenir." /> : apps.map(app => <div key={app.id} className={styles.integrationRow}><span><strong>{app.name}</strong> · {app.serverCount} sunucu{app.description ? ` · ${app.description}` : ''}</span><code>{app.tags.join(', ')}</code><span style={{ display: 'flex', gap: 6 }}><button type="button" className={styles.primary} onClick={() => setStoreApp(app.id)}>Mağaza</button><a className={styles.primary} href={`/oauth2/authorize?client_id=${encodeURIComponent(app.id)}&scope=bot`}>Sunucuya ekle</a></span></div>)}
   </>
 }
 
-function SafetyPage({ server, save }) { return <><PageTitle title="Güvenlik Kurulumu" description="Sunucu üyeleri için temel güvenlik ve moderasyon ayarları." /><SettingToggle title="Bot davetine izin ver" description="Açıkken sunucuyu yönetebilen üyeler bu sunucuya bot ekleyebilir. Kapalıyken hiçbir bot davet edilemez." checked={Boolean(server.allowBotInvites)} onChange={value => save({ allowBotInvites: value }, value ? 'Bot daveti açıldı' : 'Bot daveti kapatıldı')} /><SettingToggle title="Topluluk kurallarını kabul etmeyi zorunlu kıl" description="Kuralları kabul etmeyen üyeler mesaj gönderemez." checked={Boolean(server.settings?.rulesEnabled)} onChange={value => save({ settings: { ...server.settings, rulesEnabled: value } }, 'Güvenlik ayarları güncellendi')} /><SettingSelect label="Doğrulama seviyesi" value={server.settings?.verification || 'low'} onChange={value => save({ settings: { ...server.settings, verification: value } }, 'Doğrulama seviyesi güncellendi')} options={['low', 'medium', 'high', 'highest'].map((item, index) => [item, ['Yok', 'Düşük', 'Orta', 'Yüksek'][index]])} /><SettingToggle title="Şüpheli dosya bağlantılarını engelle" checked={server.settings?.blockSuspicious !== false} onChange={value => save({ settings: { ...server.settings, blockSuspicious: value } }, 'Dosya güvenliği ayarı güncellendi')} /><div className={styles.checkGrid}><span>✓ Roller ve izinler</span><span>✓ Varsayılan sunucu ayarları</span><span>× Üyeler veya botlar</span><span>× Sunucu simgesi ve takviye avantajları</span></div></> }
+function SafetyPage({ server, save }) { return <><PageTitle title="Güvenlik Kurulumu" description="Sunucu üyeleri için temel güvenlik ve moderasyon ayarları." /><SettingToggle title="Topluluk kurallarını kabul etmeyi zorunlu kıl" description="Kuralları kabul etmeyen üyeler mesaj gönderemez." checked={Boolean(server.settings?.rulesEnabled)} onChange={value => save({ settings: { ...server.settings, rulesEnabled: value } }, 'Güvenlik ayarları güncellendi')} /><SettingSelect label="Doğrulama seviyesi" value={server.settings?.verification || 'low'} onChange={value => save({ settings: { ...server.settings, verification: value } }, 'Doğrulama seviyesi güncellendi')} options={['low', 'medium', 'high', 'highest'].map((item, index) => [item, ['Yok', 'Düşük', 'Orta', 'Yüksek'][index]])} /><SettingToggle title="Şüpheli dosya bağlantılarını engelle" checked={server.settings?.blockSuspicious !== false} onChange={value => save({ settings: { ...server.settings, blockSuspicious: value } }, 'Dosya güvenliği ayarı güncellendi')} /><div className={styles.checkGrid}><span>✓ Roller ve izinler</span><span>✓ Varsayılan sunucu ayarları</span><span>× Üyeler veya botlar</span><span>× Sunucu simgesi ve takviye avantajları</span></div></> }
 
 function AuditPage({ server }) { const entries = server.auditLog || []; return <><PageTitle title="Denetim Kaydı" description="Bu sunucuda yapılan ayar değişikliklerini görüntüle." /><div className={styles.filters}><label>Kullanıcıya göre filtrele<select><option>Tüm Kullanıcılar</option>{[...new Set(entries.map(item => item.actor))].map(item => <option key={item}>{item}</option>)}</select></label><label>Eyleme göre filtrele<select><option>Tüm Eylemler</option>{[...new Set(entries.map(item => item.action))].map(item => <option key={item}>{item}</option>)}</select></label></div>{entries.length ? entries.map(entry => <div className={styles.auditRow} key={entry.id}><strong>{entry.actor}</strong><span>{entry.action}</span><time>{new Date(entry.timestamp).toLocaleString('tr-TR')}</time></div>) : <EmptyState title="Henüz kayıt yok" text="Sunucu ayarları değiştikçe denetim kayıtları burada görünür." />}</> }
 
