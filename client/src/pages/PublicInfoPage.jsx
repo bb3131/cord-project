@@ -13,16 +13,6 @@ const pages = {
     ],
     note: 'İhlallerin niteliğine ve tekrarına göre içerik kaldırma, sunucu kısıtlaması veya hesabı askıya alma uygulanabilir. Acil ve yakın bir fiziksel tehlike varsa yerel acil yardım birimlerine başvur.',
   },
-  safety: {
-    eyebrow: 'GÜVENLİK VE GÜVEN', title: 'Güvenli bir topluluk için', intro: 'Hesabını koru, kişisel bilgilerini dikkatle paylaş ve şüpheli bir durumu erken bildir. Güvenlik özellikleri ve moderasyon araçları Duckie’de geliştirilmeye devam ediyor.',
-    sections: [
-      ['Hesabını koru', 'Duckie şifreni başka sitelerde kullanma ve hiç kimseyle paylaşma. Şüpheli bağlantılarda giriş yapma; giriş sayfasının duckie.com.tr alan adında olduğunu kontrol et.'],
-      ['Özel bilgileri paylaşma', 'Ev adresi, telefon, ödeme bilgisi, kimlik belgesi ve özel görüntüler gibi bilgileri herkese açık kanallara koyma. Başkasının bilgilerini de izni olmadan yayımlama.'],
-      ['Sunucu ve mesaj kontrolleri', 'Tanımadığın kişilerin davetlerini ve dosyalarını dikkatle değerlendir. İstenmeyen bir kullanıcıyı engelle veya arkadaşlıktan çıkar; sunucu yöneticileri uygunsuz içeriği kaldırıp üyeleri kısıtlayabilir.'],
-      ['Bir güvenlik sorunu bildir', 'Hesabının ele geçirildiğini düşünüyorsan şifreni değiştir ve destek ekibine ulaş. Teknik bir güvenlik açığını kamuya açık paylaşmadan önce bize özel olarak bildir.'],
-    ],
-    note: 'Duckie güvenlik ve moderasyon araçlarını güncelliyor. Bu sayfa, mevcut kullanıcı önerilerini açıklar; her maddede adı geçen bir özelliğin uygulamada bulunduğu anlamına gelmez.',
-  },
   support: {
     eyebrow: 'DUCKIE DESTEK', title: 'Nasıl yardımcı olabiliriz?', intro: 'Hesap, giriş, ses, mesaj veya sunucu sorunlarında önce aşağıdaki kısa adımları dene. Sorun devam ederse destek ekibine ayrıntılarla ulaş.',
     sections: [
@@ -40,7 +30,7 @@ export default function PublicInfoPage({ page = 'rules' }) {
   return <main className={styles.page} data-public-page="true">
     <header className={styles.header}>
       <Link className={styles.brand} to="/"><img src="/assets/duckie-logo.png" alt="" /> DUCKIE</Link>
-      <nav aria-label="Duckie bilgi sayfaları"><Link to="/topluluk-kurallari">Kurallar</Link><Link to="/guvenlik">Güvenlik</Link><Link to="/destek">Destek</Link></nav>
+      <nav aria-label="Duckie bilgi sayfaları"><Link to="/topluluk-kurallari">Kurallar</Link><Link to="/guvenlik">Güvenlik</Link><Link to="/destek">Destek</Link><Link to="/developers">Geliştiriciler</Link></nav>
       <Link className={styles.login} to="/login">Giriş yap</Link>
     </header>
     <article className={styles.content}>

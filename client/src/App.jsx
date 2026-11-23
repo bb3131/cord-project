@@ -16,6 +16,7 @@ import AdminPanelPage from './pages/AdminPanelPage'
 import OAuthConsentPage from './pages/OAuthConsentPage'
 import LandingPage from './pages/LandingPage'
 import PublicInfoPage from './pages/PublicInfoPage'
+import SecurityPage from './pages/SecurityPage'
 import DiscoverPage from './pages/DiscoverPage'
 import DeveloperPage from './pages/DeveloperPage'
 import BotInvitePage from './pages/BotInvitePage'
@@ -84,7 +85,8 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/topluluk-kurallari" element={<PublicInfoPage page="rules" />} />
-            <Route path="/guvenlik" element={<PublicInfoPage page="safety" />} />
+            <Route path="/guvenlik" element={<SecurityPage />} />
+            <Route path="/gizlilik" element={<SecurityPage focus="gizlilik" />} />
             <Route path="/destek" element={<PublicInfoPage page="support" />} />
             <Route path="/admin-panel" element={<AdminPanelPage />} />
             <Route path="/oauth/consent" element={<RequireAuth><OAuthConsentPage /></RequireAuth>} />
