@@ -663,7 +663,11 @@ async function handleVoiceSignal(userId, signal) {
     const state = existing.pc.connectionState
     const remote = existing.pc.remoteDescription
     const newFingerprint = sdpFingerprint(signal.description.sdp)
-    if (['failed', 'disconnected', 'closed'].includes(state) || (remote && newFingerprint && sdpFingerprint(remote.sdp) !== newFingerprint)) {
+    // Çakışma: iki taraf aynı anda teklif verdi ve biz kibar tarafız. Kendi cevapsız teklifimizi geri almak yerine
+    // bağlantı baştan cevaplayan olarak kurulur. Geri almada kendi mikrofon hattımız eşleşmeden kalıyor, mikrofon
+    // sonradan ayrı bir hat olarak ekleniyor ve karşı taraf onu yayın sesi sanıp bizi duymuyordu.
+    const unansweredGlare = existing.polite && !remote && existing.pc.signalingState === 'have-local-offer'
+    if (unansweredGlare || ['failed', 'disconnected', 'closed'].includes(state) || (remote && newFingerprint && sdpFingerprint(remote.sdp) !== newFingerprint)) {
       closeVoicePeer(userId)
       existing = null
     }
