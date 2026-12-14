@@ -25,23 +25,128 @@ export function configureMediaE2ee(options = {}) {
 }
 
 const flag = name => { try { return localStorage.getItem(name) } catch { return null } }
-const scriptTransform = () => typeof RTCRtpScriptTransform === 'function' && flag('duckie:e2ee-transform') !== 'legacy'
-export const frameTransformSupported = () => typeof Worker === 'function' && typeof RTCRtpSender === 'function' &&
-  (scriptTransform() || typeof RTCRtpSender.prototype.createEncodedStreams === 'function')
+const supportsScript = () => typeof RTCRtpScriptTransform === 'function'
+const supportsLegacy = () => typeof RTCRtpSender === 'function' && typeof RTCRtpSender.prototype.createEncodedStreams === 'function'
+// Denemeyle seçilen yol: 'script' | 'legacy' | 'off'. WebView2 158'de RTCRtpScriptTransform, bağlantıyı başlatan
+// tarafın kendi açtığı hatlarda olayı işçiye iletip tek kare akıtmıyordu: o taraf şifresiz gönderip gelen şifreli
+// kareyi çözmeden çözücüye veriyordu (iki yönde cızırtı). Yol artık tarayıcının iddiasına değil ölçüme göre seçilir.
+let transformMode = null
+const scriptTransform = () => transformMode === 'script'
+export const frameTransformSupported = () => typeof Worker === 'function' && (supportsScript() || supportsLegacy())
 
 function getWorker() {
   if (!worker) {
     worker = new Worker(new URL('./mediaWorker.js', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }) => { if (data?.type === 'stats') statsWaiters.get(data.id)?.(data.stats) }
+    worker.onmessage = ({ data }) => { if (data?.type === 'stats' || data?.type === 'probe-stats') statsWaiters.get(data.id)?.(data.stats ?? data.counts) }
   }
   return worker
+}
+
+// ------------------------------------------------------------------ Dönüşüm yolu denemesi
+// İki yerel bağlantı uygulamanın akışıyla kurulur (başlatan hatları kendi açar, cevaplayan uzak tekliften alır ve
+// mikrofonu sonradan bağlar). Gerçek işçiden iki yönde işaretli kare geçerse yol çalışıyordur.
+const PROBE_MS = 3000
+const PROBE_FRAMES = 5
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+function workerRequest(message, timeout = 1000) {
+  const id = ++statsId
+  return new Promise(resolve => {
+    statsWaiters.set(id, value => { statsWaiters.delete(id); resolve(value) })
+    getWorker().postMessage({ ...message, id })
+    setTimeout(() => { if (statsWaiters.delete(id)) resolve(null) }, timeout)
+  })
+}
+async function probeTransform(mode) {
+  const legacy = mode === 'legacy'
+  const probe = `${mode}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const config = legacy ? { encodedInsertableStreams: true } : {}
+  const offerer = new RTCPeerConnection(config), answerer = new RTCPeerConnection(config)
+  const context = new AudioContext()
+  const done = new WeakSet()
+  const attach = (pc, side) => {
+    for (const transceiver of pc.getTransceivers()) {
+      const kind = transceiver.receiver?.track?.kind
+      if (!kind) continue
+      for (const [endpoint, dir] of [[transceiver.sender, 'send'], [transceiver.receiver, 'recv']]) {
+        if (done.has(endpoint)) continue
+        done.add(endpoint)
+        const options = { probe, side, dir, kind }
+        if (!legacy) endpoint.transform = new RTCRtpScriptTransform(getWorker(), options)
+        else {
+          const { readable, writable } = endpoint.createEncodedStreams()
+          getWorker().postMessage({ type: 'stream', readable, writable, options }, [readable, writable])
+        }
+      }
+    }
+  }
+  try {
+    offerer.onicecandidate = event => { if (event.candidate) answerer.addIceCandidate(event.candidate).catch(() => {}) }
+    answerer.onicecandidate = event => { if (event.candidate) offerer.addIceCandidate(event.candidate).catch(() => {}) }
+    const tone = context.createOscillator(), output = context.createMediaStreamDestination()
+    tone.connect(output); tone.start()
+    await Promise.race([context.resume().catch(() => {}), sleep(500)])
+    const track = output.stream.getAudioTracks()[0]
+    const sending = offerer.addTransceiver('audio', { direction: 'sendrecv' })
+    await sending.sender.replaceTrack(track)
+    offerer.addTransceiver('video', { direction: 'sendrecv' })
+    attach(offerer, 'offerer')
+    answerer.ontrack = () => attach(answerer, 'answerer')
+    await offerer.setLocalDescription()
+    await answerer.setRemoteDescription(offerer.localDescription)
+    attach(answerer, 'answerer')
+    const answering = answerer.getTransceivers().find(item => item.receiver?.track?.kind === 'audio')
+    answering.direction = 'sendrecv'
+    await answering.sender.replaceTrack(track.clone())
+    await answerer.setLocalDescription()
+    await offerer.setRemoteDescription(answerer.localDescription)
+    const deadline = Date.now() + PROBE_MS
+    let counts = null
+    while (Date.now() < deadline) {
+      await sleep(150)
+      counts = await workerRequest({ type: 'probe-stats', probe })
+      if ((counts?.['offerer-recv-ok'] || 0) >= PROBE_FRAMES && (counts?.['answerer-recv-ok'] || 0) >= PROBE_FRAMES) return { ok: true, counts }
+      // İşaretsiz kare: karşı göndericinin dönüşümü atlanmış, yol bozuk (beklemeye gerek yok)
+      if ((counts?.['offerer-recv-raw'] || 0) >= PROBE_FRAMES || (counts?.['answerer-recv-raw'] || 0) >= PROBE_FRAMES) return { ok: false, counts }
+    }
+    return { ok: false, counts }
+  } finally {
+    offerer.close(); answerer.close()
+    context.close().catch(() => {})
+    workerRequest({ type: 'probe-stats', probe: null, done: probe }).catch(() => {})
+  }
+}
+let probePromise = null
+let probeReport = null
+export function detectTransformMode() {
+  probePromise ||= (async () => {
+    const forced = flag('duckie:e2ee-transform')
+    const order = forced === 'legacy' ? ['legacy'] : forced === 'script' ? ['script'] : ['script', 'legacy']
+    probeReport = {}
+    for (const mode of order) {
+      if (!(mode === 'script' ? supportsScript() : supportsLegacy())) { probeReport[mode] = 'yok'; continue }
+      try {
+        const result = await probeTransform(mode)
+        probeReport[mode] = result.counts
+        if (result.ok) return mode
+      } catch (error) { probeReport[mode] = String(error?.message || error) }
+    }
+    console.warn('[e2ee] kare şifreleme bu tarayıcıda çalışmıyor; bağlantı imzalı kalır, kareler şifresiz gider.', probeReport)
+    return 'off'
+  })()
+  return probePromise.then(mode => {
+    // Çalışan yol bulunamadıysa sonraki görüşmede yeniden denenir (ör. ses bağlamı o an açılamadıysa)
+    if (mode === 'off') probePromise = null
+    transformMode = mode
+    return mode
+  })
 }
 const post = message => { if (session?.fe) getWorker().postMessage(message) }
 
 // Oturum başında: kimlik açık mı, kare şifreleme kullanılabilir mi. Görüşme boyunca değişmez.
 export async function beginMediaE2ee({ selfId, room }) {
   const identity = await e2ee.getIdentity().catch(() => null)
-  const fe = Boolean(identity) && frameTransformSupported() && flag('duckie:frame-e2ee') !== 'off'
+  const fe = Boolean(identity) && frameTransformSupported() && flag('duckie:frame-e2ee') !== 'off' &&
+    (await detectTransformMode().catch(() => 'off')) !== 'off'
   session = { selfId: String(selfId), room: String(room), signing: Boolean(identity), kv: identity?.keyVersion, fe, peers: new Map(), refused: new Map(), authed: new Set(), nonces: new Set(), epoch: 0, latest: null }
   if (fe) {
     getWorker().postMessage({ type: 'reset' })
@@ -221,7 +326,7 @@ export function mediaSecurity() {
   for (const [id, reason] of session?.refused || []) out.set(id, { state: 'mitm', frames: false, reason })
   return out
 }
-export const mediaSessionInfo = () => (session ? { frames: session.fe, signing: session.signing } : null)
+export const mediaSessionInfo = () => (session ? { frames: session.fe, signing: session.signing, transform: transformMode, probe: probeReport } : null)
 
 // Doğrulama durumunu yeniden okumak için (güvenlik kodu "doğrulandı" işaretlenince)
 export async function refreshMediaVerification(peerId) {

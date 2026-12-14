@@ -31,6 +31,7 @@ self.onmessage = async ({ data: message }) => {
     case 'forget': { const target = peers.get(message.peerId); peers.delete(message.peerId); if (target) wake(target); return }
     case 'reset': send = null; for (const target of peers.values()) wake(target); peers.clear(); return
     case 'stream': pipe(message.readable, message.writable, message.options); return
+    case 'probe-stats': self.postMessage({ type: 'probe-stats', id: message.id, counts: probes.get(message.probe) || {} }); probes.delete(message.done); return
     case 'stats': self.postMessage({ type: 'stats', id: message.id, stats: { ...stats, sendEpoch: send?.epoch ?? null, peers: [...peers].map(([id, item]) => ({ id, enabled: item.enabled, epochs: item.ring.size, latest: item.ring.latest })) } }); return
     default:
   }
@@ -42,7 +43,31 @@ self.onrtctransform = event => pipe(event.transformer.readable, event.transforme
 const own = bytes => (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer)
 const count = codec => { stats.byCodec[codec] = (stats.byCodec[codec] || 0) + 1 }
 
-function pipe(readable, writable, { peerId, dir, kind }) {
+// Yol denemesi (media.js detectTransformMode): gönderen kareye işaret baytı ekler, alan işareti doğrulayıp siler.
+// Kareler gerçekten bu işçiden geçiyorsa iki yönde de "ok" sayılır; tarayıcı dönüşümü atlıyorsa sayılmaz.
+const PROBE_TAG = 0xa7
+const probes = new Map()
+function probePipe(readable, writable, { probe, side, dir }) {
+  const counts = probes.get(probe) || {}
+  probes.set(probe, counts)
+  const add = key => { counts[key] = (counts[key] || 0) + 1 }
+  readable.pipeThrough(new TransformStream({
+    transform(frame, controller) {
+      const data = new Uint8Array(frame.data)
+      if (dir === 'send') {
+        const out = new Uint8Array(data.length + 1)
+        out[0] = PROBE_TAG; out.set(data, 1)
+        frame.data = out.buffer
+        add(`${side}-send`)
+      } else if (data[0] === PROBE_TAG) { frame.data = data.slice(1).buffer; add(`${side}-recv-ok`) } else add(`${side}-recv-raw`)
+      controller.enqueue(frame)
+    },
+  })).pipeTo(writable).catch(() => {})
+}
+
+function pipe(readable, writable, options) {
+  if (options?.probe) { probePipe(readable, writable, options); return }
+  const { peerId, dir, kind } = options
   let waitUntil = 0
   const transform = dir === 'send'
     ? async (frame, controller) => {
