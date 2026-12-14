@@ -42,7 +42,7 @@ const post = message => { if (session?.fe) getWorker().postMessage(message) }
 export async function beginMediaE2ee({ selfId, room }) {
   const identity = await e2ee.getIdentity().catch(() => null)
   const fe = Boolean(identity) && frameTransformSupported() && flag('duckie:frame-e2ee') !== 'off'
-  session = { selfId: String(selfId), room: String(room), signing: Boolean(identity), kv: identity?.keyVersion, fe, peers: new Map(), refused: new Map(), nonces: new Set(), epoch: 0, latest: null }
+  session = { selfId: String(selfId), room: String(room), signing: Boolean(identity), kv: identity?.keyVersion, fe, peers: new Map(), refused: new Map(), authed: new Set(), nonces: new Set(), epoch: 0, latest: null }
   if (fe) {
     getWorker().postMessage({ type: 'reset' })
     activate(newKey())
@@ -163,7 +163,19 @@ export async function verifyMediaDescription(peerId, description, auth) {
   }
   const bundle = await e2ee.fetchPublicBundle(id).catch(() => undefined)
   if (session !== current) return false
-  if (bundle === undefined) { setState(id, 'plain', false, 'unverifiable'); return true }
+  if (bundle === undefined) {
+    // Görüşme ortasında anahtar sunucusuna geçici olarak ulaşılamadı: bu kişi bu görüşmede zaten doğrulandı.
+    // Şifresize düşürmek, karşı taraf şifreli göndermeyi sürdürürken iki yönde cızırtıya yol açıyordu.
+    // Kareler mühürlü anahtarlarla şifreli kalır; durum korunur.
+    if (entry.authSeen || current.authed.has(id)) {
+      const fe = current.fe && auth.fe === true
+      setState(id, entry.state === 'verified' ? 'verified' : 'encrypted', fe)
+      if (fe && current.latest) deliver(id, current.latest)
+      return true
+    }
+    setState(id, 'plain', false, 'unverifiable')
+    return true
+  }
   if (!bundle) return refuse(id, 'no-keys')
   if (bundle.changed) return refuse(id, 'key-changed')
   const result = await checkAuth({
@@ -174,6 +186,7 @@ export async function verifyMediaDescription(peerId, description, auth) {
   if (session !== current) return false
   if (!result.ok) return refuse(id, result.reason)
   entry.authSeen = true
+  current.authed.add(id)
   const fe = current.fe && auth.fe === true
   setState(id, bundle.verified ? 'verified' : 'encrypted', fe)
   if (fe && current.latest) deliver(id, current.latest)
@@ -192,6 +205,7 @@ export function forgetMediaPeer(peerId) {
 // Kişi odadan ayrıldı: reddetme kaydı da silinir (yeniden katılınca baştan doğrulanır)
 export function mediaPeerLeft(peerId) {
   session?.refused.delete(String(peerId))
+  session?.authed.delete(String(peerId))
   forgetMediaPeer(peerId)
 }
 // Kullanıcı anahtar değişikliğini onayladı

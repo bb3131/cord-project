@@ -1,6 +1,6 @@
 // Medya karelerini şifreleyen/çözen işçi. Bütün dönüşümler (her bağlantının her verici/alıcısı) bu tek işçide
 // çalışır; gönderici sayacı anahtar başına tek yerde artar. Ana iş parçacığı yalnızca anahtar ve eş durumu yollar.
-import { KeyRing, codecOf, decryptFrame, encryptFrame, importFrameKey } from './frame.js'
+import { KeyRing, codecOf, decryptFrame, encryptFrame, importFrameKey, looksEncrypted } from './frame.js'
 
 let send = null // { epoch, key, counter }
 const peers = new Map() // userId -> { enabled, ring, waiters }
@@ -59,9 +59,19 @@ function pipe(readable, writable, { peerId, dir, kind }) {
     }
     : async (frame, controller) => {
       const source = peers.get(peerId)
-      if (!source?.enabled) { stats.passthrough++; controller.enqueue(frame); return }
       const data = new Uint8Array(frame.data)
       const codec = codecOf(kind, frame.getMetadata?.().mimeType, data)
+      if (!source?.enabled) {
+        // Karşı taraf hâlâ şifreli gönderiyor olabilir (bu taraf onu şifresiz saydı ya da unuttu). Şifreli kare
+        // çözücüye giderse kulak tırmalayan cızırtı olur: açılabiliyorsa açılır, açılamıyorsa atılır.
+        if (!looksEncrypted(data, codec)) { stats.passthrough++; controller.enqueue(frame); return }
+        const opened = source?.ring.size ? await decryptFrame(data, codec, epoch => source.ring.get(epoch)) : null
+        if (!opened?.data) { stats.dropped++; return }
+        frame.data = own(opened.data)
+        stats.decrypted++; count(codec)
+        controller.enqueue(frame)
+        return
+      }
       const started = performance.now()
       let result = await decryptFrame(data, codec, epoch => source.ring.get(epoch))
       // Görüşmenin başında anahtar karelerden kısa süre sonra gelebilir: ilk anahtar kareyi kaybetmemek için bekle

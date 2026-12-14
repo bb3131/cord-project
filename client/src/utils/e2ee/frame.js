@@ -68,6 +68,14 @@ async function decryptSimple(data, clear, keyFor) {
   return { data: out, epoch }
 }
 
+// Kare şifreli biçimde mi (başlık baytı yerinde mi)? H.264 için false: bozuk görüntü karesini çözücü kendisi atar.
+// Opus'ta 0xd5 TOC baytı yalnızca 10 ms'lik CELT SWB karede olur; WebRTC 20 ms kullandığı için düz ses karışmaz.
+export function looksEncrypted(data, codec) {
+  if (codec === 'h264') return false
+  const clear = codec === 'vp8' ? vp8ClearBytes(data) : 0
+  return data.length >= clear + HEADER_BYTES + TAG_BYTES && data[clear] === MAGIC
+}
+
 // ------------------------------------------------------------------ H.264
 // Annex B NAL birimleri: { start: başlangıç kodunun ilk baytı, hdr: NAL başlığı, end }
 export function nalUnits(data) {

@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { generateIdentityKeys, signBytes, verifyBytes } from './core.js'
-import { KeyRing, decryptFrame, encryptFrame, escapeInto, generateFrameKeyBytes, importFrameKey, nalClearBytes, nalUnits, unescape, vp8ClearBytes, codecOf } from './frame.js'
+import { KeyRing, decryptFrame, encryptFrame, escapeInto, generateFrameKeyBytes, importFrameKey, looksEncrypted, nalClearBytes, nalUnits, unescape, vp8ClearBytes, codecOf } from './frame.js'
 import { checkAuth, createAuth, decodeMediaKey, encodeMediaKey, sdpFingerprints } from './rtcAuth.js'
 
 const SDP = (fp = 'AB:CD:EF:01:23') => `v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=fingerprint:sha-256 ${fp}\r\na=setup:actpass\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=fingerprint:sha-256 ${fp}\r\n`
@@ -176,4 +176,19 @@ test('farklı epoch anahtarıyla şifrelenmiş kare yeni üyeye açılmaz', asyn
   // Epoch baytını 5 yapmak AAD'yi bozar
   const forged = before.slice(); forged[1] = 5
   assert.equal(await decryptFrame(forged, 'opus', keyFor(newKey, 5)), null)
+})
+
+test('şifreli kare tanınır: düz Opus/VP8 karesi şifreli sayılmaz, şifreli kare çözücüye düz diye gitmez', async () => {
+  const key = await importFrameKey(generateFrameKeyBytes())
+  // WebRTC'nin 20 ms Opus TOC baytları (SILK, hibrit, CELT) şifreli sayılmamalı
+  for (const toc of [0x08, 0x78, 0x7c, 0xf8, 0xfc]) {
+    const plain = random(80); plain[0] = toc
+    assert.equal(looksEncrypted(plain, 'opus'), false, `TOC ${toc.toString(16)}`)
+    assert.equal(looksEncrypted(await encryptFrame(plain, 'opus', key, 3, 9), 'opus'), true)
+  }
+  const vp8 = random(200); vp8[0] &= ~1
+  assert.equal(looksEncrypted(vp8, 'vp8'), vp8[10] === 0xd5)
+  assert.equal(looksEncrypted(await encryptFrame(vp8, 'vp8', key, 3, 10), 'vp8'), true)
+  assert.equal(looksEncrypted(Uint8Array.of(0xd5, 1, 2), 'opus'), false) // başlık + etiketten kısa
+  assert.equal(looksEncrypted(random(100), 'h264'), false)
 })
