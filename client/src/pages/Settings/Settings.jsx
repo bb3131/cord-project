@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import GameConnections from '../../components/Connections/GameConnections'
 import PrivacySettings from './PrivacySettings'
+import AccountProtection, { RecoveryCodesBox } from './AccountProtection'
 import E2eeSettings from '../../components/E2ee/E2eeSettings'
 import { getOverlayPrefs, setOverlayPrefs, registerOverlayHotkey, getOverlayStatus } from '../../utils/gameOverlay'
 import useStore from '../../store/useStore'
@@ -239,6 +240,7 @@ function MyAccount({ me, updateMe, logout }) {
       </div>
 
       <AuthenticatorSettings me={me} setMe={setMe} />
+      <AccountProtection me={me} logout={logout} />
 
       {editing && (
         <div className={styles.editModal}>
@@ -260,6 +262,7 @@ function MyAccount({ me, updateMe, logout }) {
 
 function AuthenticatorSettings({ me, setMe }) {
   const [setup, setSetup] = useState(null)
+  const [recoveryCodes, setRecoveryCodes] = useState(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -293,8 +296,9 @@ function AuthenticatorSettings({ me, setMe }) {
     setBusy(true)
     setError('')
     try {
-      const result = await send(me?.mfaEnabled ? '/auth/mfa/disable' : '/auth/mfa/enable', { code })
+      const result = await send(me?.mfaEnabled ? '/auth/mfa/disable' : '/auth/mfa/enable', /^\d{6}$/.test(code) ? { code } : { recoveryCode: code })
       setMe(result.user)
+      setRecoveryCodes(result.recoveryCodes || null)
       setSetup(null)
       setCode('')
       setMessage(result.message)
@@ -316,9 +320,12 @@ function AuthenticatorSettings({ me, setMe }) {
         <img src={setup.qrCode} alt="Authenticator uygulaması için QR kod" />
         <div><p>Authenticator uygulamasıyla QR kodu okut. QR okuyamıyorsan anahtarı elle gir:</p><code>{setup.secret}</code></div>
       </div>}
-      {me?.mfaEnabled && <p className={styles.securityHint}>Yeni bir cihazda giriş yaparken authenticator kodun sorulur.</p>}
+      {me?.mfaEnabled && <p className={styles.securityHint}>Yeni bir cihazda giriş yaparken authenticator kodun sorulur. Kapatmak için kurtarma kodu da kullanabilirsin.</p>}
+      {recoveryCodes && <RecoveryCodesBox codes={recoveryCodes} onDone={() => setRecoveryCodes(null)} />}
       {(setup || me?.mfaEnabled) && <form className={styles.inlineForm} onSubmit={verify}>
-        <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" placeholder="6 haneli doğrulama kodu" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} required />
+        {me?.mfaEnabled
+          ? <input autoComplete="one-time-code" maxLength={9} placeholder="6 haneli kod veya kurtarma kodu" aria-label="Authenticator veya kurtarma kodu" value={code} onChange={event => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 9))} required />
+          : <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" placeholder="6 haneli doğrulama kodu" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} required />}
         <button className={styles.fieldBtn} disabled={busy}>{me?.mfaEnabled ? 'Doğrulamayı Kapat' : 'Etkinleştir'}</button>
       </form>}
       {error && <p className={styles.errorText} role="alert">{error}</p>}

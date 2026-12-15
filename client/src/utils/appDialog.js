@@ -21,6 +21,7 @@ function openDialog({ title, message, confirmLabel, cancelLabel, danger, input }
       field = document.createElement('input')
       field.value = input.defaultValue || ''
       field.maxLength = input.maxLength || 500
+      if (input.type) field.type = input.type
       dialog.appendChild(field)
     }
     const footer = document.createElement('footer')
@@ -59,6 +60,6 @@ export function appAlert(message, { title = 'Bilgi', confirmLabel = 'Tamam' } = 
   return openDialog({ title, message, confirmLabel, cancelLabel: '', danger: false }).then(() => undefined)
 }
 
-export function appPrompt(message, defaultValue = '', { title = 'Bilgi gir', confirmLabel = 'Devam', cancelLabel = 'Vazgeç', maxLength = 500 } = {}) {
-  return openDialog({ title, message, confirmLabel, cancelLabel, danger: false, input: { defaultValue, maxLength } })
+export function appPrompt(message, defaultValue = '', { title = 'Bilgi gir', confirmLabel = 'Devam', cancelLabel = 'Vazgeç', maxLength = 500, type = '' } = {}) {
+  return openDialog({ title, message, confirmLabel, cancelLabel, danger: false, input: { defaultValue, maxLength, type } })
 }

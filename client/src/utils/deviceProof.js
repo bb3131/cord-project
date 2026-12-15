@@ -10,7 +10,7 @@ import { clearAuthSession, getAuthToken } from './authSession'
 const DB_NAME = 'duckie-device'
 const STORE = 'keys'
 const KEY_ID = 'session-signing-key'
-const LOGIN_PATHS = new Set(['/auth/login', '/auth/complete-login', '/auth/verify-email', '/auth/admin/login', '/api/admin/login', '/api/admin/complete-login'])
+const LOGIN_PATHS = new Set(['/auth/login', '/auth/complete-login', '/auth/verify-email', '/auth/admin/login', '/api/admin/login', '/api/admin/complete-login', '/auth/passkeys/login/options', '/auth/passkeys/login'])
 const INVALID_CODES = new Set(['SESSION_UPGRADE_REQUIRED', 'SESSION_INVALID', 'DEVICE_PROOF_INVALID', 'DEVICE_KEY_REQUIRED'])
 
 let keyPairPromise = null
