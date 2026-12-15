@@ -68,6 +68,7 @@ import { endPoll, votePoll, addMessageReaction, bulkDeleteChannelMessages, delet
 import { createFollowup, createInteraction, createWebhook, deleteCommand, deleteOriginalResponse, deleteWebhook, editOriginalResponse, emitServerDiff, executeWebhook, getApplicationDirectory, getAuditLog, getChannelCommands, listCommands, listWebhooks, overwriteCommands, respondToInteraction, setPlatformRealtime, setWebhookLookup, updateWebhook, upsertCommand } from './botPlatform.js'
 import { createStaffAccount, deleteStaffAccount, getAdminMe, listStaffAccounts, updateStaffScopes } from './auth.js'
 import { createCosmetic, deleteCosmetic, updateCosmetic, listCosmetics, serveCosmeticMedia, uploadCosmeticMedia } from './cosmeticCatalog.js'
+import * as nextGen from './nextGen.js'
 import { deletePasskey, getSecurityOverview, passkeyLogin, passkeyLoginOptions, passkeyRegistrationOptions, regenerateRecoveryCodes, registerPasskey, updateSecuritySettings } from './auth.js'
 import { listAccountRecords, exportMyData, getPrivacySettings, setAdminBotDisabled, revokeSessions, updatePrivacySettings } from './auth.js'
 import { authenticateBot, authenticateBotSocketToken, createDeveloperBot, deleteDeveloperBot, getBotForInstall, verifyUserTotp, getBotSelf, getPublicBotInfo, requireOwnedBot, listDeveloperBots, resetDeveloperBotToken, updateDeveloperBot } from './auth.js'
@@ -1103,6 +1104,33 @@ app.post('/users/@me/dms/:userId/messages/:messageId/recipients', authenticate, 
 app.post('/auth/mfa/setup', authenticate, safe(startTotpSetup))
 app.post('/auth/mfa/enable', authenticate, safe(enableTotp))
 app.post('/auth/mfa/disable', authenticate, safe(disableTotp))
+// ---- Duckie Next Generation (server/src/nextGen.js)
+{
+	const base = '/api/servers/:serverId'
+	app.get(`${base}/channels/:channelId/conversation-map`, authenticate, safe(nextGen.getConversationMap))
+	app.get(`${base}/knowledge`, authenticate, safe(nextGen.listKnowledge))
+	app.post(`${base}/knowledge`, authenticate, safe(nextGen.saveKnowledge))
+	app.put(`${base}/knowledge/:entryId`, authenticate, safe(nextGen.saveKnowledge))
+	app.get(`${base}/knowledge/:entryId/history`, authenticate, safe(nextGen.getKnowledgeHistory))
+	app.delete(`${base}/knowledge/:entryId`, authenticate, safe(nextGen.deleteKnowledge))
+	app.get(`${base}/decisions`, authenticate, safe(nextGen.listDecisions))
+	app.post(`${base}/decisions`, authenticate, safe(nextGen.createDecision))
+	app.post(`${base}/decisions/:decisionId/vote`, authenticate, safe(nextGen.voteDecision))
+	app.post(`${base}/decisions/:decisionId/close`, authenticate, safe(nextGen.closeDecision))
+	app.get(`${base}/capsules`, authenticate, safe(nextGen.listCapsules))
+	app.post(`${base}/capsules`, authenticate, safe(nextGen.createCapsule))
+	app.get(`${base}/relays`, authenticate, safe(nextGen.listRelays))
+	app.post(`${base}/channels/:channelId/relays`, authenticate, safe(nextGen.createRelay))
+	app.post(`${base}/relays/:relayId/:action(approve|reject)`, authenticate, safe(nextGen.reviewRelay))
+	app.get(`${base}/handoffs`, authenticate, safe(nextGen.listHandoffs))
+	app.post(`${base}/handoffs`, authenticate, safe(nextGen.createHandoff))
+	app.post(`${base}/handoffs/:handoffId`, authenticate, safe(nextGen.updateHandoff))
+	app.post(`${base}/channels/:channelId/cards`, authenticate, safe(nextGen.createCard))
+	app.post(`${base}/channels/:channelId/messages/:messageId/card`, authenticate, safe(nextGen.actOnCard))
+	app.get('/users/:userId/space', authenticate, safe(nextGen.getProfileSpace))
+	app.put('/users/@me/space', authenticate, safe(nextGen.saveProfileSpace))
+	nextGen.startCapsuleTimer()
+}
 // ---- Gelişmiş hesap koruması: passkey, kurtarma kodları, giriş bildirimleri
 app.post('/auth/mfa/recovery-codes', authenticate, safe(regenerateRecoveryCodes))
 app.get('/users/@me/security', authenticate, safe(getSecurityOverview))

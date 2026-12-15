@@ -33,7 +33,7 @@ export function listThreads(req, res) {
   const threads = (server.channels || []).filter(channel => channel.type === 'thread' && String(channel.parentId) === String(parent.id) && (req.query.archived === 'true' || !channel.archived) && canViewServerChannel(server, channel, req.authUser.id))
   res.json({ threads: threads.map(threadView) })
 }
-const threadView = thread => ({ id: String(thread.id), name: thread.name, parentId: String(thread.parentId), archived: Boolean(thread.archived), private: Boolean(thread.private), invitable: thread.invitable !== false, locked: Boolean(thread.locked), autoArchiveDuration: thread.autoArchiveDuration || 4320, memberCount: (thread.memberIds || []).length, appliedTags: thread.appliedTags || [], ownerId: String(thread.threadOwnerId || ''), starterMessageId: thread.starterMessageId || null, createdAt: thread.createdAt || null })
+const threadView = thread => ({ id: String(thread.id), name: thread.name, parentId: String(thread.parentId), archived: Boolean(thread.archived), private: Boolean(thread.private), invitable: thread.invitable !== false, locked: Boolean(thread.locked), autoArchiveDuration: thread.autoArchiveDuration || 4320, memberCount: (thread.memberIds || []).length, appliedTags: thread.appliedTags || [], ownerId: String(thread.threadOwnerId || ''), starterMessageId: thread.starterMessageId || null, createdAt: thread.createdAt || null, ...(thread.branch ? { branch: true } : {}) })
 
 export async function createThread(req, res) {
   const server = member(req, res)
@@ -50,7 +50,7 @@ export async function createThread(req, res) {
   const starterId = req.body?.messageId ? String(req.body.messageId) : null
   if (starterId && !findStoredMessage(server.id, parent.id, starterId)) return fail(res, 404, 'Başlangıç mesajı bulunamadı.')
   if ((server.channels || []).filter(channel => channel.type === 'thread' && String(channel.parentId) === String(parent.id) && !channel.archived).length >= 50) return fail(res, 400, 'Bir kanalda en çok 50 açık alt başlık olabilir.')
-  const thread = { id: randomUUID(), name, type: 'thread', parentId: String(parent.id), categoryId: parent.categoryId || '', archived: false, threadOwnerId: String(req.authUser.id), starterMessageId: starterId, ...(isPrivate ? { private: true, invitable: req.body?.invitable !== false } : {}), memberIds: [String(req.authUser.id)], autoArchiveDuration, createdAt: Date.now(), position: (server.channels || []).length, topic: '', overwrites: structuredClone(parent.overwrites || []) }
+  const thread = { id: randomUUID(), name, type: 'thread', parentId: String(parent.id), categoryId: parent.categoryId || '', archived: false, threadOwnerId: String(req.authUser.id), starterMessageId: starterId, ...(isPrivate ? { private: true, invitable: req.body?.invitable !== false } : {}), memberIds: [String(req.authUser.id)], autoArchiveDuration, createdAt: Date.now(), ...(req.body?.branch ? { branch: true } : {}), position: (server.channels || []).length, topic: '', overwrites: structuredClone(parent.overwrites || []) }
   await mutateServer(server.id, next => { next.channels = [...(next.channels || []), thread] }, req.authUser, `"${name}" alt başlığı açıldı`)
   if (starterId) markThreadStarter(server.id, parent.id, starterId, { id: thread.id, name })
   for (const item of server.members || []) if (!thread.private || canViewServerChannel({ ...server, channels: [...(server.channels || []), thread] }, thread, item.id)) emitToMember(item.id, 'thread:create', { serverId: String(server.id), thread: threadView(thread) })
