@@ -14,7 +14,7 @@ export async function platformCall(path, method = 'GET', body) {
   return result
 }
 
-function Modal({ title, onClose, children }) {
+export function Modal({ title, onClose, children }) {
   useEffect(() => {
     const onKey = event => { if (event.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)

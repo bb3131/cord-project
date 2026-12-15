@@ -2,6 +2,8 @@ import useStickToBottom from '../utils/useStickToBottom'
 import { CopyIdItem } from '../components/ContextMenu/ContextMenu'
 import { isDeveloperMode } from '../utils/developerMode'
 import { EventsPanel, MessagePoll, PollComposer, ThreadComposer } from '../components/Platform/PlatformParts'
+import { NotificationMenu, PinsPanel, SearchPanel } from '../components/Platform/ChannelHeaderPanels'
+import { getChannelNotificationLevel, subscribeChannelNotifications } from '../utils/channelNotifications'
 import GifPicker, { GifButton, MessageGif } from '../components/Gifs/GifPicker'
 import { EphemeralNote, InteractionHeader, InteractionModalHost, LoadingResponse, MessageComponents, MessageEmbeds, MessageExtras, SlashSuggestions, parseSlashInput, sendInteraction, useChannelCommands } from '../components/Bots/BotMessageParts'
 import { appAlert, appConfirm, appPrompt } from '../utils/appDialog'
@@ -39,6 +41,12 @@ export default function ServerPage() {
   const [pollOpen, setPollOpen] = useState(false)
   const [threadFrom, setThreadFrom] = useState(null)
   const [eventsOpen, setEventsOpen] = useState(false)
+  // Sağ üst düğmelerin panelleri: 'search' | 'pins' | 'notifications'
+  const [headerPanel, setHeaderPanel] = useState('')
+  const [membersHidden, setMembersHidden] = useState(() => { try { return localStorage.getItem('duckie-members-hidden') === 'true' } catch { return false } })
+  const [notificationLevel, setNotificationLevel] = useState(() => getChannelNotificationLevel(channelId))
+  useEffect(() => { setNotificationLevel(getChannelNotificationLevel(channelId)); return subscribeChannelNotifications(() => setNotificationLevel(getChannelNotificationLevel(channelId))) }, [channelId])
+  const toggleMembers = () => setMembersHidden(hidden => { try { localStorage.setItem('duckie-members-hidden', String(!hidden)) } catch {} return !hidden })
   // Uygulama komutları ve etkileşim hataları
   const commands = useChannelCommands(serverId, channelId)
   const [files, setFiles] = useState([])
@@ -403,6 +411,9 @@ export default function ServerPage() {
       <InteractionModalHost />
       {pollOpen && <PollComposer serverId={serverId} channelId={channelId} onClose={() => setPollOpen(false)} onError={setAttachmentError} />}
       {threadFrom && <ThreadComposer serverId={serverId} channelId={channel?.type === 'thread' ? channel.parentId : channelId} message={threadFrom === 'new' ? null : threadFrom} onClose={() => setThreadFrom(null)} onError={setAttachmentError} onCreated={thread => navigate(`/servers/${serverId}/channels/${thread.id}`)} />}
+      {headerPanel === 'search' && <SearchPanel serverId={serverId} channelId={channelId} channelName={channel?.name || ''} onClose={() => setHeaderPanel('')} />}
+      {headerPanel === 'pins' && <PinsPanel serverId={serverId} channelId={channelId} canManage={canManageMessages} onClose={() => setHeaderPanel('')} />}
+      {headerPanel === 'notifications' && <NotificationMenu channelId={channelId} onClose={() => setHeaderPanel('')} />}
       {eventsOpen && <EventsPanel server={server} canManage={isServerOwner || currentPermissions.some(permission => ['manageEvents', 'manageServer', 'administrator'].includes(permission))} onClose={() => setEventsOpen(false)} />}
       {inviteShareLink && <div className={styles.inviteShareToast} role="status"><span>Davet bağlantısı hazır</span><input aria-label="Sunucu davet bağlantısı" readOnly value={inviteShareLink} onFocus={event => event.currentTarget.select()} /><button type="button" onClick={() => setInviteShareLink('')} aria-label="Kapat">×</button></div>}
       {dragging && (
@@ -419,11 +430,11 @@ export default function ServerPage() {
         <IconChannel size={20} color="var(--channel-icon)" />
         <span className={styles.channelName}>{channel.name}</span>
         <div className={styles.topbarActions}>
-          <button className={styles.iconBtn} title="Ara"><IconSearch size={18} /></button>
+          <button className={styles.iconBtn} title="Ara" aria-label="Kanalda ara" onClick={() => setHeaderPanel('search')}><IconSearch size={18} /></button>
           <button className={styles.iconBtn} title="Etkinlikler" aria-label="Etkinlikler" onClick={() => setEventsOpen(true)}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2Zm12 8H5v9h14v-9ZM5 8h14V6H5v2Zm2 4h4v4H7v-4Z" /></svg></button>
-          <button className={styles.iconBtn} title="Bildirimler"><IconBell size={18} /></button>
-          <button className={styles.iconBtn} title="Sabitlenmişler"><IconPin size={18} /></button>
-          {!voiceFocused && <button className={styles.iconBtn} title="Üye Listesi"><IconMembers size={18} /></button>}
+          <button className={`${styles.iconBtn} ${notificationLevel !== 'all' ? styles.iconBtnActive : ''}`} title={notificationLevel === 'none' ? 'Bildirimler kapalı' : notificationLevel === 'mentions' ? 'Yalnızca bahsedilmeler' : 'Bildirimler'} aria-label="Kanal bildirimleri" onClick={() => setHeaderPanel('notifications')}>{notificationLevel === 'none' ? <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5-6.7V3.5a2 2 0 0 0-4 0v.8A7 7 0 0 0 5 11v5l-2 2v1h16.2l-.2-.2V16ZM3.3 2 2 3.3l18.7 18.7 1.3-1.3L3.3 2Z" /></svg> : <IconBell size={18} />}</button>
+          <button className={styles.iconBtn} title="Sabitlenmişler" aria-label="Sabitlenmiş mesajlar" onClick={() => setHeaderPanel('pins')}><IconPin size={18} /></button>
+          {!voiceFocused && <button className={`${styles.iconBtn} ${!membersHidden ? styles.iconBtnActive : ''}`} title={membersHidden ? 'Üye listesini göster' : 'Üye listesini gizle'} aria-label="Üye listesi" aria-pressed={!membersHidden} onClick={toggleMembers}><IconMembers size={18} /></button>}
         </div>
       </div>
 
@@ -448,7 +459,7 @@ export default function ServerPage() {
               const authorRole = getMemberRole(authorMember, server)
               const hasServerTag = Boolean(server.tag?.enabled && (server.memberTags?.[msg.author.id] || authorMember?.serverTagClaimed))
               return (
-                <div key={msg.id} className={`${styles.msgRow} ${grouped ? styles.grouped : ''} ${msg.pinned ? styles.pinned : ''}`} onContextMenu={event => openMessageMenu(event, msg)}>
+                <div key={msg.id} data-message-id={msg.id} className={`${styles.msgRow} ${grouped ? styles.grouped : ''} ${msg.pinned ? styles.pinned : ''}`} onContextMenu={event => openMessageMenu(event, msg)}>
                   {!grouped ? <button type="button" className={styles.profileTrigger} aria-label={`${messageAuthor.displayName || messageAuthor.username} profilini aç`} onClick={() => openProfileModal({ userId: messageAuthor.id, serverId: server.id })}><Avatar user={messageAuthor} size={40} /></button> : <div className={styles.msgTimestamp}>{formatTime(msg.timestamp)}</div>}
                   <div className={styles.msgContent}>
                     {!grouped && (
@@ -543,7 +554,7 @@ export default function ServerPage() {
         </div>
 
         {/* Ses görünümünde roster ana çalışma alanını daraltmasın. */}
-        {!voiceFocused && <div className={styles.membersPanel}>
+        {!voiceFocused && !membersHidden && <div className={styles.membersPanel}>
           <div className={styles.membersTitle}>Çevrimiçi — {onlineMembers.length}</div>
           {roleSections.map(section => <div className={styles.memberSection} key={section.role?.id || 'remaining'}>
             {section.role && <div className={styles.memberSectionTitle} style={{ color: section.role.color }}>{`${section.role.name} — ${section.members.length}`}</div>}

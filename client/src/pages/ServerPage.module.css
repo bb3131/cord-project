@@ -28,6 +28,7 @@
   color: var(--text-secondary); border-radius: 6px; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
 }
+.iconBtnActive { color: var(--accent-bright); }
 .iconBtn:hover { color: var(--accent-bright); background: var(--accent-soft);  }
 
 .body { flex: 1; display: flex; overflow: hidden; min-height: 0; }
