@@ -31,7 +31,7 @@ test('kalkan selleri durdurur, saldırganı yasaklar, normal kullanıcıyı etki
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
   // Saldırganlar farklı IP'lerden geliyormuş gibi X-Forwarded-For ile ayrılır (proxy arkası senaryosu)
-  const child = spawn(process.execPath, ['src/index.js'], { cwd: serverRoot, env: { ...process.env, PORT: String(port), DUCKIE_DATA_DIR: dataDir, AUTH_DATA_FILE: accountFile, NODE_ENV: 'test', SHIELD_ENFORCE_IN_TEST: '1', TRUST_PROXY: '1', SHIELD_ALLOWLIST: '10.9.9.9' }, stdio: ['ignore', 'ignore', 'pipe'] })
+  const child = spawn(process.execPath, ['src/index.js'], { cwd: serverRoot, env: { ...process.env, PORT: String(port), DUCKIE_DATA_DIR: dataDir, AUTH_DATA_FILE: accountFile, NODE_ENV: 'test', SHIELD_ENFORCE_IN_TEST: '1', TRUST_PROXY: '1', SHIELD_ALLOWLIST: '10.9.9.9', SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '' }, stdio: ['ignore', 'ignore', 'pipe'] })
   t.after(() => child.kill())
   for (let attempt = 0; attempt < 80; attempt++) { try { if ((await fetch(`${origin}/api/health`, { headers: { 'X-Forwarded-For': '10.0.0.1' } })).ok) break } catch {} await wait(150) }
   const from = ip => (route, options = {}) => fetch(origin + route, { ...options, headers: { 'X-Forwarded-For': ip, ...(options.headers || {}) } })
