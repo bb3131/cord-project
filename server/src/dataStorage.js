@@ -1,10 +1,14 @@
 import './loadEnv.js'
 import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const serverDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const legacyDataDirectory = path.join(serverDirectory, 'data')
+// node --test altında (NODE_TEST_CONTEXT) veri klasörü verilmemişse gerçek veriye değil geçici klasöre yaz
+if (!String(process.env.DUCKIE_DATA_DIR || '').trim() && process.env.NODE_TEST_CONTEXT) process.env.DUCKIE_DATA_DIR = mkdtempSync(path.join(tmpdir(), 'duckie-test-data-'))
 const configuredDirectory = String(process.env.DUCKIE_DATA_DIR || '').trim()
 export const dataDirectory = path.resolve(configuredDirectory || (
   process.platform === 'win32'

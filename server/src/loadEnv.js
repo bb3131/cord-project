@@ -17,6 +17,8 @@ function loadEnvFile(filePath) {
     const key = line.slice(0, separator).trim()
     let value = line.slice(separator + 1).trim()
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1)
+    // Testler .env içindeki gerçek SMTP ile e-posta göndermesin
+    if (process.env.NODE_TEST_CONTEXT && key.startsWith('SMTP_')) continue
     if (!(key in process.env)) process.env[key] = value
   }
 }
