@@ -17,7 +17,7 @@ const nameOf = message => message?.author?.displayName || message?.author?.usern
 function useLoad(loader, deps) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const reload = () => loader().then(setData).catch(reason => setError(reason.message))
+  const reload = () => loader().then(value => { setError(''); setData(value) }).catch(reason => setError(reason.message))
   useEffect(() => { reload() }, deps)
   return [data, reload, error, setError]
 }
@@ -283,6 +283,7 @@ export default function NextGenPanel({ server, channel, me, servers, messages, i
   const props = { base, server, channel, me, servers, messages, initialMessage: initial?.message || null }
   return <Modal title={`Yeni Nesil · #${channel.name}`} onClose={onClose} wide>
     <nav className={styles.tabs} role="tablist" aria-label="Yeni nesil özellikler">{NEXT_GEN_TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? styles.tabActive : ''} onClick={() => setTab(id)}>{label}</button>)}</nav>
+    <div className={styles.tabBody}>
     {tab === 'map' && <ConversationMap {...props} channelId={channel.id} />}
     {tab === 'playback' && <Playback {...props} channelId={channel.id} />}
     {tab === 'branches' && <Branches {...props} onNavigate={threadId => { onClose(); onNavigate(threadId) }} />}
@@ -291,5 +292,6 @@ export default function NextGenPanel({ server, channel, me, servers, messages, i
     {tab === 'capsules' && <Capsules {...props} />}
     {tab === 'relay' && <Relay {...props} />}
     {tab === 'handoff' && <Handoff {...props} />}
+    </div>
   </Modal>
 }
