@@ -51,7 +51,7 @@ function postMessage(server, channel, userId, content, extra = {}) {
   return storeAndBroadcast(server, channel, {
     id: randomUUID(),
     author: { id: String(userId), username: user.username || 'duckie', displayName: user.displayName || user.username || 'Duckie', avatar: user.avatar || null, avatarMediaKey: user.avatarMediaKey || null, avatarMediaType: user.avatarMediaType || '', avatarColor: user.avatarColor || '#5865f2' },
-    content: text(content, 4000), attachments: [], mentionIds: extra.mentionIds || [], reactions: [], pinned: false, timestamp: new Date().toISOString(), ...extra,
+    content: text(content, 4000), attachments: [], mentionIds: extra.mentionIds || [], reactions: [], pinned: false, timestamp: new Date().toISOString(), nextGen: true, ...extra,
   })
 }
 
@@ -176,7 +176,7 @@ export async function createDecision(req, res) {
   const decision = { id: randomUUID(), channelId: String(channel.id), title, context: text(req.body?.context, 2000), options, quorum, deadline: Date.now() + hours * 3_600_000, status: 'open', votes: {}, authorId: req.authUser.id, createdAt: Date.now(), log: [{ at: Date.now(), userId: req.authUser.id, action: 'açtı' }] }
   bucket(server.id, 'decisions').push(decision)
   await persist()
-  postMessage(server, channel, req.authUser.id, `Karar odası açıldı: **${title}**\nSeçenekler: ${options.join(' · ')}\nSon tarih: ${new Date(decision.deadline).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })} · Yeter sayı: ${quorum}`, { decisionRef: { id: decision.id, title } })
+  postMessage(server, channel, req.authUser.id, `Karar odası açıldı: "${title}"\nSeçenekler: ${options.join(' · ')}\nSon tarih: ${new Date(decision.deadline).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })} · Yeter sayı: ${quorum}`, { decisionRef: { id: decision.id, title } })
   res.status(201).json({ decision: decisionView(decision, req.authUser.id) })
 }
 export async function voteDecision(req, res) {
@@ -204,7 +204,7 @@ function finishDecision(server, decision, closedBy) {
   decision.outcome = total < decision.quorum ? { result: 'no-quorum', label: `Yeter sayıya ulaşılmadı (${total}/${decision.quorum})` } : winners.length > 1 ? { result: 'tie', label: `Eşitlik: ${winners.map(index => decision.options[index]).join(', ')}` } : { result: 'decided', option: winners[0], label: decision.options[winners[0]] }
   decision.log.push({ at: Date.now(), userId: closedBy, action: 'kapattı' })
   const channel = (server.channels || []).find(item => String(item.id) === decision.channelId)
-  if (channel) postMessage(server, channel, closedBy || decision.authorId, `Karar sonuçlandı: **${decision.title}**\nSonuç: ${decision.outcome.label}\n${decision.options.map((option, index) => `${option}: ${counts[index]}`).join(' · ')} (toplam ${total} oy)`, { decisionRef: { id: decision.id, title: decision.title } })
+  if (channel) postMessage(server, channel, closedBy || decision.authorId, `Karar sonuçlandı: "${decision.title}"\nSonuç: ${decision.outcome.label}\n${decision.options.map((option, index) => `${option}: ${counts[index]}`).join(' · ')} (toplam ${total} oy)`, { decisionRef: { id: decision.id, title: decision.title } })
 }
 function closeExpiredDecisions(server) {
   let changed = false
@@ -306,7 +306,7 @@ export async function reviewRelay(req, res) {
   if (approve) {
     const channel = (server.channels || []).find(item => String(item.id) === relay.to.channelId)
     if (!channel) return fail(res, 404, 'Hedef kanal artık yok.')
-    const body = relay.excerpt.map(item => `> **${item.author}:** ${item.content.replace(/\n/g, '\n> ')}`).join('\n')
+    const body = relay.excerpt.map(item => `> ${item.author}: ${item.content.replace(/\n/g, '\n> ')}`).join('\n')
     postMessage(server, channel, relay.requesterId, `Aktarılan tartışma: ${relay.from.serverName} / #${relay.from.channelName}${relay.note ? `\nNot: ${relay.note}` : ''}\n${body}`, { relay: { id: relay.id, from: relay.from, approvedBy: req.authUser.id } })
   }
   await persist()

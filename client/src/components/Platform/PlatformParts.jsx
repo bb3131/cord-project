@@ -14,14 +14,14 @@ export async function platformCall(path, method = 'GET', body) {
   return result
 }
 
-export function Modal({ title, onClose, children }) {
+export function Modal({ title, onClose, children, wide = false }) {
   useEffect(() => {
     const onKey = event => { if (event.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return createPortal(<div className={styles.backdrop} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
-    <section className={styles.modal} role="dialog" aria-modal="true" aria-label={title}>
+    <section className={`${styles.modal} ${wide ? styles.wide : ''}`} role="dialog" aria-modal="true" aria-label={title}>
       <header><h2>{title}</h2><button type="button" onClick={onClose} aria-label="Kapat">×</button></header>
       {children}
     </section>

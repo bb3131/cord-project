@@ -2,6 +2,8 @@ import useStickToBottom from '../utils/useStickToBottom'
 import { CopyIdItem } from '../components/ContextMenu/ContextMenu'
 import { isDeveloperMode } from '../utils/developerMode'
 import { EventsPanel, MessagePoll, PollComposer, ThreadComposer } from '../components/Platform/PlatformParts'
+import NextGenPanel from '../components/NextGen/NextGenPanel'
+import { SmartCard, SmartCardComposer } from '../components/NextGen/SmartCards'
 import { NotificationMenu, PinsPanel, SearchPanel } from '../components/Platform/ChannelHeaderPanels'
 import { getChannelNotificationLevel, subscribeChannelNotifications } from '../utils/channelNotifications'
 import GifPicker, { GifButton, MessageGif } from '../components/Gifs/GifPicker'
@@ -43,6 +45,9 @@ export default function ServerPage() {
   const [eventsOpen, setEventsOpen] = useState(false)
   // Sağ üst düğmelerin panelleri: 'search' | 'pins' | 'notifications'
   const [headerPanel, setHeaderPanel] = useState('')
+  // Yeni Nesil paneli: { tab, message } (mesaj menüsünden açılınca ilgili mesajla)
+  const [nextGen, setNextGen] = useState(null)
+  const [cardComposerOpen, setCardComposerOpen] = useState(false)
   const [membersHidden, setMembersHidden] = useState(() => { try { return localStorage.getItem('duckie-members-hidden') === 'true' } catch { return false } })
   const [notificationLevel, setNotificationLevel] = useState(() => getChannelNotificationLevel(channelId))
   useEffect(() => { setNotificationLevel(getChannelNotificationLevel(channelId)); return subscribeChannelNotifications(() => setNotificationLevel(getChannelNotificationLevel(channelId))) }, [channelId])
@@ -411,6 +416,8 @@ export default function ServerPage() {
       <InteractionModalHost />
       {pollOpen && <PollComposer serverId={serverId} channelId={channelId} onClose={() => setPollOpen(false)} onError={setAttachmentError} />}
       {threadFrom && <ThreadComposer serverId={serverId} channelId={channel?.type === 'thread' ? channel.parentId : channelId} message={threadFrom === 'new' ? null : threadFrom} onClose={() => setThreadFrom(null)} onError={setAttachmentError} onCreated={thread => navigate(`/servers/${serverId}/channels/${thread.id}`)} />}
+      {nextGen && server && channel && <NextGenPanel server={server} channel={channel} me={me} servers={servers} messages={channelMessages} initial={nextGen} onNavigate={threadId => navigate(`/servers/${serverId}/channels/${threadId}`)} onClose={() => setNextGen(null)} />}
+      {cardComposerOpen && <SmartCardComposer serverId={serverId} channelId={channelId} onClose={() => setCardComposerOpen(false)} onError={setAttachmentError} />}
       {headerPanel === 'search' && <SearchPanel serverId={serverId} channelId={channelId} channelName={channel?.name || ''} onClose={() => setHeaderPanel('')} />}
       {headerPanel === 'pins' && <PinsPanel serverId={serverId} channelId={channelId} canManage={canManageMessages} onClose={() => setHeaderPanel('')} />}
       {headerPanel === 'notifications' && <NotificationMenu channelId={channelId} onClose={() => setHeaderPanel('')} />}
@@ -430,6 +437,7 @@ export default function ServerPage() {
         <IconChannel size={20} color="var(--channel-icon)" />
         <span className={styles.channelName}>{channel.name}</span>
         <div className={styles.topbarActions}>
+          <button className={styles.iconBtn} title="Yeni Nesil: harita, oynatma, dallar, bilgi, kararlar" aria-label="Yeni Nesil özellikleri" onClick={() => setNextGen({ tab: 'map' })}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" d="M6 7a2 2 0 1 0 0-.01M18 5a2 2 0 1 0 0-.01M12 19a2 2 0 1 0 0-.01M18 15a2 2 0 1 0 0-.01M7.7 8.2l3.2 8.6M8 6.6l8-1.4M13.6 17.8l2.9-1.7M18 7v6" /></svg></button>
           <button className={styles.iconBtn} title="Ara" aria-label="Kanalda ara" onClick={() => setHeaderPanel('search')}><IconSearch size={18} /></button>
           <button className={styles.iconBtn} title="Etkinlikler" aria-label="Etkinlikler" onClick={() => setEventsOpen(true)}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2Zm12 8H5v9h14v-9ZM5 8h14V6H5v2Zm2 4h4v4H7v-4Z" /></svg></button>
           <button className={`${styles.iconBtn} ${notificationLevel !== 'all' ? styles.iconBtnActive : ''}`} title={notificationLevel === 'none' ? 'Bildirimler kapalı' : notificationLevel === 'mentions' ? 'Yalnızca bahsedilmeler' : 'Bildirimler'} aria-label="Kanal bildirimleri" onClick={() => setHeaderPanel('notifications')}>{notificationLevel === 'none' ? <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5-6.7V3.5a2 2 0 0 0-4 0v.8A7 7 0 0 0 5 11v5l-2 2v1h16.2l-.2-.2V16ZM3.3 2 2 3.3l18.7 18.7 1.3-1.3L3.3 2Z" /></svg> : <IconBell size={18} />}</button>
@@ -480,10 +488,11 @@ export default function ServerPage() {
                         <input autoFocus value={editText} onChange={event => setEditText(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') setEditingMessage(null) }} aria-label="Mesajı düzenle" />
                         <div><button type="submit">Kaydet</button><button type="button" onClick={() => setEditingMessage(null)}>İptal</button></div>
                       </form>
-                    ) : msg.content && <RichMessage content={msg.content} renderText={(text, key) => <MessageContent key={key} content={text} className={styles.msgText} mentionIds={msg.mentionIds} users={[me, ...(server.members || []), ...(friends || [])]} onInviteClick={code => navigate(invitePath(code))} />} />}
+                    ) : msg.content && !msg.card && <RichMessage content={msg.content} renderText={(text, key) => <MessageContent key={key} content={text} className={styles.msgText} mentionIds={msg.mentionIds} users={[me, ...(server.members || []), ...(friends || [])]} onInviteClick={code => navigate(invitePath(code))} />} />}
                     <LoadingResponse message={msg} />
                     <MessageGif gif={msg.gif} />
                     <MessagePoll message={msg} serverId={serverId} channelId={channelId} meId={me?.id} />
+                    {msg.card && <SmartCard message={msg} serverId={serverId} channelId={channelId} meId={me?.id} members={server.members || []} />}
                     {msg.thread?.id && <button type="button" className={styles.threadLink} onClick={() => navigate(`/servers/${serverId}/channels/${msg.thread.id}`)}>Alt başlık: {msg.thread.name}</button>}
                     <MessageExtras message={msg} />
                     <MessageEmbeds embeds={msg.embeds} message={msg} />
@@ -537,6 +546,7 @@ export default function ServerPage() {
                 onPasteFiles={addFiles}
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void handleSend() } }}
               />
+              <button type="button" className={styles.inputBtn} onClick={() => setCardComposerOpen(true)} title="Akıllı kart gönder" aria-label="Akıllı kart gönder"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v14H4zM8 10l2 2 4-4M8 15h8" /></svg></button>
               <button type="button" className={styles.inputBtn} onClick={() => setPollOpen(true)} title="Anket oluştur" aria-label="Anket oluştur"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 4h10v3H4V4Zm0 6.5h16v3H4v-3ZM4 17h7v3H4v-3Z" /></svg></button>
               <GifButton active={gifOpen} onClick={() => setGifOpen(value => !value)} />
               <button
@@ -612,6 +622,12 @@ export default function ServerPage() {
           {channel?.type !== 'thread' && !messageMenu.message.ephemeral && <button className={styles.menuItem} onClick={() => { setThreadFrom(messageMenu.message); setMessageMenu(null) }}>≡ <span>Alt başlık oluştur</span></button>}
           {!messageMenu.message.ephemeral && commands.filter(command => command.type === 'message').map(command => <button key={command.id} className={styles.menuItem} onClick={() => { sendInteraction({ type: 'command', commandType: 'message', serverId, channelId, commandId: command.id, commandName: command.name, targetId: messageMenu.message.id }).catch(error => setAttachmentError(error.message)); setMessageMenu(null) }}>⌘ <span>{command.name}</span><small>{command.application.name}</small></button>)}
           <button className={styles.menuItem} onClick={() => setForwardPicker(value => !value)}>↗ <span>İlet</span><b>›</b></button>
+          {!messageMenu.message.ephemeral && <>
+            {channel?.type !== 'thread' && <button className={styles.menuItem} onClick={() => { setNextGen({ tab: 'branches', message: messageMenu.message }); setMessageMenu(null) }}>⑂ <span>Sohbet dalı aç</span></button>}
+            <button className={styles.menuItem} onClick={() => { setNextGen({ tab: 'knowledge', message: messageMenu.message }); setMessageMenu(null) }}>▤ <span>Bilgi kütüphanesine ekle</span></button>
+            <button className={styles.menuItem} onClick={() => { setNextGen({ tab: 'relay', message: messageMenu.message }); setMessageMenu(null) }}>⇄ <span>Başka topluluğa aktar</span></button>
+            <button className={styles.menuItem} onClick={() => { setNextGen({ tab: 'handoff', message: messageMenu.message }); setMessageMenu(null) }}>→ <span>Konuşmayı devret</span></button>
+          </>}
           {forwardPicker && <div className={styles.forwardPicker}>{servers.flatMap(item => item.channels.filter(channel => channel.type === 'text').map(target => ({ ...target, serverName: item.name }))).map(target => <button key={target.id} onClick={() => { forwardMessage(messageMenu.message, target.id, messageMenu.message.author.displayName || messageMenu.message.author.username); setMessageMenu(null) }}># {target.serverName} · {target.name}</button>)}</div>}
           <button className={styles.menuItem} onClick={() => { navigator.clipboard?.writeText(messageMenu.message.content || '').catch(() => {}); setMessageMenu(null) }}>▣ <span>Metni Kopyala</span></button>
           <button className={styles.menuItem} onClick={() => { toggleMessagePin(channelId, messageMenu.message.id); setMessageMenu(null) }}>{messageMenu.message.pinned ? '⌁' : '⚑'} <span>{messageMenu.message.pinned ? 'Sabitlemeyi Kaldır' : 'Mesajı Sabitle'}</span></button>

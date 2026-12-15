@@ -536,7 +536,8 @@ const useStore = create((set, get) => ({
   receiveIncomingMessage: payload => {
     const { me } = get()
     const message = payload?.message
-    if (!me?.id || !message?.id || message.author?.id === me.id) return
+    // Sunucunun adımıza oluşturduğu mesajlar (karar sonucu, kart, kapsül...) yerelde eklenmediği için yankısı da alınır
+    if (!me?.id || !message?.id || (message.author?.id === me.id && !(payload.kind === 'channel' && message.nextGen))) return
     if (payload.kind === 'dm' && payload.userId) {
       const friendId = payload.userId
       if (get().directMessages[friendId]?.messages?.some(item => item.id === message.id)) return

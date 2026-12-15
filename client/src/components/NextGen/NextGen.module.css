@@ -1,0 +1,67 @@
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
+.tabs button { padding: 7px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.tabs button:hover { background: var(--panel-hover); transform: none; }
+.tabs .tabActive { background: var(--accent-soft); color: var(--text-primary); }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.subtitle { margin: 6px 0 0; font-size: 14px; }
+.items { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.items > li { display: flex; align-items: flex-start; gap: 8px; }
+.card { flex-direction: column; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--field-bg); }
+.card small { color: var(--text-muted); font-size: 12px; }
+.card p { margin: 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.itemButton { display: flex; flex: 1; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--field-bg); color: var(--text-primary); text-align: left; cursor: pointer; }
+.itemButton small { color: var(--text-muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--text-primary); font-size: 12px; }
+.chips small { color: var(--text-muted); }
+.controls { display: flex; align-items: center; gap: 8px; }
+.controls input[type=range] { flex: 1; accent-color: var(--accent); }
+.controls select, .search { padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--field-bg); color: var(--text-primary); font: inherit; }
+.search { flex: 1; }
+.map { width: 100%; height: auto; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--field-bg); }
+.edge { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); stroke-linecap: round; }
+.edgeReply { stroke: color-mix(in srgb, var(--accent) 70%, transparent); stroke-linecap: round; }
+.node { fill: var(--accent-strong); stroke: var(--panel-raised); stroke-width: 3; }
+.nodeLabel { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
+.playback { display: flex; flex-direction: column; gap: 8px; }
+.replay { display: flex; max-height: 360px; flex-direction: column; gap: 6px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.replayItem { padding: 8px 10px; border-radius: 8px; background: var(--field-bg); animation: replay-in .25s ease-out both; }
+.replayItem time { margin-left: 8px; color: var(--text-muted); font-size: 11px; }
+.replayItem p { margin: 3px 0 0; color: var(--text-secondary); font-size: 13.5px; }
+@keyframes replay-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.options { display: flex; flex-direction: column; gap: 6px; }
+.option { position: relative; display: flex; align-items: center; justify-content: space-between; overflow: hidden; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+.option:disabled { cursor: default; }
+.option span { position: absolute; inset: 0 auto 0 0; background: var(--accent-soft); }
+.option em, .option b { position: relative; font-style: normal; }
+.optionMine { border-color: var(--accent); }
+.optionWin { border-color: var(--accent-bright); }
+.pickList { display: flex; max-height: 200px; flex-direction: column; gap: 4px; overflow-y: auto; font-size: 13px; font-weight: 400; }
+.quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--field-bg) 70%, transparent); }
+.quote p { margin: 2px 0; }
+
+.smartCard { max-width: 440px; margin-top: 6px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--field-bg); }
+.smartCard header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.smartCard header small, .cardMeta { color: var(--text-muted); font-size: 12px; }
+.checklist { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.checklist label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.checklist small { margin-left: auto; color: var(--text-muted); font-size: 11px; }
+.done { color: var(--text-muted); text-decoration: line-through; }
+.rsvp { display: flex; flex-wrap: wrap; gap: 6px; }
+.rsvp button { padding: 6px 12px; border: 1px solid var(--border-subtle); border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
+.rsvp .rsvpActive { border-color: var(--accent); background: var(--accent-soft); }
+.steps { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; padding-left: 20px; color: var(--text-muted); font-size: 13.5px; }
+.stepDone { color: var(--text-secondary); text-decoration: line-through; }
+.stepNow { color: var(--text-primary); font-weight: 700; }
+
+.space { margin-top: 12px; padding: 12px; border: 1px solid color-mix(in srgb, var(--space-accent) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--space-accent) 8%, transparent); }
+.space header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; }
+.spaceStack { display: flex; flex-direction: column; gap: 8px; }
+.spaceGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.spaceBlock { padding: 10px; border-radius: 8px; background: var(--field-bg); }
+.spaceBlock h4 { margin: 0 0 4px; color: var(--space-accent); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.spaceBlock p { margin: 0; color: var(--text-secondary); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.spaceBlock ul { margin: 4px 0 0; padding-left: 16px; font-size: 13px; }
+.spaceBlock a { color: var(--space-accent); }
+.spaceNow { border-left: 3px solid var(--space-accent); }
+.blockEditor { padding: 10px !important; border: 1px solid var(--border-subtle) !important; border-radius: 10px; }

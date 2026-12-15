@@ -1,4 +1,5 @@
 import ProfileConnections from '../Connections/ProfileConnections'
+import { ProfileSpaceView } from '../NextGen/ProfileSpace'
 import { useEffect, useState, useRef, useLayoutEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useStore from '../../store/useStore'
@@ -268,6 +269,7 @@ export default function ProfileModal() {
           </section>}
           {otherActivity && <GameActivityCard activity={otherActivity} />}
           <ProfileConnections userId={user.id} isBot={Boolean(user.isBot)} />
+          {!user.isBot && user.id && <ProfileSpaceView userId={user.id} isMe={isSelf} />}
           <ProfileInterests choices={user.onboardingChoices} />
 
           {serverProfile && activeServer && <section className={styles.serverRoles}>
