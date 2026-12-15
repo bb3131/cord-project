@@ -166,3 +166,18 @@ test('hesap koruması: kurtarma kodları, passkey, şüpheli giriş, oturum ipta
   assert.equal((await all.json()).revoked, 2)
   assert.equal((await call(bobHome, bobToken, 'GET', '/users/@me')).status, 401)
 })
+
+test('masaüstü kaynağı passkey için kendi rpId değerini alır, web ayarı korunur', async () => {
+  const { relyingParty } = await import('../src/webauthn.js')
+  const previous = { id: process.env.WEBAUTHN_RP_ID, origins: process.env.WEBAUTHN_ORIGINS }
+  process.env.WEBAUTHN_RP_ID = 'duckie.example'
+  process.env.WEBAUTHN_ORIGINS = 'https://duckie.example'
+  try {
+    assert.deepEqual(relyingParty({ headers: { origin: 'http://tauri.localhost' } }), { rpId: 'tauri.localhost', origins: ['http://tauri.localhost'] })
+    assert.deepEqual(relyingParty({ headers: { origin: 'https://duckie.example' } }), { rpId: 'duckie.example', origins: ['https://duckie.example'] })
+    assert.deepEqual(relyingParty({ headers: { origin: 'https://saldirgan.example' } }), { rpId: 'duckie.example', origins: ['https://duckie.example'] })
+  } finally {
+    if (previous.id === undefined) delete process.env.WEBAUTHN_RP_ID; else process.env.WEBAUTHN_RP_ID = previous.id
+    if (previous.origins === undefined) delete process.env.WEBAUTHN_ORIGINS; else process.env.WEBAUTHN_ORIGINS = previous.origins
+  }
+})

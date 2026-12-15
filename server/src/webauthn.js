@@ -107,11 +107,14 @@ export function verifyAssertion({ credential, challenge, rpId, origins, stored }
 }
 
 // Bu isteğin geldiği adrese göre bağlı taraf (rpId) ve izinli kaynaklar
+const DESKTOP_ORIGINS = ['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost']
 export function relyingParty(req) {
   const configured = String(process.env.WEBAUTHN_ORIGINS || '').split(',').map(item => item.trim()).filter(Boolean)
   const origin = String(req.headers.origin || '')
   let host = ''
   try { host = new URL(origin).hostname } catch {}
+  // Masaüstü uygulaması kendi kaynağında çalışır; web alan adı orada rpId olamaz, bu yüzden kendi alanını kullanır
+  if (DESKTOP_ORIGINS.includes(origin)) return { rpId: host, origins: [origin] }
   const rpId = String(process.env.WEBAUTHN_RP_ID || '').trim() || host
   if (!rpId) fail('Passkey için tarayıcı adresi belirlenemedi.')
   const origins = configured.length ? configured : origin ? [origin] : []
