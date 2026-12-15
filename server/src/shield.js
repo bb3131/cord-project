@@ -44,7 +44,7 @@ const MAX_URL_LENGTH = 4096
 const LAG_LIMIT_MS = env('SHIELD_LAG_LIMIT_MS', 300)
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
 
-const AUTH_PATHS = /^\/(auth\/(login|register|complete-login|verify-email|resend|forgot|reset)|api\/admin\/(login|complete-login|register))/
+const AUTH_PATHS = /^\/(auth\/(login|register|complete-login|verify-email|resend|forgot|reset|passkeys\/login)|api\/admin\/(login|complete-login|register))/
 const SIGNAL_PATHS = /^\/api\/(voice\/servers\/[^/]+\/channels\/[^/]+|dm-calls\/[^/]+)\/signal$/
 const UPLOAD_PATHS = /\/(attachments|media\/[^/]+)$|\/api\/admin\/(badges|nameplates\/media)|\/profile-media\//
 const ESSENTIAL_PATHS = /^\/(api\/health|socket\.io)/

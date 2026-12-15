@@ -8,6 +8,7 @@ import { dataDirectory, dataFile, legacyDataDirectory } from './dataStorage.js'
 import { addCustomBadge, getBadgeCatalogEntries, removeCustomBadge } from './badgeCatalog.js'
 import { normalizeActivity } from './gameCatalog.js'
 import { withCurrentArt } from './gameArt.js'
+import { WebAuthnError, relyingParty, verifyAssertion, verifyRegistration } from './webauthn.js'
 import { DeviceProofError, deviceKeyThumbprint, forgetSessionKey, normalizeDeviceKey, proofFromRequest, verifyDeviceProof } from './deviceProof.js'
 
 const scrypt = promisify(scryptCallback)
@@ -505,21 +506,21 @@ function randomCode() {
   return String(randomInt(0, 1_000_000)).padStart(6, '0')
 }
 
-async function issueSession(user, deviceKeyInput) {
+async function issueSession(user, deviceKeyInput, userAgent = '') {
   // Oturum yalnızca bu cihazın açık anahtarıyla birlikte açılır; anahtarsız oturum yoktur
   const deviceKey = normalizeDeviceKey(deviceKeyInput)
   const token = randomBytes(32).toString('base64url')
   database.sessions = database.sessions.filter(session => session.expiresAt > Date.now() && session.deviceKey)
-  database.sessions.push({ tokenHash: digest(token), userId: user.id, expiresAt: Date.now() + sessionLifetime, deviceKey, deviceId: deviceKeyThumbprint(deviceKey), createdAt: Date.now() })
+  database.sessions.push({ tokenHash: digest(token), userId: user.id, expiresAt: Date.now() + sessionLifetime, deviceKey, deviceId: deviceKeyThumbprint(deviceKey), createdAt: Date.now(), ...(userAgent ? { userAgent, lastUsedAt: Date.now() } : {}) })
   await persistDatabase()
   return token
 }
 
-function newChallenge(userId, stage, deviceKey) {
+function newChallenge(userId, stage, deviceKey, extra = {}) {
   const token = randomBytes(32).toString('base64url')
   database.challenges = database.challenges.filter(challenge => challenge.expiresAt > Date.now())
   // İki adımlı girişte oturum, şifrenin girildiği cihaza bağlanır
-  database.challenges.push({ tokenHash: digest(token), userId, stage, expiresAt: Date.now() + challengeLifetime, deviceId: deviceKey ? deviceKeyThumbprint(deviceKey) : null })
+  database.challenges.push({ tokenHash: digest(token), userId, stage, expiresAt: Date.now() + challengeLifetime, deviceId: deviceKey ? deviceKeyThumbprint(deviceKey) : null, ...extra })
   return token
 }
 
@@ -588,8 +589,9 @@ function findChallenge(token) {
   return challenge
 }
 
-async function finishLogin(user, deviceKey) {
-  const token = await issueSession(user, deviceKey)
+async function finishLogin(user, deviceKey, assessment = null, method = 'password') {
+  const token = await issueSession(user, deviceKey, assessment?.userAgent)
+  if (assessment) recordLogin(user, assessment, method)
   return { token, user: publicUser(user, true) }
 }
 
@@ -699,6 +701,8 @@ export async function login(req, res) {
   try { deviceKey = normalizeDeviceKey(req.body?.deviceKey) } catch (error) { return res.status(400).json({ message: error.message, code: error.code }) }
   const user = findUserByEmail(req.body?.email || '')
   if (!user || !(await passwordMatches(String(req.body?.password || ''), user))) {
+    // Hatalı denemeler şüpheli giriş algılamasında kullanılır
+    if (user) { user.failedLogins = [...(user.failedLogins || []).filter(time => time > Date.now() - FAILED_LOGIN_WINDOW), Date.now()].slice(-50); void persistDatabase().catch(() => {}) }
     return res.status(401).json({ message: 'E-posta veya şifre hatalı.' })
   }
   if (user.disabledAt) return res.status(403).json({ message: 'Duckie hesabına erişim geçici olarak kapatıldı. Ayrıntılar için e-postanı kontrol et.', accountDisabled: true })
@@ -708,12 +712,21 @@ export async function login(req, res) {
     return res.status(403).json({ message: 'E-posta adresin henüz doğrulanmadı. Adresine gönderilen kodu gir.', emailNotVerified: true, email: user.email })
   }
   user.loginAttempts = 0
+  const assessment = assessLogin(user, deviceKey, req)
   if (user.totpSecret) {
     const challengeToken = newChallenge(user.id, 'totp', deviceKey)
     await persistDatabase()
-    return res.json({ requiresTotp: true, challengeToken, message: 'Authenticator kodunu gir.' })
+    return res.json({ requiresTotp: true, challengeToken, recoveryCodesAvailable: recoveryRemaining(user) > 0, message: 'Authenticator kodunu gir.' })
   }
-  const result = await finishLogin(user, deviceKey)
+  // Şüpheli girişte (iki adımlı doğrulama yoksa) e-postaya gönderilen kod da istenir
+  if (assessment.suspicious && smtpConfigured()) {
+    const code = randomCode()
+    const challengeToken = newChallenge(user.id, 'email', deviceKey, { codeHash: digest(code), attempts: 0 })
+    await persistDatabase()
+    try { await sendSecurityEmail(user, `${code} · Duckie giriş onay kodu`, 'Şüpheli bir giriş denemesi', [`Hesabına alışılmadık bir girişten erişilmeye çalışıldı (${assessment.reasons.join(', ')}).`, `Bu sendin, giriş onay kodun: ${code} (10 dakika geçerli).`, 'Sen değilsen şifreni hemen değiştir.'], assessment) } catch { return res.status(503).json({ message: 'Giriş onay kodu gönderilemedi. Biraz sonra tekrar dene.' }) }
+    return res.json({ requiresEmailCode: true, challengeToken, message: 'Bu giriş alışılmadık görünüyor. E-posta adresine gönderilen kodu gir.' })
+  }
+  const result = await finishLogin(user, deviceKey, assessment, 'password')
   await persistDatabase()
   res.json(result)
 }
@@ -728,16 +741,32 @@ export async function completeLogin(req, res) {
   try { deviceKey = normalizeDeviceKey(req.body?.deviceKey) } catch (error) { return res.status(400).json({ message: error.message, code: error.code }) }
   if (!challenge.deviceId || challenge.deviceId !== deviceKeyThumbprint(deviceKey)) return res.status(401).json({ message: 'Giriş başka bir cihazda başlatıldı. Yeniden giriş yap.' })
 
+  let method = 'totp'
   if (challenge.stage === 'totp') {
-    if (!verifyTotp(user.totpSecret, req.body?.code)) return res.status(401).json({ message: 'Authenticator kodu hatalı.' })
+    if (req.body?.recoveryCode) {
+      // Kurtarma kodu tek kullanımlıktır; hatalı denemeler de sınırlanır
+      challenge.attempts = (challenge.attempts || 0) + 1
+      if (challenge.attempts > 5) { database.challenges = database.challenges.filter(item => item !== challenge); return res.status(429).json({ message: 'Çok fazla hatalı deneme. Yeniden giriş yap.' }) }
+      if (!consumeRecoveryCode(user, req.body.recoveryCode)) { await persistDatabase(); return res.status(401).json({ message: 'Kurtarma kodu hatalı veya daha önce kullanılmış.' }) }
+      method = 'recovery-code'
+    } else if (!verifyTotp(user.totpSecret, req.body?.code)) return res.status(401).json({ message: 'Authenticator kodu hatalı.' })
     database.challenges = database.challenges.filter(item => item !== challenge)
+  } else if (challenge.stage === 'email') {
+    challenge.attempts = (challenge.attempts || 0) + 1
+    if (challenge.attempts > 5) { database.challenges = database.challenges.filter(item => item !== challenge); return res.status(429).json({ message: 'Çok fazla hatalı deneme. Yeniden giriş yap.' }) }
+    if (!equalHash(challenge.codeHash, digest(String(req.body?.code || '')))) return res.status(401).json({ message: 'E-posta kodu hatalı.' })
+    database.challenges = database.challenges.filter(item => item !== challenge)
+    method = 'password+email'
   } else {
     return res.status(400).json({ message: 'Giriş isteği geçersiz.' })
   }
 
-  const token = await issueSession(user, deviceKey)
+  const assessment = assessLogin(user, deviceKey, req)
+  const token = await issueSession(user, deviceKey, assessment.userAgent)
+  recordLogin(user, assessment, method)
+  if (method === 'recovery-code') void sendSecurityEmail(user, 'Duckie hesabında kurtarma kodu kullanıldı', 'Kurtarma kodu kullanıldı', [`Hesabına bir kurtarma koduyla giriş yapıldı. Kalan kurtarma kodu: ${recoveryRemaining(user)}.`, 'Bu sen değilsen şifreni değiştir ve tüm cihazlardan çıkış yap.'], assessment).catch(() => {})
   await persistDatabase()
-  res.json({ token, user: publicUser(user, true) })
+  res.json({ token, user: publicUser(user, true), ...(method === 'recovery-code' ? { recoveryCodesRemaining: recoveryRemaining(user) } : {}) })
 }
 
 export function authenticate(req, res, next) {
@@ -1161,14 +1190,17 @@ export async function enableTotp(req, res) {
   }
   req.authUser.totpSecret = req.authUser.totpPendingSecret
   req.authUser.totpPendingSecret = null
+  const recoveryCodes = generateRecoveryCodes(req.authUser)
   await persistDatabase()
-  res.json({ user: publicUser(req.authUser, true), message: 'Çok aşamalı doğrulama açıldı.' })
+  res.json({ user: publicUser(req.authUser, true), recoveryCodes, message: 'Çok aşamalı doğrulama açıldı. Kurtarma kodlarını güvenli bir yere kaydet.' })
 }
 
 export async function disableTotp(req, res) {
-  if (!verifyTotp(req.authUser.totpSecret, req.body?.code)) return res.status(400).json({ message: 'Authenticator kodu hatalı.' })
+  if (!verifyTotp(req.authUser.totpSecret, req.body?.code) && !(req.body?.recoveryCode && consumeRecoveryCode(req.authUser, req.body.recoveryCode))) return res.status(400).json({ message: 'Authenticator veya kurtarma kodu hatalı.' })
   req.authUser.totpSecret = null
   req.authUser.totpPendingSecret = null
+  delete req.authUser.recoveryCodes
+  delete req.authUser.recoverySalt
   await persistDatabase()
   res.json({ user: publicUser(req.authUser, true), message: 'Çok aşamalı doğrulama kapatıldı.' })
 }
@@ -1455,7 +1487,8 @@ export async function updatePrivacySettings(req, res) {
 export async function revokeSessions(req, res) {
   const target = String(req.params.sessionId || '')
   const mine = database.sessions.filter(session => session.userId === req.authUser.id)
-  const revoked = mine.filter(session => session !== req.authSession && (target === 'others' || String(session.deviceId || session.tokenHash).slice(0, 16) === target))
+  // 'all': bu cihaz dahil her yerden çıkış (tek tuşla tüm cihazlar)
+  const revoked = mine.filter(session => target === 'all' || (session !== req.authSession && (target === 'others' || String(session.deviceId || session.tokenHash).slice(0, 16) === target)))
   if (!revoked.length) return res.status(404).json({ message: 'Oturum bulunamadı.' })
   database.sessions = database.sessions.filter(session => !revoked.includes(session))
   for (const session of revoked) forgetSessionKey(session.tokenHash)
@@ -1467,10 +1500,10 @@ export async function revokeSessions(req, res) {
 // Verilerimi indir: hesabın kendisine ait verilerinin JSON kopyası (parola ve anahtarlar hariç)
 export function exportMyData(req, res) {
   const user = req.authUser
-  const { passwordHash, passwordSalt, totpSecret, totpPendingSecret, verificationCodeHash, botTokenHash, legacyPasswordHash, legacyPasswordSalt, ...profile } = user
+  const { passwordHash, passwordSalt, totpSecret, totpPendingSecret, verificationCodeHash, botTokenHash, legacyPasswordHash, legacyPasswordSalt, recoveryCodes, recoverySalt, failedLogins, knownDevices, ...profile } = user
   const data = {
     exportedAt: new Date().toISOString(),
-    account: { ...profile, mfaEnabled: Boolean(totpSecret) },
+    account: { ...profile, passkeys: (profile.passkeys || []).map(passkeyView), mfaEnabled: Boolean(totpSecret), recoveryCodesRemaining: (recoveryCodes || []).filter(item => !item.usedAt).length },
     friends: getFriendIds(user.id).map(id => { const friend = database.users.find(item => item.id === id); return friend ? { id, username: friend.username, displayName: friend.displayName } : { id } }),
     blockedUserIds: (database.blockedUsers || []).filter(item => item.blockerId === user.id).map(item => item.blockedId),
     servers: getSharedServerIdsForMember(user.id),
@@ -1523,3 +1556,207 @@ export async function setAccountPassword(user, password) {
 }
 
 export const listBotRecords = () => database.users.filter(user => user.isBot && !user.disabledAt)
+
+// ================================================================ Gelişmiş hesap koruması
+// Passkey (WebAuthn), kurtarma kodları (hash'li), yeni cihaz e-postası, şüpheli giriş algılama,
+// tüm cihazlardan çıkış ve şifre değişince diğer oturumların kapatılması.
+const FAILED_LOGIN_WINDOW = 15 * 60 * 1000
+const RECOVERY_CODE_COUNT = 10
+const passkeyRegistrations = new Map()
+const smtpConfigured = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+const cleanText = (value, max) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max)
+
+// ---- Kurtarma kodları: düz metin yalnızca üretildiği an gösterilir, kayıtta kullanıcıya özel tuzla HMAC'lenir
+const normalizeRecovery = code => String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+const recoveryDigest = (user, code) => createHmac('sha256', user.recoverySalt).update(normalizeRecovery(code)).digest('hex')
+export const recoveryRemaining = user => (Array.isArray(user?.recoveryCodes) ? user.recoveryCodes : []).filter(item => !item.usedAt).length
+function generateRecoveryCodes(user) {
+  user.recoverySalt = randomBytes(16).toString('hex')
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, () => { const raw = base32Encode(randomBytes(5)); return `${raw.slice(0, 4)}-${raw.slice(4, 8)}` })
+  user.recoveryCodes = codes.map(code => ({ hash: recoveryDigest(user, code), usedAt: null }))
+  user.recoveryCodesCreatedAt = Date.now()
+  return codes
+}
+function consumeRecoveryCode(user, code) {
+  if (!user.recoverySalt || !Array.isArray(user.recoveryCodes) || normalizeRecovery(code).length !== 8) return false
+  const hash = recoveryDigest(user, code)
+  const entry = user.recoveryCodes.find(item => !item.usedAt && equalHash(item.hash, hash))
+  if (!entry) return false
+  entry.usedAt = Date.now()
+  return true
+}
+
+// ---- Giriş değerlendirmesi
+const clientIp = req => String(req.ip || req.socket?.remoteAddress || '').replace(/^::ffff:/, '')
+const networkOf = ip => ip.includes(':') ? ip.split(':').slice(0, 3).join(':') : ip.split('.').slice(0, 3).join('.')
+function assessLogin(user, deviceKey, req) {
+  const deviceId = deviceKeyThumbprint(deviceKey)
+  const ip = clientIp(req)
+  const network = networkOf(ip)
+  const history = user.loginHistory || []
+  const newDevice = !(user.knownDevices || []).some(device => device.id === deviceId)
+  const knownNetwork = history.some(entry => entry.network === network)
+  const recentFailures = (user.failedLogins || []).filter(time => time > Date.now() - FAILED_LOGIN_WINDOW).length
+  const reasons = []
+  if (newDevice && history.length && !knownNetwork) reasons.push('yeni cihaz ve daha önce görülmemiş bir ağ')
+  if (recentFailures >= 5) reasons.push(`son 15 dakikada ${recentFailures} hatalı şifre denemesi`)
+  return { deviceId, ip, network, newDevice, firstLogin: !history.length, suspicious: reasons.length > 0, reasons, userAgent: String(req.headers?.['user-agent'] || '').slice(0, 200) }
+}
+function recordLogin(user, assessment, method) {
+  const now = Date.now()
+  const device = deviceLabel(assessment.userAgent)
+  user.knownDevices = [...(user.knownDevices || []).filter(item => item.id !== assessment.deviceId), { id: assessment.deviceId, firstSeenAt: (user.knownDevices || []).find(item => item.id === assessment.deviceId)?.firstSeenAt || now, lastSeenAt: now }].slice(-30)
+  user.loginHistory = [{ at: now, ip: assessment.ip, network: assessment.network, device, method, newDevice: assessment.newDevice, suspicious: assessment.suspicious, reasons: assessment.reasons }, ...(user.loginHistory || [])].slice(0, 20)
+  user.failedLogins = []
+  // İlk giriş (kayıt) dışında yeni cihaz e-postası; şüpheli girişte ayar kapalı olsa da gönderilir
+  if (!assessment.firstLogin && assessment.newDevice && (assessment.suspicious || user.loginAlerts !== false)) {
+    void sendSecurityEmail(user, assessment.suspicious ? 'Duckie hesabında şüpheli giriş' : 'Duckie hesabına yeni bir cihazdan giriş yapıldı', assessment.suspicious ? 'Şüpheli giriş' : 'Yeni cihazdan giriş', [
+      `${device} üzerinden hesabına giriş yapıldı.`,
+      ...(assessment.suspicious ? [`Neden şüpheli: ${assessment.reasons.join(', ')}.`] : []),
+      'Bu sen değilsen hemen şifreni değiştir ve Ayarlar > Hesabım > Hesap koruması bölümünden tüm cihazlardan çıkış yap.',
+    ], assessment).catch(error => console.warn('[auth] security email failed:', error?.message || error))
+  }
+}
+
+async function sendSecurityEmail(user, subject, heading, lines, assessment = null) {
+  if (!user?.email || !smtpConfigured()) return false
+  const { default: nodemailer } = await import('nodemailer')
+  const smtpUser = process.env.SMTP_USER
+  const transporter = nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true', auth: { user: smtpUser, pass: process.env.SMTP_PASS } })
+  const details = assessment ? [`Zaman: ${new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}`, `IP adresi: ${assessment.ip || 'bilinmiyor'}`] : []
+  const all = [...lines, ...details]
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || smtpUser,
+    to: user.email,
+    subject,
+    text: `Merhaba ${user.displayName || user.username},\n\n${all.join('\n')}\n\nDuckie Güvenlik`,
+    html: `<div style="margin:0;background:#070b14;padding:40px 16px;font-family:Arial,sans-serif;color:#edf4ff"><div style="max-width:520px;margin:auto;border:1px solid #203758;border-radius:22px;background:#0f1828;padding:30px"><div style="color:#79aaff;font-size:11px;font-weight:bold;letter-spacing:2px">DUCKIE GÜVENLİK</div><h1 style="margin:12px 0 8px;font-size:22px">${escapeHtml(heading)}</h1><p style="color:#9eacc2;font-size:14px">Merhaba ${escapeHtml(user.displayName || user.username)},</p>${all.map(line => `<p style="color:#c5d0e0;line-height:1.6;font-size:14px">${escapeHtml(line)}</p>`).join('')}</div></div>`,
+  })
+  return true
+}
+
+function deviceLabel(agent) {
+  const view = sessionView({ userAgent: agent }, false)
+  return view.os ? `${view.device} · ${view.os}` : view.device
+}
+
+// ---- Passkey
+const passkeyView = passkey => ({ id: passkey.id.slice(0, 16), name: passkey.name, createdAt: passkey.createdAt, lastUsedAt: passkey.lastUsedAt || null })
+const findPasskeyOwner = credentialId => {
+  for (const user of database.users) { const passkey = (user.passkeys || []).find(item => item.id === credentialId); if (passkey) return { user, passkey } }
+  return null
+}
+
+export function passkeyRegistrationOptions(req, res) {
+  const user = req.authUser
+  if (user.isBot) return res.status(403).json({ message: 'Bot hesabına passkey eklenemez.' })
+  const rp = relyingParty(req)
+  const challenge = randomBytes(32).toString('base64url')
+  passkeyRegistrations.set(user.id, { challenge, expiresAt: Date.now() + challengeLifetime, ...rp })
+  res.json({ publicKey: {
+    challenge, rp: { id: rp.rpId, name: 'Duckie' },
+    user: { id: Buffer.from(user.id).toString('base64url'), name: user.email || user.username, displayName: user.displayName || user.username },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    timeout: challengeLifetime, attestation: 'none',
+    authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+    excludeCredentials: (user.passkeys || []).map(passkey => ({ type: 'public-key', id: passkey.id })),
+  } })
+}
+
+export async function registerPasskey(req, res) {
+  const user = req.authUser
+  const pending = passkeyRegistrations.get(user.id)
+  passkeyRegistrations.delete(user.id)
+  if (!pending || pending.expiresAt < Date.now()) return res.status(400).json({ message: 'Passkey isteğinin süresi doldu. Yeniden dene.' })
+  if ((user.passkeys || []).length >= 10) return res.status(400).json({ message: 'Bir hesapta en çok 10 passkey olabilir.' })
+  const result = verifyRegistration({ credential: req.body?.credential, challenge: pending.challenge, rpId: pending.rpId, origins: pending.origins })
+  if (findPasskeyOwner(result.credentialId)) return res.status(409).json({ message: 'Bu passkey zaten kayıtlı.' })
+  const passkey = { id: result.credentialId, publicKey: result.publicKey, alg: result.alg, signCount: result.signCount, rpId: pending.rpId, name: cleanText(req.body?.name, 40) || 'Passkey', createdAt: Date.now(), lastUsedAt: null }
+  user.passkeys = [...(user.passkeys || []), passkey]
+  await persistDatabase()
+  void sendSecurityEmail(user, 'Duckie hesabına passkey eklendi', 'Yeni passkey', [`"${passkey.name}" adlı passkey hesabına eklendi.`, 'Bunu sen yapmadıysan passkey\'i Ayarlar > Hesabım bölümünden kaldır ve şifreni değiştir.']).catch(() => {})
+  res.status(201).json({ passkey: passkeyView(passkey) })
+}
+
+export async function deletePasskey(req, res) {
+  const user = req.authUser
+  if (!(await passwordMatches(String(req.body?.password || ''), user))) return res.status(403).json({ message: 'Şifre hatalı.' })
+  const target = String(req.params.passkeyId || '')
+  const before = (user.passkeys || []).length
+  user.passkeys = (user.passkeys || []).filter(passkey => passkey.id.slice(0, 16) !== target)
+  if (user.passkeys.length === before) return res.status(404).json({ message: 'Passkey bulunamadı.' })
+  await persistDatabase()
+  res.json({ passkeys: user.passkeys.map(passkeyView) })
+}
+
+export async function passkeyLoginOptions(req, res) {
+  let deviceKey
+  try { deviceKey = normalizeDeviceKey(req.body?.deviceKey) } catch (error) { return res.status(400).json({ message: error.message, code: error.code }) }
+  const rp = relyingParty(req)
+  const challenge = randomBytes(32).toString('base64url')
+  const challengeToken = newChallenge(null, 'passkey', deviceKey, { passkeyChallenge: challenge, rpId: rp.rpId, origins: rp.origins })
+  await persistDatabase()
+  res.json({ challengeToken, publicKey: { challenge, rpId: rp.rpId, timeout: challengeLifetime, userVerification: 'required', allowCredentials: [] } })
+}
+
+export async function passkeyLogin(req, res) {
+  const challenge = findChallenge(req.body?.challengeToken)
+  if (!challenge || challenge.stage !== 'passkey') return res.status(401).json({ message: 'Passkey isteğinin süresi doldu. Yeniden dene.' })
+  let deviceKey
+  try { deviceKey = normalizeDeviceKey(req.body?.deviceKey) } catch (error) { return res.status(400).json({ message: error.message, code: error.code }) }
+  if (challenge.deviceId !== deviceKeyThumbprint(deviceKey)) return res.status(401).json({ message: 'Giriş başka bir cihazda başlatıldı. Yeniden dene.' })
+  database.challenges = database.challenges.filter(item => item !== challenge)
+  const credentialId = String(req.body?.credential?.id || '').replace(/=+$/, '')
+  const owner = findPasskeyOwner(credentialId)
+  if (!owner || owner.passkey.rpId !== challenge.rpId) return res.status(401).json({ message: 'Bu passkey hiçbir Duckie hesabına kayıtlı değil.' })
+  const { user, passkey } = owner
+  const { signCount } = verifyAssertion({ credential: req.body.credential, challenge: challenge.passkeyChallenge, rpId: challenge.rpId, origins: challenge.origins, stored: passkey })
+  if (user.disabledAt) return res.status(403).json({ message: 'Duckie hesabına erişim geçici olarak kapatıldı.', accountDisabled: true })
+  if (!user.emailVerified) return res.status(403).json({ message: 'E-posta adresin henüz doğrulanmadı.' })
+  passkey.signCount = signCount
+  passkey.lastUsedAt = Date.now()
+  // Kullanıcı doğrulamalı passkey zaten iki etkenlidir (cihaz + PIN/biyometri): ayrıca kod istenmez
+  const result = await finishLogin(user, deviceKey, assessLogin(user, deviceKey, req), 'passkey')
+  await persistDatabase()
+  res.json(result)
+}
+
+// ---- Güvenlik özeti ve ayarları
+export function getSecurityOverview(req, res) {
+  const user = req.authUser
+  res.set('Cache-Control', 'no-store').json({
+    mfaEnabled: Boolean(user.totpSecret),
+    recoveryCodesRemaining: recoveryRemaining(user),
+    recoveryCodesTotal: (user.recoveryCodes || []).length,
+    recoveryCodesCreatedAt: user.recoveryCodesCreatedAt || null,
+    passkeys: (user.passkeys || []).map(passkeyView),
+    loginAlerts: user.loginAlerts !== false,
+    loginHistory: (user.loginHistory || []).map(({ network, ...entry }) => entry),
+  })
+}
+
+export async function updateSecuritySettings(req, res) {
+  if (req.body?.loginAlerts !== undefined) req.authUser.loginAlerts = Boolean(req.body.loginAlerts)
+  await persistDatabase()
+  res.json({ loginAlerts: req.authUser.loginAlerts !== false })
+}
+
+export async function regenerateRecoveryCodes(req, res) {
+  const user = req.authUser
+  if (!user.totpSecret) return res.status(400).json({ message: 'Kurtarma kodları için önce çok aşamalı doğrulamayı aç.' })
+  if (!verifyTotp(user.totpSecret, req.body?.code)) return res.status(400).json({ message: 'Authenticator kodu hatalı.' })
+  const recoveryCodes = generateRecoveryCodes(user)
+  await persistDatabase()
+  void sendSecurityEmail(user, 'Duckie kurtarma kodların yenilendi', 'Kurtarma kodları yenilendi', ['Hesabının kurtarma kodları yeniden oluşturuldu; eski kodlar artık çalışmaz.']).catch(() => {})
+  res.json({ recoveryCodes, recoveryCodesRemaining: recoveryRemaining(user) })
+}
+
+// Şifre değişince bu cihaz dışındaki tüm oturumlar kapanır
+export function revokeOtherSessions(user, keepSession) {
+  const revoked = database.sessions.filter(session => session.userId === user.id && session !== keepSession)
+  database.sessions = database.sessions.filter(session => !revoked.includes(session))
+  for (const session of revoked) forgetSessionKey(session.tokenHash)
+  return revoked.length
+}
+export const notifyPasswordChanged = (user, req) => sendSecurityEmail(user, 'Duckie şifren değiştirildi', 'Şifre değişti', ['Hesabının şifresi değiştirildi ve diğer tüm cihazlardaki oturumlar kapatıldı.', 'Bunu sen yapmadıysan hemen destekle iletişime geç.'], { ip: clientIp(req) }).catch(() => {})
+export { WebAuthnError }

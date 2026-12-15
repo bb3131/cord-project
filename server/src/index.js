@@ -68,6 +68,7 @@ import { endPoll, votePoll, addMessageReaction, bulkDeleteChannelMessages, delet
 import { createFollowup, createInteraction, createWebhook, deleteCommand, deleteOriginalResponse, deleteWebhook, editOriginalResponse, emitServerDiff, executeWebhook, getApplicationDirectory, getAuditLog, getChannelCommands, listCommands, listWebhooks, overwriteCommands, respondToInteraction, setPlatformRealtime, setWebhookLookup, updateWebhook, upsertCommand } from './botPlatform.js'
 import { createStaffAccount, deleteStaffAccount, getAdminMe, listStaffAccounts, updateStaffScopes } from './auth.js'
 import { createCosmetic, deleteCosmetic, updateCosmetic, listCosmetics, serveCosmeticMedia, uploadCosmeticMedia } from './cosmeticCatalog.js'
+import { deletePasskey, getSecurityOverview, passkeyLogin, passkeyLoginOptions, passkeyRegistrationOptions, regenerateRecoveryCodes, registerPasskey, updateSecuritySettings } from './auth.js'
 import { listAccountRecords, exportMyData, getPrivacySettings, setAdminBotDisabled, revokeSessions, updatePrivacySettings } from './auth.js'
 import { authenticateBot, authenticateBotSocketToken, createDeveloperBot, deleteDeveloperBot, getBotForInstall, verifyUserTotp, getBotSelf, getPublicBotInfo, requireOwnedBot, listDeveloperBots, resetDeveloperBotToken, updateDeveloperBot } from './auth.js'
 import { getGifFavorites, getGifProviders, searchGifs, setGifFavorites } from './gifs.js'
@@ -1085,7 +1086,7 @@ app.delete('/api/servers/:serverId/channels/:channelId/messages/:messageId', aut
 // Uçtan uca şifreli DM anahtar dizini (server/src/e2ee.js)
 app.get('/users/@me/e2ee', authenticate, safe(getOwnKeys))
 app.put('/users/@me/e2ee', authenticate, safe((req, res) => putOwnKeys(req, res, userId => notifyE2eeKeysReady(userId, io))))
-app.post('/users/@me/password', authenticate, safe(changePassword))
+app.post('/users/@me/password', authenticate, (req, _res, next) => { req.disconnectSessions = disconnectUserSockets; next() }, safe(changePassword))
 app.get('/users/:userId/e2ee-keys', authenticate, safe(getPublicKeys))
 app.get('/users/@me/dms', authenticate, safe(getDirectMessageInbox))
 app.get('/users/@me/dm-requests', authenticate, safe(getDirectMessageRequests))
@@ -1102,6 +1103,15 @@ app.post('/users/@me/dms/:userId/messages/:messageId/recipients', authenticate, 
 app.post('/auth/mfa/setup', authenticate, safe(startTotpSetup))
 app.post('/auth/mfa/enable', authenticate, safe(enableTotp))
 app.post('/auth/mfa/disable', authenticate, safe(disableTotp))
+// ---- Gelişmiş hesap koruması: passkey, kurtarma kodları, giriş bildirimleri
+app.post('/auth/mfa/recovery-codes', authenticate, safe(regenerateRecoveryCodes))
+app.get('/users/@me/security', authenticate, safe(getSecurityOverview))
+app.patch('/users/@me/security', authenticate, safe(updateSecuritySettings))
+app.post('/auth/passkeys/register/options', authenticate, safe(passkeyRegistrationOptions))
+app.post('/auth/passkeys/register', authenticate, safe(registerPasskey))
+app.delete('/auth/passkeys/:passkeyId', authenticate, safe(deletePasskey))
+app.post('/auth/passkeys/login/options', safe(passkeyLoginOptions))
+app.post('/auth/passkeys/login', safe(passkeyLogin))
 
 // nginx /servers/ önekini API'ye yönlendiriyor, ama /servers/<id> aynı zamanda arayüz rotası. Sayfa yenilenince
 // veya bağlantı doğrudan açılınca "Cannot GET" yerine arayüz yüklensin: eşleşen API rotası olmayan, HTML isteyen

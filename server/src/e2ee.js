@@ -3,7 +3,7 @@
 // Sunucu yalnızca açık anahtarları, istemcide sarılmış (wrapped) gizli anahtar bloblarını ve
 // şifreli mesaj zarflarını saklar. Gizli anahtarlar ya da onları açan anahtar buraya hiç gelmez.
 // İstemci tarafı: client/src/utils/e2ee/
-import { getAccountRecord, getBotRecord, persistAccounts, setAccountPassword, verifyAccountPassword } from './auth.js'
+import { getAccountRecord, getBotRecord, notifyPasswordChanged, persistAccounts, revokeOtherSessions, setAccountPassword, verifyAccountPassword } from './auth.js'
 
 export const ENVELOPE_VERSION = 1
 export const MIN_PBKDF2_ITERATIONS = 600_000
@@ -245,7 +245,11 @@ export async function changePassword(req, res) {
     const previous = { passwordSalt: user.passwordSalt, passwordHash: user.passwordHash, e2ee: user.e2ee }
     await setAccountPassword(user, newPassword)
     if (passwordWrap) user.e2ee = { ...user.e2ee, passwordWrap, updatedAt: Date.now() }
+    // Şifre değişince diğer cihazlardaki oturumlar kapanır (çalınmış oturumlar da düşer)
+    const revokedSessions = revokeOtherSessions(user, req.authSession)
     try { await persistAccounts() } catch (error) { Object.assign(user, previous); throw error }
-    res.json({ ok: true })
+    if (revokedSessions) req.disconnectSessions?.(user.id)
+    void notifyPasswordChanged(user, req)
+    res.json({ ok: true, revokedSessions })
   } catch (error) { sendError(res, error) }
 }
