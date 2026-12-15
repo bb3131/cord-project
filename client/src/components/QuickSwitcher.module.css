@@ -1,0 +1,10 @@
+.backdrop { position: fixed; inset: 0; z-index: 9000; display: flex; justify-content: center; padding-top: 12vh; background: rgba(0, 0, 0, .55); }
+.dialog { display: flex; width: min(560px, 92vw); max-height: 60vh; flex-direction: column; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--panel-raised); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
+.dialog input { margin: 14px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--field-bg); color: var(--text-primary); font-size: 15px; }
+.list { margin: 0; padding: 0 8px 10px; overflow-y: auto; list-style: none; }
+.list button { display: flex; width: 100%; align-items: baseline; gap: 10px; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font-size: 14px; text-align: left; }
+.list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list button small { color: var(--text-muted); font-size: 12px; }
+.list button em { margin-left: auto; color: var(--text-muted); font-size: 11px; font-style: normal; }
+.list button.active { background: var(--panel-hover); transform: none; }
+.empty { padding: 12px; color: var(--text-muted); font-size: 13px; }

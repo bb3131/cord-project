@@ -12,6 +12,8 @@ import DirectCallListener from '../components/Voice/DirectCallListener'
 import WelcomeOnboarding, { isWelcomePending } from '../components/Onboarding/WelcomeOnboarding'
 import styles from './MainLayout.module.css'
 import E2eeCenter from '../components/E2ee/E2eeCenter'
+import QuickSwitcher from '../components/QuickSwitcher'
+import TaskbarBadge from '../components/TaskbarBadge'
 import { recordChannelVisit } from '../utils/channelVisits'
 import { playUiSound } from '../utils/uiSounds'
 import { isHomeShellRoute } from '../utils/isHomeShellRoute'
@@ -100,6 +102,8 @@ export default function MainLayout() {
       </main>
       <DirectCallListener />
       <E2eeCenter me={me} />
+      <QuickSwitcher />
+      <TaskbarBadge />
       {modal === 'add-server' && <CreateServerModal />}
       {profileModal && <ProfileModal />}
       {profileEditorOpen && <ProfileEditorModal />}

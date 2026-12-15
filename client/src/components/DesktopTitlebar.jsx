@@ -21,11 +21,12 @@ export default function DesktopTitlebar() {
   if (!isDesktopApp) return null
 
   return <header className={styles.bar} data-tauri-drag-region onMouseDown={dragWindow}>
-    <div className={styles.identity} data-tauri-drag-region>
-      <img src="/assets/duckie-logo.png" alt="" draggable="false" />
-      <span data-tauri-drag-region>DUCKIE</span>
-    </div>
-    <span className={styles.caption} data-tauri-drag-region>Duckie</span>
+    {/* Başlık çubuğu doğrudan arama ile başlar; arama penceresi MainLayout içindeki QuickSwitcher'dadır */}
+    <button type="button" className={styles.search} onClick={() => window.dispatchEvent(new CustomEvent('duckie:quick-switcher'))} aria-label="Ara veya sohbet başlat (Ctrl+K)" title="Ara (Ctrl+K)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+      <span>Ara veya sohbet başlat</span>
+      <kbd>Ctrl K</kbd>
+    </button>
     <div className={styles.controls}>
       <button type="button" aria-label="Küçült" title="Küçült" onClick={() => controlWindow('minimize')}>
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" /></svg>

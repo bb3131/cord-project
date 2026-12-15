@@ -8,6 +8,7 @@ import { playUiSound } from '../utils/uiSounds'
 import { activateWallpaper, deactivateWallpaper } from '../utils/wallpaper'
 import { apiUrl } from '../utils/api'
 import { getNotificationPreferences } from '../utils/notificationPreferences'
+import { channelAllowsNotification } from '../utils/channelNotifications'
 import { isDesktopRuntime } from '../utils/isDesktopRuntime'
 import { messageLengthError } from '../utils/messageLimits'
 import { fetchPublicBundle, forgetIdentity, onKeysChange } from '../utils/e2ee'
@@ -40,9 +41,10 @@ function queueMessageNotificationSound() {
   }))
 }
 
-function notifyIncomingMessage(message, user) {
+function notifyIncomingMessage(message, user, channelId = '') {
   if (!message?.id || message.author?.id === user?.id || notifiedMessageIds.has(message.id)) return
   notifiedMessageIds.add(message.id)
+  if (channelId && !channelAllowsNotification(channelId, message, user?.id)) return
   if (user?.status === 'dnd' && !(message.mentionIds || []).includes(user?.id)) return
   queueMessageNotificationSound()
   const preferences = getNotificationPreferences()
@@ -67,8 +69,9 @@ function notifyIncomingMessages(scope, incomingMessages, existingMessages, user)
     }
     return
   }
+  const channelId = scope.startsWith('channel:') ? scope.split(':')[2] : ''
   for (const message of fresh) {
-    notifyIncomingMessage(message, user)
+    notifyIncomingMessage(message, user, channelId)
   }
 }
 
@@ -550,7 +553,7 @@ const useStore = create((set, get) => ({
     }
     if (payload.kind === 'channel' && payload.channelId && payload.serverId) {
       if ((get().messages[payload.channelId] || []).some(item => item.id === message.id)) return
-      notifyIncomingMessage(message, me)
+      notifyIncomingMessage(message, me, payload.channelId)
       set(state => ({ messages: { ...state.messages, [payload.channelId]: [...(state.messages[payload.channelId] || []), message] } }))
     }
   },
