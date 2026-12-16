@@ -14,6 +14,7 @@ import styles from './MainLayout.module.css'
 import E2eeCenter from '../components/E2ee/E2eeCenter'
 import QuickSwitcher from '../components/QuickSwitcher'
 import TaskbarBadge from '../components/TaskbarBadge'
+import AppTabs from '../components/AppTabs'
 import { recordChannelVisit } from '../utils/channelVisits'
 import { playUiSound } from '../utils/uiSounds'
 import { isHomeShellRoute } from '../utils/isHomeShellRoute'
@@ -96,6 +97,7 @@ export default function MainLayout() {
       <ServerContextMenu />
       <Sidebar />
       <main className={styles.main}>
+        <AppTabs />
         <div className={styles.routeStage} key={`${location.pathname}${location.search}`}>
           <Outlet />
         </div>
