@@ -34,6 +34,12 @@ test('konuşma haritası yanıt, bahsetme ve sıra ilişkilerini kenar olarak ç
   assert.equal(ab.replies, 1)
   assert.ok(map.edges.find(edge => edge.source === 'a' && edge.target === 'c').mentions >= 1)
   assert.ok(map.topics.some(topic => topic.word === 'turnuva'))
+  // Kişi başı ayrıntılar ve sayı kimliklerinin konu sayılmaması
+  assert.equal(map.nodes.find(node => node.id === 'a').repliesReceived, 1)
+  assert.equal(map.nodes.find(node => node.id === 'b').repliesSent, 1)
+  assert.equal(map.hours.reduce((sum, count) => sum + count, 0), 4)
+  const noisy = buildConversationMap([message('5', 'a', { content: 'selam <@1792056683034> 1792056683034 bak' }), message('6', 'a', { content: 'selam 1792056683034 https://duckie.com.tr/x' })])
+  assert.ok(!noisy.topics.some(topic => /\d{5,}/.test(topic.word)))
 })
 
 test('yeni nesil özellikler uçtan uca çalışır', async t => {

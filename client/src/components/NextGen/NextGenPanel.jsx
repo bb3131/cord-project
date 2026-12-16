@@ -3,6 +3,8 @@ import { Modal, platformCall } from '../Platform/PlatformParts'
 import { jumpToMessage } from '../Platform/ChannelHeaderPanels'
 import shared from '../Platform/PlatformParts.module.css'
 import styles from './NextGen.module.css'
+import Avatar from '../Avatar/Avatar'
+import useStore from '../../store/useStore'
 
 // Duckie Next Generation paneli: kanal başlığındaki "Yeni Nesil" düğmesi açar.
 // Sunucu tarafı: server/src/nextGen.js (+ alt başlıklar için platformFeatures.js)
@@ -23,29 +25,112 @@ function useLoad(loader, deps) {
 }
 
 // ---------------------------------------------------------------- Konuşma haritası
-function ConversationMap({ base, channelId }) {
+// En aktif kişi ortada, diğerleri halkalar halinde dizilir. Koordinatlar 1000x600 sanal alanda, yüzde olarak yerleşir.
+function layoutNodes(nodes) {
+  const placed = new Map()
+  if (!nodes.length) return placed
+  if (nodes.length === 1) { placed.set(nodes[0].id, { x: 500, y: 300 }); return placed }
+  const center = nodes.length > 3
+  if (center) placed.set(nodes[0].id, { x: 500, y: 300 })
+  const rest = center ? nodes.slice(1) : nodes
+  const rings = [], capacity = [7, 13, 20]
+  let index = 0
+  for (const size of capacity) { if (index >= rest.length) break; rings.push(rest.slice(index, index + size)); index += size }
+  if (index < rest.length) rings[rings.length - 1].push(...rest.slice(index))
+  rings.forEach((ring, ringIndex) => {
+    const radius = (ringIndex + 1) / rings.length
+    ring.forEach((node, nodeIndex) => {
+      const angle = (nodeIndex / ring.length) * Math.PI * 2 - Math.PI / 2 + ringIndex * 0.35
+      placed.set(node.id, { x: 500 + Math.cos(angle) * 370 * radius, y: 290 + Math.sin(angle) * 185 * radius })
+    })
+  })
+  return placed
+}
+const hourLabel = hour => `${String(hour).padStart(2, '0')}:00`
+const personOf = node => node.user || { id: node.id, displayName: node.name, username: node.name }
+function HourBars({ hours, highlight }) {
+  const max = Math.max(1, ...hours)
+  return <div className={styles.hourBars} aria-label="Saatlere göre mesaj dağılımı">{hours.map((count, hour) => <span key={hour} className={highlight === hour ? styles.hourPeak : ''} style={{ height: `${Math.max(4, (count / max) * 100)}%` }} title={`${hourLabel(hour)} · ${count} mesaj`} />)}</div>
+}
+
+function ConversationMap({ base, channelId, server }) {
   const [map, , error] = useLoad(() => platformCall(`${base}/channels/${encodeURIComponent(channelId)}/conversation-map`), [channelId])
+  const openProfileModal = useStore(state => state.openProfileModal)
+  const [selectedId, setSelectedId] = useState(null)
+  const [hoverId, setHoverId] = useState(null)
+  const positions = useMemo(() => layoutNodes(map?.nodes || []), [map])
   if (error) return <p className={shared.errorBox}>{error}</p>
   if (!map) return <p className={shared.muted}>Harita çiziliyor…</p>
   if (!map.nodes.length) return <p className={shared.muted}>Bu kanalda henüz konuşma yok.</p>
-  const width = 640, height = 360, radius = Math.min(width, height) / 2 - 50
-  const max = Math.max(...map.nodes.map(node => node.messages))
-  const position = new Map(map.nodes.map((node, index) => {
-    const angle = (index / map.nodes.length) * Math.PI * 2 - Math.PI / 2
-    const distance = map.nodes.length === 1 ? 0 : radius * (index === 0 && map.nodes.length > 4 ? 0 : 1)
-    return [node.id, { x: width / 2 + Math.cos(angle) * distance, y: height / 2 + Math.sin(angle) * distance }]
-  }))
+  const byId = new Map(map.nodes.map(node => [node.id, node]))
+  const maxMessages = Math.max(...map.nodes.map(node => node.messages))
   const maxWeight = Math.max(1, ...map.edges.map(edge => edge.weight))
-  return <div>
-    <p className={shared.muted}>Son {map.messageCount} mesajda kim kiminle konuşuyor. Çizgi kalınlığı yanıt, bahsetme ve sıra alışverişinin yoğunluğunu gösterir.</p>
-    <svg className={styles.map} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Konuşma ilişki haritası">
-      {map.edges.map(edge => { const from = position.get(edge.source), to = position.get(edge.target); return from && to ? <line key={`${edge.source}-${edge.target}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} strokeWidth={1 + (edge.weight / maxWeight) * 7} className={edge.replies ? styles.edgeReply : styles.edge}><title>{`${edge.replies} yanıt · ${edge.mentions} bahsetme · ${edge.turns} sıra`}</title></line> : null })}
-      {map.nodes.map(node => { const point = position.get(node.id); const size = 12 + (node.messages / max) * 22; return <g key={node.id} transform={`translate(${point.x} ${point.y})`}>
-        <circle r={size} className={styles.node}><title>{`${node.name}: ${node.messages} mesaj`}</title></circle>
-        <text y={size + 14} textAnchor="middle" className={styles.nodeLabel}>{node.name.slice(0, 16)}</text>
-      </g> })}
-    </svg>
-    {map.topics.length > 0 && <div className={styles.chips} aria-label="Öne çıkan konular">{map.topics.map(topic => <span key={topic.word}>{topic.word} <small>{topic.count}</small></span>)}</div>}
+  const selected = byId.get(selectedId) || map.nodes[0]
+  const focusId = hoverId || selected.id
+  const partners = map.edges.filter(edge => edge.source === selected.id || edge.target === selected.id).map(edge => ({ edge, node: byId.get(edge.source === selected.id ? edge.target : edge.source) })).filter(item => item.node).slice(0, 4)
+  const partnerMax = Math.max(1, ...partners.map(item => item.edge.weight))
+  const peak = map.hours.indexOf(Math.max(...map.hours))
+  const personPeak = selected.hours.indexOf(Math.max(...selected.hours))
+  const share = Math.round((selected.messages / Math.max(1, map.messageCount)) * 100)
+  const dayMax = Math.max(1, ...map.days.map(day => day.count))
+  const topicMax = Math.max(1, ...map.topics.map(topic => topic.count))
+  return <div className={styles.mapLayout}>
+    <div className={styles.mapStats}>
+      <div><b>{map.messageCount}</b><span>mesaj</span></div>
+      <div><b>{map.nodes.length}</b><span>kişi</span></div>
+      <div><b>{map.edges.length}</b><span>bağlantı</span></div>
+      <div><b>{hourLabel(peak)}</b><span>en yoğun saat</span></div>
+    </div>
+    <div className={styles.mapBody}>
+      <div className={styles.mapCanvas} role="img" aria-label="Konuşma ilişki haritası">
+        <svg viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="nextgen-edge" x1="0" x2="1"><stop offset="0" stopColor="var(--accent)" /><stop offset="1" stopColor="var(--accent-bright, var(--accent))" /></linearGradient></defs>
+          {map.edges.map(edge => {
+            const from = positions.get(edge.source), to = positions.get(edge.target)
+            if (!from || !to) return null
+            const active = edge.source === focusId || edge.target === focusId
+            // Hafif kavisli çizgi: üst üste binen bağlantılar ayrışır
+            const mx = (from.x + to.x) / 2 - (to.y - from.y) * 0.12, my = (from.y + to.y) / 2 + (to.x - from.x) * 0.12
+            return <path key={`${edge.source}-${edge.target}`} d={`M${from.x} ${from.y} Q${mx} ${my} ${to.x} ${to.y}`} vectorEffect="non-scaling-stroke" strokeWidth={1.5 + (edge.weight / maxWeight) * 8} className={`${styles.mapEdge} ${active ? styles.mapEdgeActive : ''} ${edge.replies ? styles.mapEdgeReply : ''}`} />
+          })}
+        </svg>
+        {map.nodes.map(node => {
+          const point = positions.get(node.id)
+          const size = Math.round(34 + (node.messages / maxMessages) * 34)
+          const related = node.id === focusId || map.edges.some(edge => (edge.source === focusId && edge.target === node.id) || (edge.target === focusId && edge.source === node.id))
+          return <button key={node.id} type="button" className={`${styles.mapNode} ${node.id === selected.id ? styles.mapNodeSelected : ''} ${related ? '' : styles.mapNodeDim}`} style={{ left: `${point.x / 10}%`, top: `${point.y / 6}%` }} onClick={() => setSelectedId(node.id)} onMouseEnter={() => setHoverId(node.id)} onMouseLeave={() => setHoverId(null)} onFocus={() => setHoverId(node.id)} onBlur={() => setHoverId(null)} aria-pressed={node.id === selected.id} aria-label={`${node.name}: ${node.messages} mesaj`}>
+            <span className={styles.mapAvatar} style={{ width: size, height: size }}><Avatar user={personOf(node)} size={size} showStatus /></span>
+            <span className={styles.mapName}>{node.name}</span>
+            <small className={styles.mapCount}>{node.messages}</small>
+          </button>
+        })}
+      </div>
+      <aside className={styles.mapDetail} aria-label={`${selected.name} ayrıntıları`}>
+        <div className={styles.mapPerson} style={{ '--person-color': selected.user?.bannerColor || selected.user?.avatarColor || 'var(--accent)' }}>
+          <Avatar user={personOf(selected)} size={64} showStatus />
+          <div><strong>{selected.name}</strong><small>@{selected.user?.username || selected.name}{selected.isBot || selected.user?.isBot ? ' · bot' : ''}</small>{selected.user?.customStatus?.text && <em>{selected.user.customStatus.text}</em>}</div>
+        </div>
+        <button type="button" className={shared.ghost} onClick={() => openProfileModal({ userId: selected.id, serverId: server?.id })}>Profili aç</button>
+        <dl className={styles.mapFacts}>
+          <div><dt>Mesaj</dt><dd>{selected.messages} <small>%{share}</small></dd></div>
+          <div><dt>Kelime</dt><dd>{selected.words}</dd></div>
+          <div><dt>Yanıtladı</dt><dd>{selected.repliesSent}</dd></div>
+          <div><dt>Yanıt aldı</dt><dd>{selected.repliesReceived}</dd></div>
+          <div><dt>Bahsetti</dt><dd>{selected.mentionsSent}</dd></div>
+          <div><dt>Bahsedildi</dt><dd>{selected.mentionsReceived}</dd></div>
+        </dl>
+        <h4>En çok konuştukları</h4>
+        {partners.length ? <ul className={styles.mapPartners}>{partners.map(({ edge, node }) => <li key={node.id}><button type="button" onClick={() => setSelectedId(node.id)}><Avatar user={personOf(node)} size={24} /><span>{node.name}</span><i style={{ width: `${(edge.weight / partnerMax) * 100}%` }} /><small>{edge.replies} yanıt · {edge.mentions} bahsetme</small></button></li>)}</ul> : <p className={shared.muted}>Henüz kimseyle doğrudan konuşmadı.</p>}
+        <h4>Aktif saatleri <small>en çok {hourLabel(personPeak)}</small></h4>
+        <HourBars hours={selected.hours} highlight={personPeak} />
+        <p className={styles.mapRange}>İlk: {when(selected.firstAt)} · Son: {when(selected.lastAt)}</p>
+      </aside>
+    </div>
+    <div className={styles.mapCharts}>
+      <section><h4>Kanalın gün içi ritmi</h4><HourBars hours={map.hours} highlight={peak} /><div className={styles.hourAxis}><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div></section>
+      {map.days.length > 1 && <section><h4>Son günler</h4><div className={styles.dayBars}>{map.days.map(day => <span key={day.day} title={`${day.day} · ${day.count} mesaj`}><i style={{ height: `${Math.max(6, (day.count / dayMax) * 100)}%` }} /><small>{day.day.slice(8)}</small></span>)}</div></section>}
+    </div>
+    {map.topics.length > 0 && <section><h4 className={styles.mapHeading}>Öne çıkan konular</h4><div className={styles.topicCloud}>{map.topics.map(topic => <span key={topic.word} style={{ fontSize: `${12 + (topic.count / topicMax) * 8}px` }}>{topic.word}<small>{topic.count}</small></span>)}</div></section>}
   </div>
 }
 

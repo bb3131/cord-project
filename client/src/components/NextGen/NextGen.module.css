@@ -19,11 +19,6 @@
 .controls input[type=range] { flex: 1; accent-color: var(--accent); }
 .controls select, .search { padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--field-bg); color: var(--text-primary); font: inherit; }
 .search { flex: 1; }
-.map { width: 100%; height: auto; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--field-bg); }
-.edge { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); stroke-linecap: round; }
-.edgeReply { stroke: color-mix(in srgb, var(--accent) 70%, transparent); stroke-linecap: round; }
-.node { fill: var(--accent-strong); stroke: var(--panel-raised); stroke-width: 3; }
-.nodeLabel { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
 .playback { display: flex; flex-direction: column; gap: 8px; }
 .replay { display: flex; max-height: 360px; flex-direction: column; gap: 6px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .replayItem { padding: 8px 10px; border-radius: 8px; background: var(--field-bg); animation: replay-in .25s ease-out both; }
@@ -66,3 +61,59 @@
 .spaceBlock a { color: var(--space-accent); }
 .spaceNow { border-left: 3px solid var(--space-accent); }
 .blockEditor { padding: 10px !important; border: 1px solid var(--border-subtle) !important; border-radius: 10px; }
+
+/* ---- Konuşma haritası */
+.mapLayout { display: flex; flex-direction: column; gap: 14px; }
+.mapLayout h4 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 8px; color: var(--text-secondary); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.mapLayout h4 small { color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.mapStats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.mapStats div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--panel-raised)), var(--panel-raised)); }
+.mapStats b { color: var(--text-primary); font-size: 20px; line-height: 1.1; }
+.mapStats span { color: var(--text-muted); font-size: 11.5px; font-weight: 600; }
+.mapBody { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; }
+.mapCanvas { position: relative; aspect-ratio: 5 / 3; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 16px; background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 62%), radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text-muted) 22%, transparent) 1px, transparent 0) 0 0 / 22px 22px, var(--field-bg); }
+.mapCanvas svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mapEdge { fill: none; stroke: color-mix(in srgb, var(--text-muted) 45%, transparent); stroke-linecap: round; opacity: .35; transition: opacity .2s, stroke .2s; }
+.mapEdgeReply { stroke: color-mix(in srgb, var(--accent) 55%, transparent); }
+.mapEdgeActive { stroke: url(#nextgen-edge); opacity: .95; }
+.mapNode { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--text-primary); transform: translate(-50%, -50%); cursor: pointer; transition: opacity .2s, filter .2s; }
+.mapNode:hover { transform: translate(-50%, -50%); }
+.mapNodeDim { opacity: .38; filter: saturate(.6); }
+.mapAvatar { display: grid; place-items: center; border-radius: 50%; box-shadow: 0 0 0 3px var(--panel-raised), 0 0 0 5px color-mix(in srgb, var(--accent) 35%, transparent), 0 10px 24px rgba(0, 0, 0, .45); transition: box-shadow .2s, transform .2s; }
+.mapNode:hover .mapAvatar, .mapNode:focus-visible .mapAvatar { transform: scale(1.06); }
+.mapNodeSelected .mapAvatar { box-shadow: 0 0 0 3px var(--panel-raised), 0 0 0 6px var(--accent), 0 0 28px color-mix(in srgb, var(--accent) 55%, transparent); }
+.mapName { max-width: 120px; overflow: hidden; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--panel-raised) 88%, transparent); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.mapCount { position: absolute; top: -4px; right: -10px; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-contrast, #111); font-size: 11px; font-weight: 800; }
+.mapDetail { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--panel-raised); }
+.mapPerson { display: flex; align-items: center; gap: 12px; margin: -14px -14px 0; padding: 16px 14px; border-radius: 16px 16px 0 0; background: linear-gradient(140deg, color-mix(in srgb, var(--person-color) 45%, transparent), transparent); }
+.mapPerson div { display: flex; min-width: 0; flex-direction: column; }
+.mapPerson strong { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.mapPerson small, .mapPerson em { color: var(--text-muted); font-size: 12px; }
+.mapPerson em { overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.mapFacts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; }
+.mapFacts div { padding: 7px 9px; border-radius: 10px; background: var(--field-bg); }
+.mapFacts dt { color: var(--text-muted); font-size: 11px; font-weight: 700; }
+.mapFacts dd { margin: 2px 0 0; color: var(--text-primary); font-size: 16px; font-weight: 800; }
+.mapFacts dd small { color: var(--accent); font-size: 11px; }
+.mapPartners { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.mapPartners button { position: relative; display: grid; width: 100%; grid-template-columns: 24px 1fr; align-items: center; column-gap: 8px; padding: 6px 8px; overflow: hidden; border: 0; border-radius: 10px; background: var(--field-bg); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.mapPartners button:hover { background: var(--panel-hover); transform: none; }
+.mapPartners span { overflow: hidden; font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.mapPartners small { grid-column: 2; color: var(--text-muted); font-size: 11px; }
+.mapPartners i { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--accent); }
+.mapRange { margin: 0; color: var(--text-muted); font-size: 11.5px; }
+.hourBars { display: flex; height: 56px; align-items: flex-end; gap: 2px; }
+.hourBars span { flex: 1; min-width: 0; border-radius: 3px 3px 1px 1px; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.hourBars .hourPeak { background: var(--accent); }
+.hourAxis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--text-muted); font-size: 10.5px; }
+.mapCharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.mapCharts section, .mapLayout > section { padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--panel-raised); }
+.dayBars { display: flex; height: 76px; align-items: stretch; gap: 4px; }
+.dayBars span { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.dayBars i { width: 100%; border-radius: 4px 4px 1px 1px; background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 40%, transparent)); }
+.dayBars small { color: var(--text-muted); font-size: 10px; }
+.mapHeading { margin-top: 0; }
+.topicCloud { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.topicCloud span { display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--text-primary); font-weight: 700; }
+.topicCloud small { color: var(--text-muted); font-size: 10.5px; font-weight: 600; }
+@media (max-width: 760px) { .mapBody { grid-template-columns: 1fr; } .mapStats { grid-template-columns: repeat(2, 1fr); } }

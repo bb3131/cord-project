@@ -60,6 +60,7 @@ function postMessage(server, channel, userId, content, extra = {}) {
 const STOP_WORDS = new Set('ve ile bir bu şu o da de mi mı mu mü ama için gibi çok daha en ne var yok ben sen biz siz onlar evet hayır tamam olur ki ya the and for you that this'.split(' '))
 export function buildConversationMap(messages) {
   const nodes = new Map(), edges = new Map(), words = new Map()
+  const hours = Array(24).fill(0), days = new Map()
   const edge = (from, to, kind) => {
     if (!from || !to || from === to) return
     const key = [from, to].sort().join('|')
@@ -68,32 +69,59 @@ export function buildConversationMap(messages) {
     item[kind] += 1
     edges.set(key, item)
   }
+  const nodeOf = (id, author, at) => {
+    if (!nodes.has(id)) nodes.set(id, { id, name: author?.displayName || author?.username || 'Bilinmeyen', isBot: Boolean(author?.isBot || author?.bot), messages: 0, words: 0, repliesSent: 0, repliesReceived: 0, mentionsSent: 0, mentionsReceived: 0, hours: Array(24).fill(0), firstAt: at, lastAt: at })
+    return nodes.get(id)
+  }
   let previous = null
   for (const message of messages) {
     const authorId = String(message.author?.id || '')
     if (!authorId) continue
-    const node = nodes.get(authorId) || { id: authorId, name: message.author?.displayName || message.author?.username || 'Bilinmeyen', messages: 0, firstAt: message.timestamp, lastAt: message.timestamp }
+    const at = new Date(message.timestamp)
+    const node = nodeOf(authorId, message.author, message.timestamp)
     node.messages += 1
     node.lastAt = message.timestamp
-    nodes.set(authorId, node)
-    if (message.replyTo?.authorId) edge(authorId, String(message.replyTo.authorId), 'replies')
-    for (const id of message.mentionIds || []) edge(authorId, String(id), 'mentions')
+    if (!Number.isNaN(at.getTime())) {
+      // Türkiye saati: sunucunun saat dilimi ne olursa olsun aynı dağılım
+      const hour = (at.getUTCHours() + 3) % 24
+      node.hours[hour] += 1
+      hours[hour] += 1
+      const day = new Date(at.getTime() + 3 * 3600_000).toISOString().slice(0, 10)
+      days.set(day, (days.get(day) || 0) + 1)
+    }
+    const replyTo = message.replyTo?.authorId ? String(message.replyTo.authorId) : ''
+    if (replyTo && replyTo !== authorId) { node.repliesSent += 1; if (nodes.has(replyTo)) nodes.get(replyTo).repliesReceived += 1; edge(authorId, replyTo, 'replies') }
+    for (const id of message.mentionIds || []) if (String(id) !== authorId) { node.mentionsSent += 1; if (nodes.has(String(id))) nodes.get(String(id)).mentionsReceived += 1; edge(authorId, String(id), 'mentions') }
     if (previous && previous !== authorId) edge(authorId, previous, 'turns')
     previous = authorId
-    for (const word of String(message.content || '').toLocaleLowerCase('tr-TR').match(/[\p{L}\p{N}]{4,}/gu) || []) if (!STOP_WORDS.has(word)) words.set(word, (words.get(word) || 0) + 1)
+    const found = String(message.content || '').replace(/<@!?\d+>|https?:\/\/\S+/g, ' ').toLocaleLowerCase('tr-TR').match(/[\p{L}\p{N}]{4,}/gu) || []
+    node.words += found.length
+    // Yalnızca rakamdan oluşan kimlikler ve bağlantı parçaları konu sayılmaz
+    for (const word of found) if (!STOP_WORDS.has(word) && !/\d{5,}/.test(word) && /\p{L}/u.test(word)) words.set(word, (words.get(word) || 0) + 1)
   }
   return {
     nodes: [...nodes.values()].sort((left, right) => right.messages - left.messages).slice(0, 40),
     edges: [...edges.values()].sort((left, right) => right.weight - left.weight).slice(0, 120),
-    topics: [...words].filter(([, count]) => count > 1).sort((left, right) => right[1] - left[1]).slice(0, 12).map(([word, count]) => ({ word, count })),
+    topics: [...words].filter(([, count]) => count > 1).sort((left, right) => right[1] - left[1]).slice(0, 16).map(([word, count]) => ({ word, count })),
+    hours,
+    days: [...days].sort(([left], [right]) => left.localeCompare(right)).slice(-14).map(([day, count]) => ({ day, count })),
     messageCount: messages.length,
+    firstAt: messages[0]?.timestamp || null,
+    lastAt: messages.at(-1)?.timestamp || null,
   }
+}
+// Haritadaki kişiler profil resmi, durum ve süsleriyle gösterilir
+const mapProfile = id => {
+  const user = getPublicUserById(id)
+  return user ? { id: user.id, username: user.username, displayName: user.displayName || user.username, avatar: user.avatar, avatarColor: user.avatarColor, avatarDecoration: user.avatarDecoration, status: user.status, bannerColor: user.bannerColor, isBot: Boolean(user.isBot), customStatus: user.customStatus } : null
 }
 export function getConversationMap(req, res) {
   const server = memberServer(req, res); if (!server) return
   const channel = textChannel(server, req.params.channelId, req.authUser.id, res); if (!channel) return
   const limit = Math.max(20, Math.min(2000, Number(req.query.limit) || 500))
-  res.json(buildConversationMap(channelMessageList(server.id, channel.id).slice(-limit)))
+  const map = buildConversationMap(channelMessageList(server.id, channel.id).slice(-limit))
+  map.nodes = map.nodes.map(node => ({ ...node, user: mapProfile(node.id) }))
+  res.json(map)
 }
 
 // ================================================================ Yaşayan bilgi kütüphanesi
