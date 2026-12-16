@@ -153,3 +153,42 @@ export function watchLeak({ source, references, minLagMs = 0, maxLagMs, label = 
   }
   return { stop }
 }
+
+// Kendi ses yankısını kısma (izleyici). Yayın sesinde izleyicinin kendi sesi lagMs gecikmeyle geri geliyorsa yayın
+// sesinin tamamı kapatılmaz: yalnızca mikrofonun lagMs önceki halinde konuşma varken (yankının geleceği anlarda)
+// apply(duck) çağrılır, diğer anlarda apply(1). Yayın sesi duyulmaya devam eder, kendi ses duyulmaz.
+const SPEECH_RMS = 0.004 // ~-48 dBFS; işlenmiş mikrofonda kapı sessizliği zaten sıfıra indirir
+export function duckDelayedVoice({ reference, lagMs, jitterMs = 160, holdMs = 250, duck = 0.06, apply }) {
+  if (!reference || typeof AudioContext === 'undefined' || typeof AudioWorkletNode === 'undefined') return { stop() {} }
+  guards += 1
+  let stopped = false, timer = 0, current = 1, holdUntil = 0
+  const ready = ensureContext()
+  const tap = acquireTap(reference)
+  ready.then(ctx => {
+    if (stopped) return
+    const fps = ctx.sampleRate / ENVELOPE_BLOCK
+    const lag = Math.round(lagMs / 1000 * fps), jitter = Math.ceil(jitterMs / 1000 * fps)
+    timer = setInterval(() => {
+      if (tap.latest < 0) return
+      let speaking = false
+      for (let b = tap.latest - lag - jitter; b <= tap.latest - lag + jitter && !speaking; b++) {
+        if (b >= tap.first && b >= 0 && tap.ring[b & (RING - 1)] > SPEECH_RMS) speaking = true
+      }
+      const now = performance.now()
+      if (speaking) holdUntil = now + holdMs
+      const next = now < holdUntil ? duck : 1
+      if (next !== current) { current = next; try { apply(next) } catch {} }
+    }, 20)
+  }).catch(() => {})
+  return {
+    stop() {
+      if (stopped) return
+      stopped = true
+      clearInterval(timer)
+      releaseTap(tap)
+      if (current !== 1) { try { apply(1) } catch {} }
+      guards -= 1
+      if (guards === 0 && context) { const closing = context; context = null; contextReady = null; closing.close().catch(() => {}) }
+    },
+  }
+}
