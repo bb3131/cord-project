@@ -95,12 +95,21 @@ const blockSave = event => event.preventDefault()
 export function ProtectedMedia({ path, mediaType, className, style }) {
   const canvas = useRef(null)
   const [fallback, setFallback] = useState(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver !== 'function')
+  // Ekrana girmeyen medya indirilmez (mağazada 60+ büyük animasyon var)
   useEffect(() => {
+    if (visible || !canvas.current) return
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect() } }, { rootMargin: '300px' })
+    observer.observe(canvas.current)
+    return () => observer.disconnect()
+  }, [visible])
+  useEffect(() => {
+    if (!visible) return
     setFallback(null)
     let url = ''
     const stop = drawProtectedMedia(canvas.current, path, mediaType, blob => { url = URL.createObjectURL(blob); setFallback({ url, video: blob.type.startsWith('video/') }) })
     return () => { stop(); if (url) URL.revokeObjectURL(url) }
-  }, [path, mediaType])
+  }, [path, mediaType, visible])
   const common = { className, style, 'aria-hidden': 'true', onContextMenu: blockSave, onDragStart: blockSave, draggable: false }
   if (fallback) return fallback.video ? <video {...common} src={fallback.url} autoPlay muted loop playsInline disablePictureInPicture /> : <img {...common} src={fallback.url} alt="" />
   return <canvas ref={canvas} {...common} />

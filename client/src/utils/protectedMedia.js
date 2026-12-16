@@ -5,14 +5,35 @@ import { apiUrl } from './api'
 const cache = new Map()
 const ascii = (bytes, start, end) => String.fromCharCode(...bytes.subarray(start, end))
 const looksLikeMedia = bytes => (bytes[0] === 0x89 && ascii(bytes, 1, 4) === 'PNG') || ascii(bytes, 0, 3) === 'GIF' || (bytes[0] === 0xff && bytes[1] === 0xd8) || (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 12) === 'WEBP') || ascii(bytes, 4, 8) === 'ftyp' || (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3)
+// Mağazada onlarca büyük dosya aynı anda istenince bağlantılar kopuyordu: en çok 4 iniş aynı anda
+// yapılır, kopan ya da 429/5xx dönen iniş artan beklemeyle 4 kez daha denenir.
+const MAX_PARALLEL = 4
+let active = 0
+const waiting = []
+const runQueued = task => new Promise((resolve, reject) => {
+  const start = () => { active += 1; task().then(resolve, reject).finally(() => { active -= 1; waiting.shift()?.() }) }
+  if (active < MAX_PARALLEL) start(); else waiting.push(start)
+})
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+async function fetchWithRetry(path, key) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      // ?p=2: CDN'de (Cloudflare) eski, şifresiz ve "immutable" önbelleğe alınmış kopyayı atlar
+      const response = await fetch(apiUrl(`${path}?p=2`), { headers: { 'X-Duckie-Key': key }, cache: 'no-store', credentials: 'omit' })
+      if (response.ok) return { response, raw: new Uint8Array(await response.arrayBuffer()) }
+      if (attempt >= 4 || (response.status !== 429 && response.status < 500)) throw Object.assign(new Error('media'), { final: true })
+      await pause(Number(response.headers.get('retry-after')) * 1000 || 600 * 2 ** attempt)
+    } catch (error) {
+      if (error.final || attempt >= 4) throw error
+      await pause(600 * 2 ** attempt)
+    }
+  }
+}
 export function loadProtectedMedia(path, type) {
   if (!cache.has(path)) {
     const keyBytes = crypto.getRandomValues(new Uint8Array(32))
     const key = Array.from(keyBytes, byte => byte.toString(16).padStart(2, '0')).join('')
-    // ?p=2: CDN'de (Cloudflare) eski, şifresiz ve "immutable" önbelleğe alınmış kopyayı atlar
-    cache.set(path, fetch(apiUrl(`${path}?p=2`), { headers: { 'X-Duckie-Key': key }, cache: 'no-store', credentials: 'omit' }).then(async response => {
-      if (!response.ok) throw new Error('media')
-      const raw = new Uint8Array(await response.arrayBuffer())
+    cache.set(path, runQueued(() => fetchWithRetry(path, key)).then(async ({ response, raw }) => {
       // Araya giren bir önbellek yine de düz dosya döndürdüyse onu olduğu gibi kullan
       if (response.headers.get('content-type') !== 'application/octet-stream' && looksLikeMedia(raw)) return new Blob([raw], { type })
       const bytes = raw.slice()
