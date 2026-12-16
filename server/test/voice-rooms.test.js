@@ -69,11 +69,40 @@ test('DM araması kabul edilince iki taraf da arama odasına girer, bitince çı
   rooms.acceptCall(call.id, user('2'), active => {
     for (const id of [active.callerId, active.recipientId]) rooms.join({ key: `voice:dm:${active.pair}`, user: user(id), serverId: 'dm', channelId: active.pair, canSpeak: true })
   })
-  assert.equal(rooms.roomOf('1'), 'voice:dm:1-2')
+  assert.equal(rooms.roomOf('1', { dm: true }), 'voice:dm:1-2')
   assert.ok(events.some(item => item.userId === '1' && item.event === 'dm-call-accepted'))
   rooms.finishCall(call, 'ended', '1')
-  assert.equal(rooms.roomOf('1'), null)
+  assert.equal(rooms.roomOf('1', { dm: true }), null)
   assert.ok(events.some(item => item.userId === '2' && item.event === 'dm-call-ended'))
+})
+
+test('sunucu ses kanalı ve DM araması aynı anda sürer, biri diğerini kapatmaz', () => {
+  const { rooms } = createRooms()
+  const serverKey = serverRoomKey('s1', 'c1')
+  rooms.join({ key: serverKey, user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  const call = rooms.startCall({ caller: user('1'), recipient: user('2') })
+  rooms.acceptCall(call.id, user('2'), active => {
+    for (const id of [active.callerId, active.recipientId]) rooms.join({ key: `voice:dm:${active.pair}`, user: user(id), serverId: 'dm', channelId: active.pair, canSpeak: true })
+  })
+  assert.equal(rooms.roomOf('1'), serverKey)
+  assert.equal(rooms.roomOf('1', { dm: true }), 'voice:dm:1-2')
+  // DM sürerken başka sunucu kanalına geçmek yalnızca eski sunucu kanalından çıkarır
+  rooms.join({ key: serverRoomKey('s1', 'c2'), user: user('1'), serverId: 's1', channelId: 'c2', canSpeak: true })
+  assert.equal(rooms.roomOf('1'), serverRoomKey('s1', 'c2'))
+  assert.equal(rooms.roomOf('1', { dm: true }), 'voice:dm:1-2')
+  rooms.finishCall(call, 'ended', '1')
+  assert.equal(rooms.roomOf('1'), serverRoomKey('s1', 'c2'))
+  rooms.removeUser('1')
+  assert.equal(rooms.roomOf('1'), null)
+})
+
+test('removeUser kullanıcıyı hem sunucu kanalından hem DM aramasından çıkarır', () => {
+  const { rooms } = createRooms()
+  rooms.join({ key: serverRoomKey('s1', 'c1'), user: user('1'), serverId: 's1', channelId: 'c1', canSpeak: true })
+  rooms.join({ key: 'voice:dm:1-2', user: user('1'), serverId: 'dm', channelId: '1-2', canSpeak: true })
+  rooms.removeUser('1')
+  assert.equal(rooms.roomOf('1'), null)
+  assert.equal(rooms.roomOf('1', { dm: true }), null)
 })
 
 test('geçersiz sinyaller reddedilir, boş aday yok sayılır', () => {

@@ -60,17 +60,14 @@ export default function DirectMessagePage() {
   const blocked = useStore(state => state.blocked)
   const conversation = useStore(state => state.directMessages[friendId])
   const messages = conversation?.messages || []
-  const inVoiceChannel = useStore(state => state.inVoiceChannel)
-  const voiceParticipants = useStore(state => state.voiceParticipants)
   const voicePresence = useStore(state => state.voicePresence)
-  const voiceActionHandlers = useStore(state => state.voiceActionHandlers)
-  const cameraOn = useStore(state => state.cameraOn)
-  const streaming = useStore(state => state.streaming)
-  const muted = useStore(state => state.muted)
-  const deafened = useStore(state => state.deafened)
-  const toggleMute = useStore(state => state.toggleMute)
-  const toggleDeaf = useStore(state => state.toggleDeaf)
+  // DM araması sunucu sesinden ayrı oturumdur (components/Voice/DmCallBar.jsx): kendi susturma, kulaklık, kamera ve yayını
   const dmCall = useStore(state => state.dmCall)
+  const dmVoice = useStore(state => state.dmVoice)
+  const dmActions = useStore(state => state.dmActionHandlers)
+  const { cameraOn, streaming, muted, deafened } = dmVoice
+  const toggleMute = () => dmActions?.mute?.()
+  const toggleDeaf = () => dmActions?.deaf?.()
   // Botla DM: uygulama komutları (contexts: bot_dm) ve zengin mesajlar
   const botCommands = useChannelCommands(null, null, conversation?.user?.isBot || friends.find(item => item.id === friendId)?.isBot ? friendId : null)
   const friend = useMemo(() => {
@@ -96,16 +93,14 @@ export default function DirectMessagePage() {
   const sendDirectMessage = useStore(state => state.sendDirectMessage)
   const sendDirectMessageRequest = useStore(state => state.sendDirectMessageRequest)
   const openProfileModal = useStore(state => state.openProfileModal)
-  const joinVoice = useStore(state => state.joinVoice)
-  const setVoiceViewOpen = useStore(state => state.setVoiceViewOpen)
-  const setDmCall = useStore(state => state.setDmCall)
-  const leaveVoice = useStore(state => state.leaveVoice)
+  const beginDmCall = useStore(state => state.beginDmCall)
+  const leaveVoice = useStore(state => state.leaveDmCall)
   const markMentionsRead = useStore(state => state.markMentionsRead)
   const deleteDirectMessage = useStore(state => state.deleteDirectMessage)
   const editDirectMessage = useStore(state => state.editDirectMessage)
   const pairId = useMemo(() => [me?.id, friend?.id].filter(Boolean).sort().join('-'), [friend?.id, me?.id])
-  const activeDmCall = inVoiceChannel?.serverId === 'dm' && inVoiceChannel.channelId === pairId
-  const remoteCallParticipant = activeDmCall ? voiceParticipants.find(participant => participant.user?.id === friend?.id) : null
+  const activeDmCall = Boolean(dmCall) && String(dmCall.channelId) === String(pairId)
+  const remoteCallParticipant = activeDmCall ? dmVoice.participants.find(participant => participant.user?.id === friend?.id) : null
   const remoteVoicePresence = activeDmCall && voicePresence.some(user => user.id === friend?.id && user.voice?.serverId === 'dm' && user.voice?.channelId === pairId)
   // Karşı taraf çalarken "bağlandı" görünmesin: gerçek bağlantı veya sunucudaki katılım gerekir.
   const remoteConnected = Boolean(remoteCallParticipant?.connectionState === 'connected' || remoteVoicePresence)
@@ -296,9 +291,8 @@ export default function DirectMessagePage() {
     }
     playDirectCallRingtone()
     call.channelId = result.channelId || pairId
-    setDmCall({ channelId: call.channelId, callId: result.callId, peer: friend, startedAt, outgoing: true, answered: false })
-    joinVoice(call.channelId, call.channelName, call.serverId)
-    setVoiceViewOpen(false)
+    // Sunucu ses kanalı açık kalır; arama kendi oturumunda yürür
+    beginDmCall({ channelId: call.channelId, callId: result.callId, peer: friend, startedAt, outgoing: true, answered: false })
   }
 
   const openMessageMenu = (event, message) => {
@@ -372,8 +366,8 @@ export default function DirectMessagePage() {
       </button>}
       <div className={styles.dmCallActions} aria-label="Arama kontrolleri">
         <button type="button" className={muted ? styles.callActionOff : ''} onClick={toggleMute} aria-label={muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} title={muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'}><MicIcon /></button>
-        <button type="button" className={cameraOn ? styles.callActionOn : ''} onClick={() => voiceActionHandlers?.camera?.()} aria-label={cameraOn ? 'Kamerayı kapat' : 'Kamerayı aç'} title={cameraOn ? 'Kamerayı kapat' : 'Kamerayı aç'}><CameraIcon /></button>
-        <button type="button" className={streaming ? styles.callActionOn : ''} onClick={() => voiceActionHandlers?.stream?.()} aria-label={streaming ? 'Yayını durdur' : 'Ekran paylaş'} title={streaming ? 'Yayını durdur' : 'Ekran paylaş'}><ScreenIcon /></button>
+        <button type="button" className={cameraOn ? styles.callActionOn : ''} onClick={() => dmActions?.camera?.()} aria-label={cameraOn ? 'Kamerayı kapat' : 'Kamerayı aç'} title={cameraOn ? 'Kamerayı kapat' : 'Kamerayı aç'}><CameraIcon /></button>
+        <button type="button" className={streaming ? styles.callActionOn : ''} onClick={() => dmActions?.stream?.()} aria-label={streaming ? 'Yayını durdur' : 'Ekran paylaş'} title={streaming ? 'Yayını durdur' : 'Ekran paylaş'}><ScreenIcon /></button>
         <button type="button" className={deafened ? styles.callActionOff : ''} onClick={toggleDeaf} aria-label={deafened ? 'Kulaklığı aç' : 'Kulaklığı kapat'} title={deafened ? 'Kulaklığı aç' : 'Kulaklığı kapat'}><HeadphonesIcon /></button>
         {callExpanded && <button type="button" className={styles.callActionExit} onClick={() => setCallExpanded(false)} aria-label="Yayından çık" title="Yayından çık">Yayından çık</button>}
       </div>

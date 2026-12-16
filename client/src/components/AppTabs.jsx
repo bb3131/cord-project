@@ -58,6 +58,7 @@ export default function AppTabs() {
   const directMessages = useStore(store => store.directMessages)
   const friends = useStore(store => store.friends)
   const inVoiceChannel = useStore(store => store.inVoiceChannel)
+  const dmCallPeerId = useStore(store => store.dmCall?.peer?.id)
   const lookups = useMemo(() => ({ servers, directMessages, friends }), [servers, directMessages, friends])
 
   // Gezinti etkin sekmenin adresini günceller
@@ -107,13 +108,15 @@ export default function AppTabs() {
     return () => window.removeEventListener('duckie:open-tab', onOpen)
   })
 
+  // Sunucu sesi ve DM araması ayrı oturumlar; ikisi aynı anda sürebilir
   const voiceServerId = inVoiceChannel && inVoiceChannel.serverId !== 'dm' ? String(inVoiceChannel.serverId) : ''
+  const voiceDmId = dmCallPeerId ? String(dmCallPeerId) : ''
   return <nav className={styles.strip} aria-label="Sekmeler">
     <div className={styles.tabs} role="tablist">
       {state.tabs.map(tab => {
         const info = describeTab(tab.path, lookups)
         const active = tab.id === state.activeId
-        const inVoice = (info.kind === 'server' && voiceServerId && String(info.serverId) === voiceServerId) || (info.kind === 'dm' && inVoiceChannel?.serverId === 'dm' && String(useStore.getState().dmCall?.peer?.id || '') === String(info.dmId))
+        const inVoice = (info.kind === 'server' && voiceServerId && String(info.serverId) === voiceServerId) || (info.kind === 'dm' && voiceDmId && voiceDmId === String(info.dmId))
         return <div key={tab.id} role="tab" aria-selected={active} tabIndex={0} className={`${styles.tab} ${active ? styles.active : ''}`} title={info.subtitle ? `${info.title} · ${info.subtitle}` : info.title}
           onClick={() => activate(tab)} onAuxClick={event => { if (event.button === 1) { event.preventDefault(); close(tab.id) } }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(tab) } }}>
           <span className={styles.icon}>{tabIcon(info)}</span>

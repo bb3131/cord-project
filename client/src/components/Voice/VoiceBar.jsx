@@ -4,12 +4,11 @@ import useStore from '../../store/useStore'
 import { apiUrl } from '../../utils/api'
 import { getAuthToken } from '../../utils/authSession'
 import { applyVoiceProcessing, getVoiceProcessingPreferences } from '../../utils/voiceProcessing'
-import { playDirectCallRingtone, stopDirectCallRingtone } from '../../utils/directCallAudio'
 import Avatar from '../Avatar/Avatar'
 import { getRealtimeSocket } from './DirectCallListener'
+import { isDmVoiceEvent } from './dmVoiceEngine'
 import {
   VOICE_REALTIME_EVENTS,
-  acceptDmCall,
   applyScreenShareQuality,
   changeScreenShare,
   configureVoiceEngine,
@@ -70,7 +69,7 @@ export async function voiceApi(path, method = 'GET', body) {
 }
 
 
-function readStreamQuality(userId) {
+export function readStreamQuality(userId) {
   try {
     const saved = JSON.parse((userId && localStorage.getItem(`cord-stream-quality:${userId}`)) || '{}')
     return { resolution: [480, 720, 1080, 1440, 2160].includes(Number(saved.resolution)) ? Number(saved.resolution) : 1080, fps: [15, 30, 60].includes(Number(saved.fps)) ? Number(saved.fps) : 60 }
@@ -86,8 +85,6 @@ export default function VoiceBar() {
   const cameraOn = useStore(s => s.cameraOn)
   const streaming = useStore(s => s.streaming)
   const voiceParticipants = useStore(s => s.voiceParticipants)
-  const dmCall = useStore(s => s.dmCall)
-  const setDmCall = useStore(s => s.setDmCall)
   const voiceViewOpen = useStore(s => s.voiceViewOpen)
   const setVoiceViewOpen = useStore(s => s.setVoiceViewOpen)
   const navigate = useNavigate()
@@ -251,21 +248,17 @@ export default function VoiceBar() {
       const state = useStore.getState()
       const current = state.inVoiceChannel
       if (!current) return
-      const sameDm = session?.kind === 'dm' && current.serverId === 'dm' && String(current.channelId) === String(session.channelId)
       const sameServer = session?.kind === 'server' && String(current.serverId) === String(session.serverId) && String(current.channelId) === String(session.channelId)
-      if (sameDm || sameServer) {
-        stopDirectCallRingtone()
-        state.leaveVoice()
-      }
+      if (sameServer) state.leaveVoice()
     })
     return undefined
   }, [me?.id])
 
-  // Ses olaylarını gerçek zamanlı bağlantıdan motora ilet.
+  // Sunucu ses kanalı olaylarını bu motora ilet; DM araması olayları DmCallBar'daki ikinci motora gider.
   useEffect(() => {
     if (!me?.id) return undefined
     const socket = getRealtimeSocket()
-    const handlers = VOICE_REALTIME_EVENTS.map(event => [event, data => handleVoiceRealtimeEvent(event, data)])
+    const handlers = VOICE_REALTIME_EVENTS.map(event => [event, data => { if (!isDmVoiceEvent(event, data)) handleVoiceRealtimeEvent(event, data) }])
     for (const [event, handler] of handlers) socket.on(event, handler)
     return () => { for (const [event, handler] of handlers) socket.off(event, handler) }
   }, [me?.id])
@@ -283,21 +276,10 @@ export default function VoiceBar() {
     setVoiceConnectionState('joining')
     const run = async () => {
       try {
-        if (target.serverId === 'dm') {
-          const call = useStore.getState().dmCall
-          const snapshot = getVoiceSnapshot()
-          if (snapshot.session?.kind === 'dm' && String(snapshot.session.channelId) === String(target.channelId)) return
-          if (call?.outgoing) {
-            // Giden arama: istek DirectMessagePage tarafından gönderildi; motor oturumu orada açtı.
-            if (!snapshot.session) throw new Error('Arama başlatılamadı.')
-            return
-          }
-          if (!call?.callId) throw new Error('Arama bilgisi bulunamadı.')
-          await acceptDmCall({ callId: call.callId, channelId: target.channelId, peer: call.peer })
-        } else {
-          const { muted: wantMuted, deafened: wantDeafened } = useStore.getState()
-          await joinServerVoice({ serverId: target.serverId, channelId: target.channelId, channelName: target.channelName, muted: wantMuted, deafened: wantDeafened, streamPreviewEnabled })
-        }
+        // DM aramaları burada değil, DmCallBar'daki ayrı motorda yürür
+        if (target.serverId === 'dm') throw new Error('DM araması ses kanalı olarak açılamaz.')
+        const { muted: wantMuted, deafened: wantDeafened } = useStore.getState()
+        await joinServerVoice({ serverId: target.serverId, channelId: target.channelId, channelName: target.channelName, muted: wantMuted, deafened: wantDeafened, streamPreviewEnabled })
         if (!active) return
         // Mikrofon açılamadıysa sessizce yalnızca dinleme modunda kalma; uyarıyı göster.
         const joined = getVoiceSnapshot()
@@ -306,10 +288,6 @@ export default function VoiceBar() {
         if (!active) return
         setVoiceConnectionState('failed')
         setMediaError(error?.message || 'Ses kanalına katılamadın.')
-        if (target.serverId === 'dm') {
-          stopDirectCallRingtone()
-          useStore.getState().leaveVoice()
-        }
       }
     }
     run()
@@ -319,9 +297,8 @@ export default function VoiceBar() {
       const stillSame = current && String(current.serverId) === String(target.serverId) && String(current.channelId) === String(target.channelId)
       if (!stillSame) {
         const session = getVoiceSnapshot().session
-        const sameDm = target.serverId === 'dm' && session?.kind === 'dm' && String(session.channelId) === String(target.channelId)
-        const sameServer = target.serverId !== 'dm' && session?.kind === 'server' && String(session.serverId) === String(target.serverId) && String(session.channelId) === String(target.channelId)
-        if (sameDm || sameServer || !session) void leaveVoiceEngine(true)
+        const sameServer = session?.kind === 'server' && String(session.serverId) === String(target.serverId) && String(session.channelId) === String(target.channelId)
+        if (sameServer || !session) void leaveVoiceEngine(true)
       }
     }
   }, [inVoiceChannel?.serverId, inVoiceChannel?.channelId, inVoiceChannel?.joinRequestId, me?.id, joinAttempt])
@@ -364,30 +341,6 @@ export default function VoiceBar() {
     }
   }, [voiceParticipants, watchingParticipantId])
 
-  useEffect(() => {
-    if (!inVoiceChannel || inVoiceChannel.serverId !== 'dm' || !dmCall || dmCall.channelId !== inVoiceChannel.channelId) {
-      stopDirectCallRingtone()
-      return undefined
-    }
-    if (voiceJoined && voiceParticipants.some(participant => participant.connectionState === 'connected')) {
-      stopDirectCallRingtone()
-      if (dmCall.outgoing && !dmCall.answered) setDmCall({ ...dmCall, answered: true })
-      return undefined
-    }
-    if (!dmCall.outgoing || dmCall.answered) {
-      stopDirectCallRingtone()
-      return undefined
-    }
-    playDirectCallRingtone()
-    const remaining = Math.max(0, 45000 - (Date.now() - Number(dmCall.startedAt || Date.now())))
-    const timeout = window.setTimeout(() => {
-      stopDirectCallRingtone()
-      leaveVoice()
-    }, remaining)
-    return () => window.clearTimeout(timeout)
-  }, [dmCall, inVoiceChannel, leaveVoice, setDmCall, voiceParticipants, voiceJoined])
-
-  useEffect(() => () => stopDirectCallRingtone(), [])
 
   useEffect(() => {
     if (!pendingVoiceWatchUserId) return
@@ -718,11 +671,11 @@ function ShareSettingsMenuBody({ onReplaceStream, streamQuality, onQualityChange
   </div>
 }
 
-const SignalIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10h2v11H3zm4-4h2v15H7zm4-3h2v18h-2zm4 6h2v12h-2zm4-4h2v16h-2z"/></svg>
-const MicIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
-const MicOffIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.34 3 3 3 .23 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V20c0 .55.45 1 1 1s1-.45 1-1v-2.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></svg>
-const HeadphoneIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h1v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-2v8h1c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z"/></svg>
-const HeadphoneOffIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h1v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-2v8h1c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z"/></svg>
-const CameraIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
-const StreamIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/></svg>
-const LeaveIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>
+export const SignalIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10h2v11H3zm4-4h2v15H7zm4-3h2v18h-2zm4 6h2v12h-2zm4-4h2v16h-2z"/></svg>
+export const MicIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
+export const MicOffIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.34 3 3 3 .23 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V20c0 .55.45 1 1 1s1-.45 1-1v-2.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></svg>
+export const HeadphoneIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h1v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-2v8h1c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z"/></svg>
+export const HeadphoneOffIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h1v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-2v8h1c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z"/></svg>
+export const CameraIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+export const StreamIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/></svg>
+export const LeaveIcon = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>

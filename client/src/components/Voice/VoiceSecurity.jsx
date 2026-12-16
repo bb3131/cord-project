@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { SafetyNumberModal, useDmE2ee } from '../E2ee/E2eeDm'
 import e2eeStyles from '../E2ee/E2ee.module.css'
-import { retryVoicePeer } from './voiceEngine'
+import { retryVoicePeer as retryServerPeer } from './voiceEngine'
+import dmEngine from './dmVoiceEngine'
 import styles from './VoiceSecurity.module.css'
 
 const PATHS = {
@@ -16,6 +17,9 @@ const PATHS = {
   // kalkan + çarpı
   mitm: 'M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4 2.1-2.1-2.1-2.1 1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1 2.1 2.1Z',
 }
+
+// Kişi sunucu ses kanalında, DM aramasında veya ikisinde birden olabilir; motor yalnızca kendi üyesini yeniden dener
+const retryVoicePeer = userId => { void retryServerPeer(userId); void dmEngine.retryVoicePeer(userId) }
 
 export function securityText(security) {
   const frames = security?.frames ? ' Ses ve görüntü kareleri de ayrıca şifreleniyor.' : ''

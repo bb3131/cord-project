@@ -18,6 +18,8 @@ const localServerMigrations = new Set()
 let presenceTimer
 const dmLoadVersions = new Map()
 const channelLoadVersions = new Map()
+// DM araması durumu (DmCallBar.jsx motor anlık görüntüsünden doldurur)
+const EMPTY_DM_VOICE = { participants: [], joined: false, connectionState: 'idle', muted: false, deafened: false, cameraOn: false, streaming: false, speaking: false, screenStream: null, cameraStream: null }
 let relationshipLoadVersion = 0
 const relationshipLoads = new Map()
 const friendRequestInFlight = new Set()
@@ -391,6 +393,9 @@ const useStore = create((set, get) => ({
   voiceViewOpen: false,
   incomingDmCall: null,
   dmCall: null,
+  // DM araması sunucu sesinden ayrı motorla yürür (components/Voice/DmCallBar.jsx); kendi susturma/sağırlaştırma durumu vardır
+  dmVoice: { ...EMPTY_DM_VOICE },
+  dmActionHandlers: null,
   voiceActionHandlers: null,
 
   // Profil modalı
@@ -532,6 +537,21 @@ const useStore = create((set, get) => ({
   setVoiceViewOpen: (voiceViewOpen) => set({ voiceViewOpen }),
   setIncomingDmCall: (incomingDmCall) => set({ incomingDmCall }),
   setDmCall: (dmCall) => set({ dmCall }),
+  // DM aramasını başlat veya kabul et: sunucu ses kanalı açık kalır
+  beginDmCall: dmCall => {
+    if (!get().dmCall && !get().inVoiceChannel) playUiSound('voice-connect')
+    set({ dmCall, dmVoice: { ...EMPTY_DM_VOICE, connectionState: 'joining' } })
+  },
+  patchDmVoice: patch => set(state => ({ dmVoice: { ...state.dmVoice, ...patch } })),
+  setDmActionHandlers: dmActionHandlers => set({ dmActionHandlers }),
+  leaveDmCall: () => {
+    const { dmCall, dmVoice } = get()
+    if (!dmCall) return
+    playUiSound('voice-disconnect')
+    dmVoice.cameraStream?.getTracks().forEach(track => track.stop())
+    dmVoice.screenStream?.getTracks().forEach(track => track.stop())
+    set({ dmCall: null, dmVoice: { ...EMPTY_DM_VOICE } })
+  },
   setVoiceActionHandlers: (voiceActionHandlers) => set({ voiceActionHandlers }),
   receiveIncomingMessage: payload => {
     const { me } = get()
@@ -911,7 +931,7 @@ const useStore = create((set, get) => ({
     if (get().inVoiceChannel) playUiSound('voice-disconnect')
     get().cameraStream?.getTracks().forEach(track => track.stop())
     get().screenStream?.getTracks().forEach(track => track.stop())
-    set({ inVoiceChannel: null, voiceConnectionState: 'idle', voiceMediaState: 'idle', voiceSessionId: null, voiceSessionRevision: 0, cameraOn: false, streaming: false, cameraStream: null, screenStream: null, voiceParticipants: [], voiceViewOpen: false, dmCall: null })
+    set({ inVoiceChannel: null, voiceConnectionState: 'idle', voiceMediaState: 'idle', voiceSessionId: null, voiceSessionRevision: 0, cameraOn: false, streaming: false, cameraStream: null, screenStream: null, voiceParticipants: [], voiceViewOpen: false })
     get().updateMe({ voice: null })
   },
 
@@ -1694,6 +1714,7 @@ const useStore = create((set, get) => ({
         return { ok: false, message: response.status === 401 ? 'Bu hesabın oturumu sona ermiş; yeniden giriş yapman gerekiyor.' : (result.message || 'Hesaba geçilemedi.') }
       }
       if (get().inVoiceChannel) get().leaveVoice()
+      get().leaveDmCall()
       deactivateWallpaper()
       setAuthSession(token, result.user || result)
       window.location.href = '/friends'
@@ -1706,6 +1727,7 @@ const useStore = create((set, get) => ({
   addDeviceAccount: () => {
     beginAddingDeviceAccount()
     if (get().inVoiceChannel) get().leaveVoice()
+    get().leaveDmCall()
     deactivateWallpaper()
     clearAuthSession()
     window.location.href = '/login'

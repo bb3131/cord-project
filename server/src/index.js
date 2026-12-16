@@ -86,7 +86,7 @@ import { createNameplate, deleteNameplate, updateNameplate, listNameplates, serv
 import { serveBadgeMedia } from './badgeCatalog.js'
 import { getGameArt, getGameMetadata } from './gameCatalog.js'
 import { loadGameArtCache } from './gameArt.js'
-import { VoiceError, VoiceRooms, rtcConfig, serverRoomKey, turnAvailable } from './voiceRooms.js'
+import { VoiceError, VoiceRooms, isDmRoomKey, rtcConfig, serverRoomKey, turnAvailable } from './voiceRooms.js'
 import { createRateLimiter } from './rateLimiter.js'
 // Bot API'sinin Discord ile eşitlenen ek parçaları
 import { applyBotPresence, registerBotExtensions } from './botExtensions.js'
@@ -211,9 +211,14 @@ const voiceRooms = new VoiceRooms({
 		const [, serverId] = String(key).split(':')
 		const snapshot = voiceRooms.snapshot(key)
 		if (serverId !== 'dm') emitServerVoiceState(serverId, snapshot)
-		if (change.joined) emitVoicePresence('voice:presence:joined', change.joined.id, change.joined)
-		if (change.updated) emitVoicePresence('voice:presence:updated', change.updated.id, change.updated)
+		// Görünen ses durumu kişi başına tektir: hem sunucu ses kanalında hem DM aramasındaki kişi sunucu kanalında görünür
+		const shadowedByServerRoom = member => member && isDmRoomKey(key) && voiceRooms.roomOf(member.id)
+		if (change.joined && !shadowedByServerRoom(change.joined)) emitVoicePresence('voice:presence:joined', change.joined.id, change.joined)
+		if (change.updated && !shadowedByServerRoom(change.updated)) emitVoicePresence('voice:presence:updated', change.updated.id, change.updated)
 		if (change.left) emitVoicePresence('voice:presence:left', change.left.id, { userId: change.left.id, voiceSessionId: change.left.voiceSessionId, revision: snapshot.revision })
+		// Sunucu kanalından çıkan kişi DM aramasında sürüyorsa arama durumu yeniden görünür
+		const dmKey = change.left && !isDmRoomKey(key) && voiceRooms.roomOf(change.left.id, { dm: true })
+		if (dmKey) emitVoicePresence('voice:presence:joined', change.left.id, voiceRooms.publicParticipant(dmKey, voiceRooms.participant(dmKey, change.left.id)))
 		// Botlara ses durumu olayı (voice intent'i): katılma, ayrılma, susturma, yayın, kamera
 		if (serverId !== 'dm') {
 			const [, , channelId] = String(key).split(':')
@@ -339,7 +344,7 @@ app.get('/api/voice/servers/:serverId/channels/:channelId/members', authenticate
 app.post('/api/voice/servers/:serverId/channels/:channelId/join', authenticateUserOrBot, voiceRoute(req => {
 	const userId = String(req.authUser.id)
 	const { server, channel, canSpeak, key } = resolveServerVoiceChannel(userId, req.params.serverId, req.params.channelId)
-	finishActiveCall(userId)
+	// Sunucu ses kanalına katılmak süren DM aramasını kapatmaz (ikisi aynı anda sürebilir)
 	const body = req.body || {}
 	return voiceRooms.join({ key, user: voiceProfile(userId), serverId: server.id, channelId: channel.id, channelName: channel.name, canSpeak,
 		state: { muted: body.muted === true, deafened: body.deafened === true, streamPreviewEnabled: body.streamPreviewEnabled !== false } })
@@ -410,6 +415,8 @@ io.on('connection', socket => {
 		const users = []
 		for (const [key] of voiceRooms.rooms) {
 			for (const member of voiceRooms.members(key)) {
+				// Hem sunucu kanalında hem DM aramasında olan kişi sunucu kanalıyla görünür (canlı olaylarla aynı)
+				if (isDmRoomKey(key) && voiceRooms.roomOf(member.id)) continue
 				const visible = member.id === userId || friendIds.has(member.id) || serverIds.has(String(member.voice?.serverId))
 				if (visible) users.push({ ...member, voice: { ...member.voice, presenceRevision: revision, presenceEpoch: voicePresenceEpoch } })
 			}

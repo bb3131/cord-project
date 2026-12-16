@@ -8,7 +8,7 @@ import { createSocketProof } from '../../utils/deviceProof'
 import { getAuthToken } from '../../utils/authSession'
 import { normalizeVoiceServerIds } from '../../utils/voiceServerIds'
 import { playDirectCallRingtone, stopDirectCallRingtone } from '../../utils/directCallAudio'
-import { rejectDmCall, startDmCall } from './voiceEngine'
+import dmEngine from './dmVoiceEngine'
 import styles from './DirectCallListener.module.css'
 
 // Ses kanalında çalınan ses efekti (soundboard). Ses dosyası oturumla alınır, çalınıp bırakılır.
@@ -61,7 +61,8 @@ export function getRealtimeSocket() {
 // Bire bir arama: mikrofonu ve ICE ayarını hazırlar, aramayı sunucuya bildirir.
 export async function requestDirectCall({ peer }) {
   try {
-    const result = await startDmCall(peer)
+    // DM araması kendi motorunda açılır; sunucu ses kanalı kapanmaz
+    const result = await dmEngine.startDmCall(peer)
     return { ok: true, callId: result.callId, channelId: result.channelId }
   } catch (error) {
     return { ok: false, message: error?.message || 'Arama başlatılamadı.' }
@@ -80,8 +81,6 @@ export default function DirectCallListener() {
   const setIncomingCall = useStore(state => state.setIncomingDmCall)
   const setDmCall = useStore(state => state.setDmCall)
   const leaveVoice = useStore(state => state.leaveVoice)
-  const joinVoice = useStore(state => state.joinVoice)
-  const setVoiceViewOpen = useStore(state => state.setVoiceViewOpen)
   const setVoicePresence = useStore(state => state.setVoicePresence)
   const setVoicePresenceSnapshot = useStore(state => state.setVoicePresenceSnapshot)
   const upsertVoicePresence = useStore(state => state.upsertVoicePresence)
@@ -112,9 +111,9 @@ export default function DirectCallListener() {
     const handleIncomingCall = data => {
       if (!data?.callId || !data.from) return
       const state = useStore.getState()
-      // Zaten bir aramadaysa veya başka bir arama çalıyorsa yeni aramayı reddet.
-      if ((state.inVoiceChannel?.serverId === 'dm') || state.incomingDmCall) {
-        rejectDmCall(data.callId, false)
+      // Zaten bir DM aramasındaysa veya başka bir arama çalıyorsa yeni aramayı reddet (sunucu ses kanalı engel değil).
+      if (state.dmCall || state.incomingDmCall) {
+        dmEngine.rejectDmCall(data.callId, false)
         return
       }
       setIncomingCall({ callId: data.callId, channelId: data.channelId, serverId: 'dm', channelName: `${data.from.displayName || data.from.username || 'Arkadaşın'} ile arama`, caller: data.from, startedAt: Date.now() })
@@ -238,7 +237,7 @@ export default function DirectCallListener() {
     playDirectCallRingtone()
     const remaining = Math.max(0, 44000 - (Date.now() - Number(incomingCall.startedAt || Date.now())))
     const timeout = window.setTimeout(() => {
-      if (incomingCall.callId) rejectDmCall(incomingCall.callId, true)
+      if (incomingCall.callId) dmEngine.rejectDmCall(incomingCall.callId, true)
       setIncomingCall(null)
     }, remaining)
     return () => {
@@ -251,14 +250,12 @@ export default function DirectCallListener() {
   const caller = incomingCall.caller || { username: 'Bir arkadaşın' }
   const accept = () => {
     stopDirectCallRingtone()
-    useStore.getState().setDmCall({ channelId: incomingCall.channelId, callId: incomingCall.callId, peer: caller, startedAt: incomingCall.startedAt || Date.now(), outgoing: false })
-    joinVoice(incomingCall.channelId, incomingCall.channelName || 'Direkt arama', incomingCall.serverId)
-    setVoiceViewOpen(false)
+    useStore.getState().beginDmCall({ channelId: incomingCall.channelId, callId: incomingCall.callId, peer: caller, startedAt: incomingCall.startedAt || Date.now(), outgoing: false })
     setIncomingCall(null)
   }
   const decline = () => {
     stopDirectCallRingtone()
-    if (incomingCall.callId) rejectDmCall(incomingCall.callId, false)
+    if (incomingCall.callId) dmEngine.rejectDmCall(incomingCall.callId, false)
     setIncomingCall(null)
   }
   return <div className={styles.notice} role="dialog" aria-label="Gelen arama">

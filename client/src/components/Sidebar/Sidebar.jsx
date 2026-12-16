@@ -5,6 +5,7 @@ import useStore from '../../store/useStore'
 import ServerSidebar from './ServerSidebar'
 import UserPanel from './UserPanel'
 import VoiceBar from '../Voice/VoiceBar'
+import DmCallBar from '../Voice/DmCallBar'
 import Avatar from '../Avatar/Avatar'
 import { Nameplate, hasNameplate } from '../CosmeticEffects'
 import { getChannelVisitCount } from '../../utils/channelVisits'
@@ -87,9 +88,7 @@ function DirectMessageMenu({ menu, setMenu, onClose, conversation }) {
   const blockUser = useStore(state => state.blockUser)
   const sendDirectMessage = useStore(state => state.sendDirectMessage)
   const updateServer = useStore(state => state.updateServer)
-  const setDmCall = useStore(state => state.setDmCall)
-  const joinVoice = useStore(state => state.joinVoice)
-  const setVoiceViewOpen = useStore(state => state.setVoiceViewOpen)
+  const beginDmCall = useStore(state => state.beginDmCall)
   const user = conversation?.user
   if (!user || !me?.id) return null
   const id = String(user.id)
@@ -115,9 +114,8 @@ function DirectMessageMenu({ menu, setMenu, onClose, conversation }) {
     if (!result?.ok) { void appAlert(result?.message || 'Arama başlatılamadı.'); return }
     playDirectCallRingtone()
     const channelId = result.channelId || pairId
-    setDmCall({ channelId, callId: result.callId, peer: user, startedAt, outgoing: true, answered: false })
-    joinVoice(channelId, channelName, 'dm')
-    setVoiceViewOpen(false)
+    // DM araması ayrı oturumdur; sunucu ses kanalı açık kalır
+    beginDmCall({ channelId, callId: result.callId, peer: user, startedAt, outgoing: true, answered: false })
   })
   const inviteTo = server => run(async () => {
     const code = crypto.randomUUID().replaceAll('-', '').slice(0, 12)
@@ -206,6 +204,7 @@ export default function Sidebar() {
   return <aside className={`${styles.wrap} ${isHomeRoute ? styles.homeMode : ''} ${desktop ? styles.desktopSidebar : ''}`} style={{ width: sidebarWidth, flexBasis: sidebarWidth, '--cord-sidebar-width': `${sidebarWidth}px` }}>
     {server ? <ServerSidebar server={server} /> : <HomeSidebar />}
     <VoiceBar />
+    <DmCallBar />
     <div className={styles.homeAccount}><UserPanel homeCard /></div>
     {server && <div className={styles.resizeHandle} onPointerDown={resize} role="separator" aria-label="Sunucu sütununun genişliğini ayarla" />}
   </aside>

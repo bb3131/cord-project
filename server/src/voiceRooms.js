@@ -96,10 +96,12 @@ const STATE_FLAGS = ['speaking', 'streaming', 'muted', 'deafened', 'cameraOn', '
 
 export const serverRoomKey = (serverId, channelId) => `voice:${serverId}:${channelId}`
 export const dmPairKey = (a, b) => [String(a), String(b)].sort().join('-')
+// Kullanıcı aynı anda bir sunucu ses kanalında ve bir DM aramasında olabilir; her türden yalnızca bir odada
+export const isDmRoomKey = key => String(key).startsWith('voice:dm:')
 
 /**
  * Bellek içi ses odaları. Her oda: kullanıcı kimliği -> katılımcı durumu.
- * Kullanıcı aynı anda yalnızca bir odada bulunabilir. Kalp atışı 45 saniye
+ * Kullanıcı aynı anda en çok bir sunucu ses kanalında ve bir DM aramasında bulunabilir. Kalp atışı 45 saniye
  * gelmezse katılımcı odadan düşürülür.
  */
 export class VoiceRooms {
@@ -125,9 +127,9 @@ export class VoiceRooms {
 		return revision
 	}
 
-	roomOf(userId) {
+	roomOf(userId, { dm = false } = {}) {
 		const id = String(userId)
-		for (const [key, room] of this.rooms) if (room.has(id)) return key
+		for (const [key, room] of this.rooms) if (room.has(id) && isDmRoomKey(key) === dm) return key
 		return null
 	}
 
@@ -201,8 +203,9 @@ export class VoiceRooms {
 
 	join({ key, user, serverId, channelId, channelName, canSpeak, state = {} }) {
 		const userId = String(user.id)
-		// Kullanıcı başka bir ses kanalında kaldıysa oradan çıkar; eski bağlantılar sesi karıştırmasın
-		for (const otherKey of [...this.rooms.keys()]) if (otherKey !== key && this.rooms.get(otherKey).has(userId)) this.remove(otherKey, userId)
+		// Kullanıcı aynı türden başka bir odada kaldıysa oradan çıkar; eski bağlantılar sesi karıştırmasın.
+		// DM araması sunucu ses kanalını (ya da tersi) kapatmaz.
+		for (const otherKey of [...this.rooms.keys()]) if (otherKey !== key && isDmRoomKey(otherKey) === isDmRoomKey(key) && this.rooms.get(otherKey).has(userId)) this.remove(otherKey, userId)
 		const room = this.room(key)
 		// Yeniden katılımda (sayfa yenileme / kopma) diğerlerindeki eski RTCPeerConnection temizlensin
 		if (room.has(userId)) room.forEach((_, id) => { if (id !== userId) this.push(id, 'voice-leave', { channelId: key, userId, rejoin: true }) })
@@ -279,9 +282,15 @@ export class VoiceRooms {
 		return participant
 	}
 
+	// Kullanıcıyı tüm odalardan çıkarır (sunucu ses kanalı ve DM araması); ilk kaldırılan katılımcıyı döndürür
 	removeUser(userId, options) {
-		const key = this.roomOf(userId)
-		return key ? this.remove(key, userId, options) : null
+		let removed = null
+		for (const key of [...this.rooms.keys()]) {
+			if (!this.rooms.get(key)?.has(String(userId))) continue
+			const participant = this.remove(key, userId, options)
+			removed ||= participant
+		}
+		return removed
 	}
 
 	closeRoom(key) {

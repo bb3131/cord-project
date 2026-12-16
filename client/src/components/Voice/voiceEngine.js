@@ -10,10 +10,11 @@ import { isGameRunning } from '../../utils/performanceMode'
 import { applyRnnoise } from '../../utils/noiseSuppression'
 import { isDesktopRuntime } from '../../utils/isDesktopRuntime'
 import { watchLeak } from '../../utils/leakGuard'
-import {
-  acceptMediaPeerKey, attachMediaTransforms, beginMediaE2ee, configureMediaE2ee, endMediaE2ee, forgetMediaPeer, isMediaPeerRefused, mediaPeerLeft,
-  mediaRtcConfig, mediaSecurity, mediaSessionInfo, receiveMediaKey, rotateMediaKey, signMediaDescription, verifyMediaDescription,
-} from '../../utils/e2ee/media'
+import * as defaultMedia from '../../utils/e2ee/media'
+// Bu modülün ikinci bir kopyası DM aramaları için 'voiceEngine.js?instance=dm' ile yüklenir (dmVoiceEngine.js).
+// Her kopya kendi medya şifreleme oturumunu kullanır; DM kopyasına 'media.js?instance=dm' verilir.
+let media = defaultMedia
+let engineName = 'server'
 
 const screenShareOptions = { source: 'screen', fps: 30, width: 1280, height: 720, audio: false }
 const voiceIceServers = [
@@ -52,6 +53,14 @@ const USER_AUDIO_KEY = 'cord-user-audio-prefs'
 let userAudioPrefs = {}
 try { userAudioPrefs = JSON.parse(localStorage.getItem(USER_AUDIO_KEY) || '{}') || {} } catch { userAudioPrefs = {} }
 const userAudioListeners = new Set()
+const USER_AUDIO_EVENT = 'duckie:user-audio-prefs'
+const userAudioSource = Symbol('voice-engine')
+window.addEventListener(USER_AUDIO_EVENT, ({ detail }) => {
+  if (!detail || detail.from === userAudioSource) return
+  userAudioPrefs = { ...detail.prefs }
+  applyUserAudio(detail.id)
+  for (const listener of userAudioListeners) { try { listener(detail.id, getUserAudioPrefs(detail.id)) } catch {} }
+})
 const clampVolume = value => Math.max(0, Math.min(1, Number.isFinite(Number(value)) ? Number(value) : 1))
 export function getUserAudioPrefs(userId) {
   const saved = userAudioPrefs[idOf(userId)] || {}
@@ -66,6 +75,8 @@ export function setUserAudioPrefs(userId, patch) {
   if (isDefault) delete userAudioPrefs[id]
   else userAudioPrefs[id] = next
   try { localStorage.setItem(USER_AUDIO_KEY, JSON.stringify(userAudioPrefs)) } catch {}
+  // Diğer motor kopyası (sunucu sesi / DM araması) da aynı ayarı uygulasın
+  window.dispatchEvent(new CustomEvent(USER_AUDIO_EVENT, { detail: { from: userAudioSource, id, prefs: userAudioPrefs } }))
   // Kullanıcı yayın sesine elle dokunduysa sızıntı bekçisinin bu kişi için yaptığı susturma kalkar
   if ('stream' in patch || 'streamMuted' in patch) for (const trackId of voiceRemoteAudioTracks.get(id)?.keys() || []) leakMutedShareTracks.delete(trackId)
   applyUserAudio(id)
@@ -92,7 +103,7 @@ function userAudioVolume(audio) {
 }
 function applyUserAudio(userId) {
   const id = idOf(userId)
-  document.querySelectorAll('.duckie-voice-audio audio[data-voice-audio],.duckie-voice-audio audio[data-share-audio-track]').forEach(audio => {
+  audioRoot().querySelectorAll('audio[data-voice-audio],audio[data-share-audio-track]').forEach(audio => {
     if (audioOwner(audio) !== id) return
     audio.volume = userAudioVolume(audio)
     audio.muted = userAudioMuted(audio)
@@ -106,7 +117,7 @@ function applyUserAudio(userId) {
   syncViewerLeakGuards()
 }
 const idLess = (a, b) => idOf(a) < idOf(b)
-const $ = selector => document.querySelector(selector)
+const $ = selector => audioRoot().querySelector(selector)
 const sameVoiceRoom = (a, b) => idOf(a) === idOf(b)
 
 function emitChange() {
@@ -114,11 +125,14 @@ function emitChange() {
 }
 
 export function configureVoiceEngine(options = {}) {
+  if (options.instance) engineName = String(options.instance)
+  if (options.media) media = options.media
   if (options.api) api = options.api
   if (options.toast) toast = options.toast
   if (options.onChange) notify = options.onChange
   if (options.self) me = { ...options.self, id: idOf(options.self.id) }
   try { speakerDeviceId = localStorage.getItem('cord-speaker-device-id') || '' } catch {}
+  media.configureMediaE2ee({ send: (userId, signal) => voiceSendSignal(userId, signal), toast: message => toast(message), nameOf: memberName, onChange: () => emitChange() })
 }
 
 export function getVoiceSnapshot() {
@@ -138,15 +152,14 @@ export function getVoiceSnapshot() {
     audioBlocked: voiceAudioBlocked,
     hasTurn: voiceHasTurn,
     // Uçtan uca şifreleme: kişi -> { state, frames, reason } ve bu oturumun yetenekleri
-    peerSecurity: mediaSecurity(),
-    e2ee: mediaSessionInfo(),
+    peerSecurity: media.mediaSecurity(),
+    e2ee: media.mediaSessionInfo(),
   }
 }
 const memberName = userId => {
   const member = voiceMembers.find(item => idOf(item.id) === idOf(userId))
   return member?.displayName || member?.username || ''
 }
-configureMediaE2ee({ send: (userId, signal) => voiceSendSignal(userId, signal), toast: message => toast(message), nameOf: memberName, onChange: () => emitChange() })
 let voiceAudioBlocked = false, voiceHasTurn = true, voiceTurnWarned = false
 function setAudioBlocked(value) { if (voiceAudioBlocked !== value) { voiceAudioBlocked = value; emitChange() } }
 
@@ -291,15 +304,15 @@ async function voiceSendSignal(targetId, signal) {
 // Teklif/cevap, hesap anahtarıyla imzalanmış DTLS parmak iziyle gönderilir (utils/e2ee/media.js)
 async function sendVoiceDescription(userId, pc) {
   const description = { type: pc.localDescription.type, sdp: pc.localDescription.sdp }
-  const auth = await signMediaDescription(userId, description)
+  const auth = await media.signMediaDescription(userId, description)
   await voiceSendSignal(userId, auth ? { description, auth } : { description })
 }
 async function createVoicePeer(userId, initiate) {
   userId = idOf(userId)
   if (voicePeers.has(userId) || !voiceSession) return voicePeers.get(userId)
   // İmzası tutmayan (ortadaki adam şüphesi) kişiye yeniden bağlanılmaz
-  if (isMediaPeerRefused(userId)) return undefined
-  const pc = new RTCPeerConnection({ iceServers: voiceIceServers, ...mediaRtcConfig() })
+  if (media.isMediaPeerRefused(userId)) return undefined
+  const pc = new RTCPeerConnection({ iceServers: voiceIceServers, ...media.mediaRtcConfig() })
   const peer = { pc, createdAt: Date.now(), pendingCandidates: [], remoteCandidates: [], descriptionSent: false, initialDescriptionSent: false, makingOffer: false, ignoreOffer: false, isSettingRemoteAnswerPending: false, polite: idLess(userId, me.id), videoTransceiver: null, voiceAudioTransceiver: null, shareAudioTransceiver: null }
   voicePeers.set(userId, peer)
   // Bekçi: teklifi başlatan taraf 18 sn içinde bağlanamazsa bağlantıyı baştan kurar
@@ -331,7 +344,7 @@ async function createVoicePeer(userId, initiate) {
         await applyShareAudioSenderSettings(peer.shareAudioTransceiver.sender)
       }
     }
-    attachMediaTransforms(pc, userId)
+    media.attachMediaTransforms(pc, userId)
   }
   pc.onicecandidate = e => {
     if (!e.candidate) return
@@ -340,7 +353,7 @@ async function createVoicePeer(userId, initiate) {
   }
   pc.ontrack = e => {
     // Cevaplayan tarafta hatlar uzak teklifle oluşur; dönüşümler ilk kareden önce eklenmeli
-    attachMediaTransforms(pc, userId)
+    media.attachMediaTransforms(pc, userId)
     try { e.receiver.jitterBufferTarget = 0 } catch {}
     if (e.track.kind === 'video') {
       // Görüntü her zaman kendi akışımızda tutulur. Yayıncı yayını yeniden açınca setStreams ile iz yeni bir
@@ -457,7 +470,7 @@ async function sendPendingVoiceCandidates(userId, peer) {
 }
 function resumeRemoteVoiceAudio(force = false) {
   if (voiceSession && voicePlaybackContext?.state === 'suspended') voicePlaybackContext.resume().catch(() => {})
-  document.querySelectorAll('.duckie-voice-audio audio[data-voice-audio],.duckie-voice-audio audio[data-share-audio-track]').forEach(audio => {
+  audioRoot().querySelectorAll('audio[data-voice-audio],audio[data-share-audio-track]').forEach(audio => {
     if (!audio.srcObject?.getTracks().length) return
     if (force) audio.__duckieNeedsGesture = true
     if (!audio.__duckieNeedsGesture) return
@@ -495,7 +508,12 @@ function unlockVoicePlayback() {
   } catch { voicePlaybackContext = null }
 }
 function audioRoot() {
-  return document.querySelector('.duckie-voice-audio') || Object.assign(document.body.appendChild(document.createElement('div')), { className: 'duckie-voice-audio', hidden: true })
+  // Her motor örneğinin (sunucu sesi, DM araması) ses öğeleri ayrı kapta: biri çıkınca diğerinin sesi silinmesin
+  const existing = document.querySelector(`.duckie-voice-audio[data-engine="${engineName}"]`)
+  if (existing) return existing
+  const root = Object.assign(document.body.appendChild(document.createElement('div')), { className: 'duckie-voice-audio', hidden: true })
+  root.dataset.engine = engineName
+  return root
 }
 async function applyVoiceOutput(audio, deviceId = speakerDeviceId) {
   if (!audio?.setSinkId) return
@@ -524,7 +542,7 @@ function playRemoteVoiceAudio(audio) {
   if (voiceDeafened) { audio.pause(); for (const entry of voiceRemoteAudioTracks.get(userId)?.values() || []) if (entry.gain) entry.gain.gain.value = 0; return }
   Promise.resolve(audio.__duckieSinkReady).then(() => audio.play()).then(() => {
     audio.__duckieNeedsGesture = false
-    if (![...document.querySelectorAll('.duckie-voice-audio audio')].some(item => item.__duckieNeedsGesture)) setAudioBlocked(false)
+    if (![...audioRoot().querySelectorAll('audio')].some(item => item.__duckieNeedsGesture)) setAudioBlocked(false)
     if (mobileVoicePlaybackRequired()) stopMobileVoiceFallback(userId)
   }).catch(() => {
     audio.__duckieNeedsGesture = true
@@ -654,8 +672,8 @@ async function handleVoiceSignal(userId, signal) {
     return
   }
   // Uçtan uca şifreleme: göndericinin mühürlü kare anahtarı
-  if (signal?.mediaKey) { await receiveMediaKey(userId, signal.mediaKey); return }
-  if (isMediaPeerRefused(userId)) return
+  if (signal?.mediaKey) { await media.receiveMediaKey(userId, signal.mediaKey); return }
+  if (media.isMediaPeerRefused(userId)) return
   const isOffer = signal.description?.type === 'offer'
   let existing = voicePeers.get(idOf(userId))
   // Yeni bir teklif eski/bozuk bağlantıya uygulanmasın: karşı taraf bağlantıyı baştan kurdu.
@@ -675,7 +693,7 @@ async function handleVoiceSignal(userId, signal) {
   // Cevap veya aday, bağlantı yokken gelirse yok say (eski bağlantıdan kalmış sinyal).
   if (!existing && !isOffer) return
   // İmzalı DTLS parmak izi uygulanmadan önce doğrulanır; tutmazsa bu kişiye bağlanılmaz
-  if (signal.description && !(await verifyMediaDescription(userId, signal.description, signal.auth))) {
+  if (signal.description && !(await media.verifyMediaDescription(userId, signal.description, signal.auth))) {
     closeVoicePeer(userId)
     return
   }
@@ -692,9 +710,9 @@ async function handleVoiceSignal(userId, signal) {
     peer.isSettingRemoteAnswerPending = signal.description.type === 'answer'
     await pc.setRemoteDescription({ type: signal.description.type, sdp: boostMediaSdp(signal.description.sdp) })
     peer.isSettingRemoteAnswerPending = false
-    attachMediaTransforms(pc, userId)
+    media.attachMediaTransforms(pc, userId)
     if (signal.description.type === 'offer') await bindAnsweringTransceivers(peer)
-    attachMediaTransforms(pc, userId)
+    media.attachMediaTransforms(pc, userId)
     for (const candidate of peer.remoteCandidates.splice(0)) await pc.addIceCandidate(candidate).catch(() => {})
     if (signal.description.type === 'offer') {
       peer.descriptionSent = false
@@ -713,7 +731,7 @@ function closeVoicePeer(userId) {
   const peer = voicePeers.get(userId)
   if (!peer) return
   peer.pc.ontrack = null; clearTimeout(peer.reconnectTimer); clearTimeout(peer.watchdog); peer.pc.close(); voicePeers.delete(userId); voiceSignalQueues.delete(userId); voiceVideoStreams.delete(userId)
-  forgetMediaPeer(userId)
+  media.forgetMediaPeer(userId)
   for (const trackId of [...(voiceRemoteAudioTracks.get(userId)?.keys() || [])]) removeRemoteVoiceTrack(userId, trackId)
   voiceRemoteShareStreamIds.delete(userId)
   $(`[data-voice-audio="${userId}"]`)?.remove()
@@ -776,9 +794,11 @@ function startHeartbeat() {
   const session = voiceSession
   if (!session) return
   let failures = 0
-  voiceHeartbeatTimer = setInterval(() => api(sessionEndpoint(session, 'heartbeat'), 'POST').then(() => {
+  voiceHeartbeatTimer = setInterval(() => api(sessionEndpoint(session, 'heartbeat'), 'POST').then(result => {
     failures = 0
     if (voiceSession === session) reconcileVoicePeers().catch(() => {})
+    // Kabul bildirimi soket koparken kaybolduysa arayan "çalıyor"da kalmasın: sunucu aramayı etkin bildiriyor
+    if (voiceSession === session && session.kind === 'dm' && session.status === 'calling' && result?.state === 'active' && session.peer?.id) handleVoiceRealtimeEvent('dm-call-accepted', { callId: session.callId, peer: session.peer })
   }).catch(er => {
     if (voiceSession !== session) return
     failures += 1
@@ -805,7 +825,8 @@ export function refreshVoicePeer(userId) {
 // Güvenlik anahtarı değişikliği onaylandıktan sonra o kişiyle bağlantıyı yeniden dene
 export async function retryVoicePeer(userId) {
   const id = idOf(userId)
-  await acceptMediaPeerKey(id)
+  if (!voiceMembers.some(member => idOf(member.id) === id)) return
+  await media.acceptMediaPeerKey(id)
   if (!voiceSession) return
   closeVoicePeer(id)
   if (idLess(me.id, id)) createVoicePeer(id, true).catch(er => toast(`Ses bağlantısı kurulamadı: ${er.message}`))
@@ -838,7 +859,7 @@ export async function joinServerVoice({ serverId, channelId, channelName, muted 
     const draft = { kind: 'server', serverId: idOf(serverId), channelId: idOf(channelId), roomKey }
     await pendingLeave
     // Bağlantılar kurulmadan önce: kare şifreleme kullanılacak mı, imza anahtarı açık mı
-    await beginMediaE2ee({ selfId: me.id, room: roomKey })
+    await media.beginMediaE2ee({ selfId: me.id, room: roomKey })
     const details = await api(sessionEndpoint(draft, 'join'), 'POST', { muted: voiceMuted, deafened: voiceDeafened, streamPreviewEnabled })
     if (attemptId !== voiceAttemptId) {
       voiceStream?.getTracks().forEach(track => track.stop()); voiceStream = null
@@ -916,6 +937,8 @@ async function loadVoiceMembers() {
 }
 
 // ---------------- Bire bir (DM) arama ----------------
+// Arama açılırken (şifreleme oturumu hazırlanırken) karşı taraf hemen kabul ederse olay oturumdan önce gelir; bekletilir
+let dmCallStarting = false, earlyDmAccept = null
 export async function prepareDmCall() {
   unlockVoicePlayback()
   const [, microphone] = await Promise.all([loadVoiceIceConfig(), getVoiceMicrophone()])
@@ -932,8 +955,9 @@ export async function startDmCall(peer, microphone = null) {
     if (!stream) stream = await prepareDmCall()
     if (voiceSession) await leaveVoice(true)
     await pendingLeave
+    dmCallStarting = true; earlyDmAccept = null
     const result = await api('/api/dm-calls', 'POST', { targetId: idOf(peer.id) })
-    await beginMediaE2ee({ selfId: me.id, room: `dm:${result.callId}` })
+    await media.beginMediaE2ee({ selfId: me.id, room: `dm:${result.callId}` })
     voiceStream = stream
     voiceMuted = false; voiceDeafened = false
     applyLocalMicState()
@@ -942,19 +966,22 @@ export async function startDmCall(peer, microphone = null) {
     voiceSpeaking = false; voiceStreaming = false
     startHeartbeat()
     emitChange()
+    const early = earlyDmAccept?.callId === result.callId ? earlyDmAccept : null
+    earlyDmAccept = null
+    if (early) handleVoiceRealtimeEvent('dm-call-accepted', early)
     return result
   } catch (er) {
     if (!voiceSession) stream?.getTracks().forEach(track => track.stop())
     if (!voiceSession && voicePlaybackContext?.state === 'running') voicePlaybackContext.suspend().catch(() => {})
     throw er
-  }
+  } finally { dmCallStarting = false }
 }
 export async function acceptDmCall({ callId, channelId, peer }) {
   if (voiceSession?.kind === 'dm' && voiceSession.callId === callId) return true
   unlockVoicePlayback()
   const stream = await prepareDmCall()
   if (voiceSession) await leaveVoice(true)
-  await beginMediaE2ee({ selfId: me.id, room: `dm:${callId}` })
+  await media.beginMediaE2ee({ selfId: me.id, room: `dm:${callId}` })
   voiceStream = stream
   voiceMuted = false; voiceDeafened = false
   applyLocalMicState()
@@ -992,7 +1019,7 @@ export function setVoiceMuted(muted) {
 export function setVoiceDeafened(deafened) {
   voiceDeafened = !!deafened
   applyLocalMicState()
-  document.querySelectorAll('.duckie-voice-audio audio[data-voice-audio],.duckie-voice-audio audio[data-share-audio-track]').forEach(audio => {
+  audioRoot().querySelectorAll('audio[data-voice-audio],audio[data-share-audio-track]').forEach(audio => {
     audio.muted = userAudioMuted(audio)
     if (voiceDeafened) audio.pause()
     else playRemoteVoiceAudio(audio)
@@ -1002,7 +1029,7 @@ export function setVoiceDeafened(deafened) {
 }
 export async function setVoiceOutputDevice(deviceId) {
   speakerDeviceId = deviceId || ''
-  await Promise.all([...document.querySelectorAll('.duckie-voice-audio audio')].map(audio => applyVoiceOutput(audio).catch(() => {})))
+  await Promise.all([...audioRoot().querySelectorAll('audio')].map(audio => applyVoiceOutput(audio).catch(() => {})))
 }
 export async function replaceMicrophone() {
   if (!voiceSession || !voiceSession.canSpeak) return false
@@ -1043,9 +1070,9 @@ export async function leaveVoice(notifyServer = true) {
   const audioContext = voiceAudioContext; voiceAudioContext = null
   audioContext?.close().catch(() => {})
   voicePeers.forEach(peer => { clearTimeout(peer.reconnectTimer); peer.pc.close() }); voicePeers.clear(); voiceSignalQueues.clear()
-  endMediaE2ee()
+  media.endMediaE2ee()
   voiceStream?.getTracks().forEach(track => track.stop()); voiceStream = null
-  document.querySelectorAll('.duckie-voice-audio audio').forEach(audio => audio.remove())
+  audioRoot().querySelectorAll('audio').forEach(audio => audio.remove())
   voiceRemoteAudioTracks.forEach(tracks => tracks.forEach(entry => entry.source?.disconnect()))
   viewerWatchState.clear(); watchedUserId = null; awaitingOffer.clear()
   shareLeakGuard?.stop(); shareLeakGuard = null
@@ -1200,7 +1227,7 @@ function preferHardwareVideoCodec(transceiver) {
     const h264Rank = fmtp => (/packetization-mode=1/.test(fmtp) ? 0 : 3) + (/profile-level-id=42e0/i.test(fmtp) ? 0 : /profile-level-id=4200/i.test(fmtp) ? 1 : 2)
     const rank = codec => /h264/i.test(codec.mimeType) ? h264Rank(codec.sdpFmtpLine || '') : /vp8/i.test(codec.mimeType) ? 6 : /vp9/i.test(codec.mimeType) ? 7 : 8
     // Kare şifrelemesi H.264 ve VP8 başlıklarını tanır; VP9/AV1 paketleyicisi şifreli yükü ayrıştıramaz
-    const usable = mediaSessionInfo()?.frames ? codecs.filter(codec => !/vp9|av1/i.test(codec.mimeType)) : codecs
+    const usable = media.mediaSessionInfo()?.frames ? codecs.filter(codec => !/vp9|av1/i.test(codec.mimeType)) : codecs
     transceiver.setCodecPreferences([...usable].sort((a, b) => rank(a) - rank(b)))
   } catch {}
 }
@@ -1365,7 +1392,7 @@ async function connectScreenStreamToPeers(stream, shareAudio = screenShareOption
       await replace(peer.videoTransceiver?.sender, stream.getVideoTracks()[0] || null)
       if (audioTrack && voiceSession?.canSpeak && !peer.shareAudioTransceiver) {
         peer.shareAudioTransceiver = peer.pc.addTransceiver('audio', { direction: 'sendrecv' })
-        attachMediaTransforms(peer.pc, userId)
+        media.attachMediaTransforms(peer.pc, userId)
       }
       // Daha önce karşı tarafın yayınını izlerken oluşan kanal yalnızca alma (recvonly) yönündedir;
       // gönderime açılmazsa sistem sesi kanala konur ama karşıya hiç gitmez
@@ -1582,7 +1609,7 @@ export function handleVoiceRealtimeEvent(event, data) {
       voiceMembers = [...voiceMembers.filter(member => idOf(member.id) !== idOf(participant.id)), participant]
       emitChange()
       // Yeni gelen önceki kareleri açamasın: gönderici anahtarı yenilenir
-      if (voiceSession.kind === 'server' && idOf(participant.id) !== me.id) rotateMediaKey()
+      if (voiceSession.kind === 'server' && idOf(participant.id) !== me.id) media.rotateMediaKey()
       // Kimliği küçük olan taraf teklifi başlatır; yeni gelen büyükse mevcut üye başlatmalı.
       if (voiceSession.kind === 'server' && idLess(me.id, participant.id)) {
         const existingPeer = voicePeers.get(idOf(participant.id))
@@ -1610,8 +1637,8 @@ export function handleVoiceRealtimeEvent(event, data) {
       }
       closeVoicePeer(userId)
       // Ayrılan sonraki kareleri açamasın
-      mediaPeerLeft(userId)
-      if (voiceSession.kind === 'server') rotateMediaKey()
+      media.mediaPeerLeft(userId)
+      if (voiceSession.kind === 'server') media.rotateMediaKey()
       if (!data.rejoin) voiceMembers = voiceMembers.filter(member => idOf(member.id) !== userId)
       emitChange()
       if (voiceSession.kind === 'server') loadVoiceMembers().catch(() => {})
@@ -1630,6 +1657,7 @@ export function handleVoiceRealtimeEvent(event, data) {
       return
     }
     case 'dm-call-accepted': {
+      if (dmCallStarting && !voiceSession && data?.callId) { earlyDmAccept = data; return }
       if (voiceSession?.kind !== 'dm' || voiceSession.callId !== data?.callId || !data.peer) return
       voiceSession.peer = data.peer
       voiceSession.status = 'connecting'

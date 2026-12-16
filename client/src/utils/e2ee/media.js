@@ -118,7 +118,8 @@ async function probeTransform(mode) {
 let probePromise = null
 let probeReport = null
 export function detectTransformMode() {
-  probePromise ||= (async () => {
+  // Bu modülün iki kopyası var (sunucu sesi ve DM araması, voiceEngine.js); deneme bir kez yapılır ve paylaşılır
+  probePromise ||= globalThis.__duckieTransformProbe ||= (async () => {
     const forced = flag('duckie:e2ee-transform')
     const order = forced === 'legacy' ? ['legacy'] : forced === 'script' ? ['script'] : ['script', 'legacy']
     probeReport = {}
@@ -135,7 +136,7 @@ export function detectTransformMode() {
   })()
   return probePromise.then(mode => {
     // Çalışan yol bulunamadıysa sonraki görüşmede yeniden denenir (ör. ses bağlamı o an açılamadıysa)
-    if (mode === 'off') probePromise = null
+    if (mode === 'off') probePromise = globalThis.__duckieTransformProbe = null
     transformMode = mode
     return mode
   })
