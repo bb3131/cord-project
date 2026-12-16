@@ -84,3 +84,5 @@
 .homeAccount [data-home-card]{position:relative;isolation:isolate;display:flex;width:100%;min-width:0;height:56px;margin:0;padding:8px 10px;overflow:hidden;border:0;border-radius:8px;background:var(--panel-bg);box-sizing:border-box}
 .homeAccount [data-home-card][data-nameplate="true"]{background:transparent!important}/* Seçili satır: yalnızca hafif zemin ve soldaki ince vurgu çizgisi; çerçeve yok */
 .dmActive,.homeMode .dmActive,.homeActive{border-color:transparent!important}
+
+.homeSidebarScroll>.directTitle:first-child{margin-top:16px}

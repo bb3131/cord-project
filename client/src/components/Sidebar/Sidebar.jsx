@@ -45,9 +45,12 @@ function HomeSidebar() {
   const squadChannels = servers.flatMap(server => (server.channels || []).filter(channel => channel.type === 'text').map(channel => ({ ...channel, server, count: getChannelVisitCount(me?.id, server.id, channel.id) }))).filter(channel => channel.count > 0).sort((left, right) => right.count - left.count || (left.position || 0) - (right.position || 0)).slice(0, 2)
   return <div className={styles.homeSidebar}>
     <div className={styles.homeSidebarScroll}>
-    <div className={styles.workspaceHeader}><strong>duck<span>ie</span></strong></div>
-    <label className={styles.homeSearch}><span aria-hidden="true">⌕</span><input value={homeSearch} onChange={event => setHomeSearch(event.target.value)} placeholder="Ara veya sohbet başlat" aria-label="Ara veya sohbet başlat" /></label>
-    <div className={styles.homeDivider} />
+    {/* Masaüstünde logo ve arama başlık çubuğunda; kenar çubuğu doğrudan kanallarla başlar */}
+    {!isDesktopRuntime() && <>
+      <div className={styles.workspaceHeader}><strong>duck<span>ie</span></strong></div>
+      <label className={styles.homeSearch}><span aria-hidden="true">⌕</span><input value={homeSearch} onChange={event => setHomeSearch(event.target.value)} placeholder="Ara veya sohbet başlat" aria-label="Ara veya sohbet başlat" /></label>
+      <div className={styles.homeDivider} />
+    </>}
     <div className={styles.directTitle}>{t('Sık Kullanılan Kanallar')}</div>
     {squadChannels.length ? <nav className={styles.channelMiniList} aria-label="En çok kullanılan kanallar">
       {squadChannels.map(channel => <NavLink key={channel.id} to={`/servers/${channel.server.id}/channels/${channel.id}`} className={styles.channelMini}><b>#</b><span>{channel.name}</span><small className={styles.channelServer}><i style={{ background: channel.server.color || 'var(--accent)' }} />{channel.server.name}</small></NavLink>)}

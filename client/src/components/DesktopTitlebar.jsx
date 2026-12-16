@@ -11,10 +11,25 @@ async function controlWindow(action) {
 
 // Başlık çubuğundan tutup sürükleme; çift tıklama ekranı kaplar/eski boyuta döner.
 // İzinler: src-tauri/capabilities/default.json (allow-start-dragging)
-function dragWindow(event) {
+// Pencere yeniden boyutlandırılamaz olduğundan Windows ekranı kaplayan pencereyi sürüklerken kendisi küçültmez:
+// önce eski boyuta döndürülür, imleç başlıkta aynı yatay oranda kalacak şekilde yerleştirilir, sonra sürüklenir.
+async function dragWindow(event) {
   if (event.button !== 0 || event.target.closest('button')) return
   event.preventDefault()
-  import('@tauri-apps/api/window').then(({ getCurrentWindow }) => event.detail === 2 ? getCurrentWindow().toggleMaximize() : getCurrentWindow().startDragging()).catch(() => {})
+  const ratio = event.clientX / Math.max(1, window.innerWidth)
+  const { screenX, screenY, clientY, detail } = event
+  try {
+    const { getCurrentWindow, PhysicalPosition } = await import('@tauri-apps/api/window')
+    const appWindow = getCurrentWindow()
+    if (detail === 2) return appWindow.toggleMaximize()
+    if (await appWindow.isMaximized()) {
+      const scale = await appWindow.scaleFactor()
+      await appWindow.unmaximize()
+      const size = await appWindow.outerSize()
+      await appWindow.setPosition(new PhysicalPosition(Math.round(screenX * scale - size.width * ratio), Math.round((screenY - clientY) * scale)))
+    }
+    await appWindow.startDragging()
+  } catch {}
 }
 
 export default function DesktopTitlebar() {
