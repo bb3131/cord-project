@@ -39,6 +39,8 @@ export default function World3D({ serverId, channelId, map, onClose }) {
   const runtime = useRef({})
   const isSpeaking = useStore(state => state.isSpeaking)
   const [firstPerson, setFirstPerson] = useState(false)
+  // G: arayüzün tamamı ve birinci şahısta eller gizlenir; tekrar G ile geri gelir
+  const [hudHidden, setHudHidden] = useState(false)
   const mapInfo = WORLD_MAP_LIST.find(item => item.id === map)
 
   // Ses kanalındaki yayınlar (sinema perdesi için)
@@ -79,8 +81,8 @@ export default function World3D({ serverId, channelId, map, onClose }) {
       sky.renderOrder = -1
       scene.add(sky)
     }
-    // Havada süzülen ışık tanecikleri (oyuncunun çevresinde dolaşır)
-    const MOTES = 140
+    // Havada süzülen ışık tanecikleri (oyuncunun çevresinde dolaşır). Sinemada yok: perdenin önünde filmi bozuyordu.
+    const MOTES = map === 'cinema' ? 0 : 140
     const moteSeeds = Array.from({ length: MOTES }, () => [Math.random() * 40 - 20, Math.random() * 7 + 0.4, Math.random() * 40 - 20, Math.random() * 6.28, 0.3 + Math.random() * 0.7])
     const moteGeometry = new THREE.BufferGeometry()
     moteGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MOTES * 3), 3))
@@ -90,8 +92,9 @@ export default function World3D({ serverId, channelId, map, onClose }) {
     const camera = new THREE.PerspectiveCamera(62, container.clientWidth / container.clientHeight, 0.1, 900)
     const clock = new THREE.Clock()
     // Parlama (bloom): ateş, ekran ve ışıklar hafifçe ışıldar. Kurulamazsa düz çizime dönülür.
+    // Sinemada yok: filmin parlak yerleri perdeden taşıp görüntüyü bulanıklaştırıyordu.
     let composer = null, bloom = null
-    try {
+    if (map !== 'cinema') try {
       const size = renderer.getDrawingBufferSize(new THREE.Vector2())
       composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 }))
       composer.addPass(new RenderPass(scene, camera))
@@ -293,6 +296,7 @@ export default function World3D({ serverId, channelId, map, onClose }) {
       } else if (['1', '2', '3'].includes(key)) runtime.current.selectSlot(Number(key) - 1)
       if (key === ' ' && state.sitting) { state.sitting = null }
       if (key === 'h') setHelpOpen(open => !open)
+      if (key === 'g') setHudHidden(hidden => { runtime.current.hudHidden = !hidden; return !hidden })
     }
     const onKeyUp = event => {
       const key = event.key.toLowerCase()
@@ -383,8 +387,11 @@ export default function World3D({ serverId, channelId, map, onClose }) {
         const heldKind = heldKindOf(state.slots[state.selected])
         runtime.current.selfHeld ||= {}
         syncHeldMesh(selfCharacter, heldKind, runtime.current.selfHeld)
-        animateCharacter(selfCharacter, dt, { anim: state.anim, charge: chargePower, holding: Boolean(heldKind), talking: Boolean(runtime.current.selfTalking), firstPerson: firstPersonView, scene })
+        animateCharacter(selfCharacter, dt, { anim: state.anim, charge: chargePower, holding: Boolean(heldKind), talking: Boolean(runtime.current.selfTalking), scene })
+        // Birinci şahısta baş ve kollar (eller dahil) gizli: ekranın önünde el görünmez
         selfCharacter.parts.neck.visible = !firstPersonView
+        // Arayüz gizliyken (G) birinci şahısta kollar ve eller de görünmez
+        for (const arm of Object.values(selfCharacter.parts.arms)) arm.shoulder.visible = !(firstPersonView && runtime.current.hudHidden)
 
         // Ağa gönder
         const now = performance.now()
@@ -548,6 +555,7 @@ export default function World3D({ serverId, channelId, map, onClose }) {
   const extraStreams = Math.max(0, streams.length - 1)
   return <div className={styles.world} role="dialog" aria-label={`3D sohbet · ${mapInfo?.name || ''}`}>
     <div ref={mountRef} className={styles.canvas} />
+    {!hudHidden && <>
     <header className={styles.topBar}>
       <div className={styles.mapTitle}><span><GameIcon name={mapInfo?.icon} size={20} /></span><strong>{mapInfo?.name}</strong><small>3D sohbet</small></div>
       {map === 'cinema' && <div className={styles.streamPicker}>
@@ -597,7 +605,9 @@ export default function World3D({ serverId, channelId, map, onClose }) {
       <span><kbd>E</kbd> eşya al · <kbd>Q</kbd> basılı tut, bırak: fırlat · <kbd>1-3</kbd> kutucuk</span>
       <span><kbd>F</kbd> otur / olta at · <kbd>R</kbd> basılı tut: ifade tekerleği</span>
       <span>Sigara elindeyken <kbd>1</kbd> nefes çek · <kbd>2</kbd> fırlat</span>
+      <span><kbd>G</kbd> arayüzü ve elleri gizle / geri getir</span>
       <button type="button" onClick={() => setHelpOpen(false)}>Anladım (H)</button>
     </div>}
+    </>}
   </div>
 }

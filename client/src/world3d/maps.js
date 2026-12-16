@@ -149,20 +149,10 @@ function buildCinema() {
   }
   group.add(cushionMesh, backMesh, armMesh, cupMesh)
 
-  // Projektör odası ve ışık huzmesi
+  // Projektör odası. Işık huzmesi ve toz parçacıkları yok: perdenin önüne düşüp filmi soluklaştırıyorlardı.
   const topY = ROWS * TIER
   const booth = solid(box(6, 3, 2), toon('#1b1022')); booth.position.set(0, topY + 7.5, BACK - 0.6); group.add(booth)
   const boothWindow = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), glow('#fff2c4')); boothWindow.position.set(0, topY + 7.5, BACK - 1.62); boothWindow.rotation.y = Math.PI; group.add(boothWindow)
-  const beamLength = BACK - FRONT - 1
-  const beam = new THREE.Mesh(new THREE.ConeGeometry(5.2, beamLength, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#fff3d6', transparent: true, opacity: 0.055, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }))
-  beam.rotation.x = -Math.PI / 2 - Math.atan2(topY + 7.5 - 6.4, beamLength)
-  beam.position.set(0, (topY + 7.5 + 6.4) / 2, (BACK - 1.6 + FRONT) / 2); group.add(beam)
-  const dustGeometry = new THREE.BufferGeometry()
-  const dust = new Float32Array(400 * 3)
-  for (let i = 0; i < 400; i++) { const t = rand(); dust[i * 3] = (rand() - 0.5) * 9 * t; dust[i * 3 + 1] = 6.4 + (topY + 1.1) * (1 - t) + (rand() - 0.5) * 4 * t; dust[i * 3 + 2] = FRONT + 1 + (beamLength) * (1 - t) }
-  dustGeometry.setAttribute('position', new THREE.BufferAttribute(dust, 3))
-  const dustPoints = new THREE.Points(dustGeometry, new THREE.PointsMaterial({ color: '#fff3d6', size: 0.05, transparent: true, opacity: 0.6, depthWrite: false }))
-  group.add(dustPoints)
 
   // Çıkış tabelaları
   const exitTexture = canvasTexture(256, 96, (c, w, h) => { c.fillStyle = '#0b3d1f'; c.fillRect(0, 0, w, h); c.fillStyle = '#4dff88'; c.font = '700 52px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('ÇIKIŞ', w / 2, h / 2) })
@@ -218,7 +208,7 @@ function buildCinema() {
     background: '#0b0812', fog: null,
     screen: { mesh: screen, placeholder: screenPlaceholder, light: screenLight },
     near: { watch: p => p[2] > FIRST && p[2] < BACK - 2 },
-    update(dt, time) { dustPoints.rotation.z = Math.sin(time * 0.05) * 0.02; screenLight.intensity = 16 + Math.sin(time * 3) * 2 },
+    update(dt, time) { screenLight.intensity = 16 + Math.sin(time * 3) * 2 },
   }
 }
 
