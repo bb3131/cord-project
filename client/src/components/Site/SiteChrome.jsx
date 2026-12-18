@@ -50,11 +50,12 @@ export const icons = {
 // Öğeler görünür alana girince bir kez ortaya çıkar. Azaltılmış hareket tercihinde CSS hemen gösterir.
 export function useReveal() {
   useEffect(() => {
-    const nodes = [...document.querySelectorAll(`.${site.reveal}:not(.${site.shown})`)]
-    if (!('IntersectionObserver' in window)) { nodes.forEach(node => node.classList.add(site.shown)); return undefined }
+    // React className yazınca sınıf silinir; data özniteliği kalıcıdır
+    const nodes = [...document.querySelectorAll(`.${site.reveal}:not([data-shown])`)]
+    if (!('IntersectionObserver' in window)) { nodes.forEach(node => { node.dataset.shown = "" }); return undefined }
     const observer = new IntersectionObserver(entries => entries.forEach(entry => {
       if (!entry.isIntersecting) return
-      entry.target.classList.add(site.shown)
+      entry.target.dataset.shown = ""
       observer.unobserve(entry.target)
     }), { rootMargin: '0px 0px -8% 0px', threshold: 0.12 })
     nodes.forEach(node => observer.observe(node))
