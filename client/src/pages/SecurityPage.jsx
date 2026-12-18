@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { apiUrl } from '../utils/api'
+import { SitePage, site, icons, usePageMeta } from '../components/Site/SiteChrome'
 import styles from './SecurityPage.module.css'
 
 // Herkese açık güvenlik merkezi. Kullanıcıya ne korunduğunu anlatır; sunucu altyapısına dair ayrıntı vermez.
 const SECTIONS = [
+  ['hesap', 'Hesap güvenliği'],
   ['guvenlik', 'Güvenlik'],
   ['gizlilik', 'Gizlilik'],
   ['veri-koruma', 'Veri koruma'],
@@ -21,6 +23,17 @@ const INCIDENTS = [
   ['19 Kasım 2026', 'Yayın sesi', 'Bazı tarayıcılarda tüm ekran sesiyle yayın açıldığında sesli sohbetteki konuşmaların yayına karışabilmesi.', 'Tarayıcı sohbet seslerini ayıramıyorsa yayın sesi kapatılıyor; ayrıca yayın sesinde sohbet sesi algılayan otomatik bir koruma eklendi.'],
   ['18 Kasım 2026', 'Sunucu rolleri', 'Rol yönetme izni olan bir üyenin rol sıralamasını değiştirerek kendi yetkisini artırabilmesine olanak veren bir hata.', 'Rol hiyerarşisi her işlemde sunucuda denetleniyor; üyeler kendi rollerinden yüksek rolleri değiştiremiyor.'],
   ['18 Kasım 2026', 'Dosya yükleme', 'Özel hazırlanmış bir medya dosyasının işlenirken izin verilmeyen kaynaklara erişmeye çalışabilmesi.', 'Yüklenen dosyalar artık yalnızca bilinen medya biçimleri olarak işleniyor.'],
+]
+
+// Hesap koruması: her madde sunucuda gerçekten uygulanan bir önlemdir (auth.js, webauthn.js)
+const ACCOUNT = [
+  ['key', 'Passkey ile giriş', 'Şifre yerine cihazının kilidini (parmak izi, yüz tanıma ya da PIN) kullan. Passkey yalnızca duckie.com.tr ve Duckie uygulamasında çalışır; sahte bir sitede işe yaramaz.'],
+  ['bell', 'Yeni cihaz giriş bildirimi', 'Hesabına daha önce görmediğimiz bir cihazdan girildiğinde e-posta adresine haber veririz. Bu bildirimi ayarlardan kapatabilirsin.'],
+  ['radar', 'Şüpheli giriş algılama', 'Alışılmadık bir ağ, yeni bir cihaz ya da art arda hatalı şifre denemesi girişi şüpheli yapar. İki adımlı doğrulaman yoksa girişi e-postana gelen kodla onaylaman istenir.'],
+  ['logout', 'Tüm cihazlardan çıkış', 'Tek tuşla her yerden, yalnızca diğer cihazlardan ya da listeden seçtiğin tek bir cihazdan çıkış yapabilirsin. Çıkış yapılan cihazın bağlantısı hemen kesilir.'],
+  ['refresh', 'Şifre değişince diğer oturumlar kapanır', 'Şifreni değiştirdiğinde diğer cihazlardaki oturumlar sonlanır; şifreni bilen biri içerideyse dışarıda kalır.'],
+  ['list', 'Kurtarma kodları', 'Doğrulama uygulamana ulaşamazsan hesabını açan tek kullanımlık kodlar. Kodlar yalnızca özetleri tutularak saklanır; istediğin an yenileyip eskilerini geçersiz kılabilirsin.'],
+  ['devices', 'Aktif oturumlar ve son girişler', 'Ayarlar > Ana Profil > Hesap Koruması bölümünde son girişleri cihaz, tarih ve yöntemle görürsün. Tanımadığın bir giriş varsa o oturumu kapat ve şifreni değiştir.'],
 ]
 
 const Icon = ({ children }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -52,7 +65,6 @@ function ServiceStatus() {
   const allOk = rows.every(([, ok]) => ok)
   return <div className={styles.status}>
     <div className={`${styles.statusHead} ${state.loading ? '' : allOk ? styles.ok : styles.warn}`}>
-      <span className={styles.dot} />
       <b>{state.loading ? 'Durum kontrol ediliyor…' : allOk ? 'Tüm sistemler çalışıyor' : 'Bazı hizmetlerde sorun olabilir'}</b>
       {state.at && <small>Son kontrol: {state.at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</small>}
     </div>
@@ -62,28 +74,37 @@ function ServiceStatus() {
 }
 
 export default function SecurityPage({ focus }) {
+  usePageMeta(focus === 'gizlilik' ? 'Gizlilik: Duckie' : 'Güvenlik merkezi: Duckie', 'Duckie hesabını, mesajlarını ve görüşmelerini nasıl koruduğumuz: passkey, uçtan uca şifreleme, yeni cihaz bildirimi, oturum yönetimi ve gizlilik.')
   const location = useLocation()
   useEffect(() => {
     const id = (location.hash || '').slice(1) || focus
     if (id) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }))
   }, [location.hash, focus])
 
-  return <main className={styles.page} data-public-page="true">
-    <header className={styles.header}>
-      <Link className={styles.brand} to="/"><img src="/assets/duckie-logo.png" alt="" /><span>DUCKIE</span></Link>
-      <nav aria-label="Duckie bağlantıları"><Link to="/">Ana sayfa</Link><Link to="/developers">Geliştiriciler</Link><Link to="/destek">Destek</Link></nav>
-      <Link className={styles.login} to="/login">Giriş yap</Link>
-    </header>
-
+  return <SitePage className={styles.page}>
     <section className={styles.hero}>
-      <span className={styles.eyebrow}>GÜVENLİK MERKEZİ</span>
-      <h1>Güvenliğin ve gizliliğin<br /><span className={styles.gradientText}>bizim için önemli.</span></h1>
-      <p>Duckie'de neleri nasıl koruduğumuzu, hangi bilgileri tuttuğumuzu, uygulamanın ve güncellemelerin nasıl doğrulandığını burada bulabilirsin.</p>
+      <div className={site.wrap}>
+        <span className={site.eyebrow}>Güvenlik merkezi</span>
+        <h1>Güvenliğin ve gizliliğin<br /><em>bizim için önemli.</em></h1>
+        <p className={site.lead}>Duckie'de neleri nasıl koruduğumuzu, hangi bilgileri tuttuğumuzu, uygulamanın ve güncellemelerin nasıl doğrulandığını burada bulabilirsin.</p>
+      </div>
     </section>
 
     <div className={styles.layout}>
       <nav className={styles.toc} aria-label="Bölümler"><span>BÖLÜMLER</span>{SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}</nav>
       <div className={styles.content}>
+        <section id="hesap">
+          <h2>Hesap güvenliği</h2>
+          <p className={styles.lead}>Hesabını ele geçirilmeye karşı koruyan önlemler. Hepsi Ayarlar > Ana Profil bölümünden yönetilir.</p>
+          <div className={styles.account}>
+            <ul className={styles.accountList}>{ACCOUNT.map(([icon, title, body]) => <li key={title}><i>{icons[icon]}</i><div><b>{title}</b><p>{body}</p></div></li>)}</ul>
+            <figure className={styles.accountShot}>
+              <img className={site.shot} src="/assets/site/guvenlik.webp" alt="Duckie ayarlarında Hesap Koruması: passkey ekleme, kurtarma kodları, yeni cihaz bildirimi ve son girişler" width="1600" height="1000" loading="lazy" decoding="async" />
+              <figcaption>Ayarlardaki Hesap Koruması bölümü: passkey, kurtarma kodları, giriş bildirimleri ve son girişler.</figcaption>
+            </figure>
+          </div>
+        </section>
+
         <section id="guvenlik">
           <h2>Güvenlik</h2>
           <p className={styles.lead}>Hesabını ve konuşmalarını korumak için uygulamada kullandığımız önlemler.</p>
@@ -178,6 +199,5 @@ export default function SecurityPage({ focus }) {
       </div>
     </div>
 
-    <footer className={styles.footer}><span>© {new Date().getFullYear()} Duckie · Birlikte daha yakın.</span><div><Link to="/">Ana sayfa</Link><Link to="/topluluk-kurallari">Topluluk kuralları</Link><Link to="/destek">Destek</Link><Link to="/developers">Geliştiriciler</Link></div></footer>
-  </main>
+  </SitePage>
 }

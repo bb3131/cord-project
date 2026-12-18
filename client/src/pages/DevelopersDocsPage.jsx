@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getAuthToken } from '../utils/authSession'
+import { SiteHeader, SiteFooter, site, LOGO } from '../components/Site/SiteChrome'
 import styles from './DevelopersDocsPage.module.css'
 
 // Herkese açık Duckie geliştirici dokümantasyonu: duckie.com.tr/developers
@@ -416,10 +417,12 @@ export default function DevelopersDocsPage() {
     return () => observer.disconnect()
   }, [])
 
-  return <div className={styles.page}>
+  // Sayfa kendi kutusunda kayar; üst menü kaydırmayı buradan okur (data-site-scroll)
+  return <div className={`${site.site} ${styles.page}`} data-site-scroll="true">
+    <SiteHeader />
     <header className={styles.top}>
-      <Link to="/" className={styles.brand}><img src="/assets/duckie-logo.png" alt="" /><span>Duckie <small>Geliştiriciler</small></span></Link>
-      <nav>
+      <Link to="/developers" className={styles.brand}><img src={LOGO} alt="" width="30" height="30" /><span>Geliştirici merkezi <small>Bot API · sürüm 1</small></span></Link>
+      <nav aria-label="Dokümantasyon kısayolları">
         <a href="#rest">API</a>
         <a href="#gateway">Gateway</a>
         <Link to={signedIn ? '/developer' : '/login?returnTo=%2Fdeveloper'} className={styles.portal}>{signedIn ? 'Geliştirici Portalı' : 'Giriş yap ve bot oluştur'}</Link>
@@ -1600,5 +1603,6 @@ curl -X POST \\
         </section>
       </main>
     </div>
+    <SiteFooter />
   </div>
 }

@@ -1,20 +1,20 @@
-.page{height:100vh;overflow-y:auto;background:var(--app-bg,#111113);color:var(--text-primary,#f2f3f5);scroll-behavior:smooth;scrollbar-width:thin}
-.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px clamp(16px,3vw,40px);border-bottom:1px solid var(--border-subtle,#2e2a38);background:var(--app-bg,#111113)}
+.page{--app-bg:var(--s-bg);--panel-bg:var(--s-panel);--panel-raised:var(--s-panel-2);--border-subtle:var(--s-line-2);--text-primary:var(--s-text);--text-secondary:#d4d0c3;--text-muted:var(--s-muted);--accent:var(--s-yellow);--accent-bright:var(--s-yellow-2);height:100vh;min-height:0;overflow-y:auto;overflow-x:hidden;background:radial-gradient(60% 40% at 90% 0,rgba(245,184,46,.10),transparent 60%),var(--app-bg);color:var(--text-primary);scroll-behavior:smooth;scrollbar-width:thin}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;width:min(1180px,100% - 2 * clamp(16px,3vw,40px));margin:0 auto;padding:104px 0 18px;border-bottom:1px solid var(--s-line)}
 .brand{display:flex;align-items:center;gap:10px;color:inherit;font-weight:800;text-decoration:none}
 .brand img{width:30px;height:30px;object-fit:contain}
 .brand small{color:var(--text-muted,#9a98a8);font-weight:600}
 .top nav{display:flex;align-items:center;gap:18px;font-size:13px}
 .top nav a{color:var(--text-secondary,#c4c6cc);text-decoration:none}
 .top nav a:hover{color:var(--text-primary,#f2f3f5)}
-.portal{padding:8px 13px;border-radius:8px;background:var(--accent,#9b8cff);color:#10131b!important;font-weight:700}
+.portal{padding:9px 14px;border-radius:10px;background:var(--s-yellow);color:var(--s-ink)!important;font-weight:700;transition:background-color .2s ease}.portal:hover{background:var(--s-yellow-2)}
 .layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:40px;max-width:1180px;margin:0 auto;padding:0 clamp(16px,3vw,40px)}
-.toc{position:sticky;top:64px;align-self:start;display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 80px);overflow-y:auto;padding:28px 0}
+.toc{position:sticky;top:90px;align-self:start;display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 100px);overflow-y:auto;padding:28px 0}
 .toc span{margin-bottom:8px;color:var(--text-muted,#9a98a8);font-size:10px;font-weight:800;letter-spacing:.14em}
 .toc a{padding:6px 10px;border-left:2px solid transparent;color:var(--text-secondary,#c4c6cc);font-size:13px;text-decoration:none}
 .toc a:hover{color:var(--text-primary,#f2f3f5)}
 .toc .tocActive{border-left-color:var(--accent,#9b8cff);color:var(--text-primary,#f2f3f5);font-weight:700}
 .doc{min-width:0;padding:28px 0 120px}
-.doc section{padding-bottom:36px;scroll-margin-top:72px}
+.doc section{padding-bottom:36px;scroll-margin-top:100px}
 .doc section+section{padding-top:28px;border-top:1px solid var(--border-subtle,#2e2a38)}
 .kicker{margin:0 0 8px;color:var(--text-muted,#9a98a8);font-size:11px;font-weight:800;letter-spacing:.14em}
 .doc h1{margin:0 0 12px;font-size:clamp(28px,4vw,38px);letter-spacing:-.03em}
@@ -35,8 +35,8 @@
 .code pre{margin:0;padding:14px;overflow-x:auto;color:#e6e6ee;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.6}
 .endpoint{margin:0 0 22px;padding:16px;border:1px solid var(--border-subtle,#2e2a38);border-radius:12px;background:var(--panel-bg,#16141c)}
 .endpointHead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px}
-.endpointHead b{padding:3px 8px;border-radius:5px;background:#3ba55c33;color:#7fd99a;font-size:11.5px}
-.endpointHead b[data-method=POST]{background:#5865f233;color:#a9b4ff}
+.endpointHead b{padding:3px 8px;border-radius:5px;background:rgba(79,207,138,.16);color:var(--s-green);font-size:11.5px}
+.endpointHead b[data-method=POST]{background:rgba(245,184,46,.16);color:var(--s-yellow-2)}
 .endpointHead b[data-method=DELETE]{background:#ed424533;color:#ff9c9e}
 .endpointHead code{font-family:ui-monospace,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
 .tableWrap{margin:0 0 14px;overflow-x:auto}

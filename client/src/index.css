@@ -27,7 +27,7 @@
 html, body, #root { width: 100%; height: 100%; margin: 0; }
 body { overflow: hidden; background: var(--shell-gradient); }
 html:has([data-public-page]), body:has([data-public-page]), #root:has([data-public-page]) { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
-body:has([data-public-page]) { background: #090a12; }
+body:has([data-public-page]) { background: #0a0b0a; }
 :root[data-duckie-desktop='true'] #root { display: flex; flex-direction: column; overflow: hidden; }
 .duckie-app-viewport { width: 100%; min-width: 0; height: 100%; }
 .duckie-desktop-viewport { min-height: 0; flex: 1 1 auto; overflow: hidden; }

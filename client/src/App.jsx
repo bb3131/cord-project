@@ -85,6 +85,8 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/topluluk-kurallari" element={<PublicInfoPage page="rules" />} />
+            <Route path="/hakkimizda" element={<PublicInfoPage page="about" />} />
+            <Route path="/kullanim-sartlari" element={<PublicInfoPage page="terms" />} />
             <Route path="/guvenlik" element={<SecurityPage />} />
             <Route path="/gizlilik" element={<SecurityPage focus="gizlilik" />} />
             <Route path="/destek" element={<PublicInfoPage page="support" />} />

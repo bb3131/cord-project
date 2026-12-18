@@ -1,242 +1,360 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { apiUrl } from '../utils/api'
+import { SitePage, site, icons, DOWNLOAD_URL, MAIL_URL, usePageMeta } from '../components/Site/SiteChrome'
 import styles from './LandingPage.module.css'
 
-const downloadUrl = '/downloads/Duckie-Setup.exe'
+// Tüm görseller gerçek Duckie arayüzünden alınmış ekran görüntüleridir (demo hesaplarla, kişiler gerçek değil).
+const img = name => `/assets/site/${name}.webp`
 
-// Tanıtım sayfası: yüzen üst menü, akan sohbetin üstünde büyük başlık, sayılarla anlatılan özellik
-// bölümleri ve HTML ile çizilmiş Duckie arayüz görüntüleri (ekran görüntüsü dosyası kullanılmaz).
-const Icon = ({ children }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
-const icons = {
-  arrow: <Icon><path d="M5 12h14m-5-5 5 5-5 5" /></Icon>,
-  download: <Icon><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" /></Icon>,
-  browser: <Icon><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M7 6.5h.01M10 6.5h.01" /></Icon>,
-  windows: <Icon><path d="M4 5.5 11 4.5v7H4zM13 4.2 20 3v8.5h-7zM4 13h7v7l-7-1zM13 13h7v8l-7-1.2z" /></Icon>,
-  phone: <Icon><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></Icon>,
-  globe: <Icon><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></Icon>,
-  lock: <Icon><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></Icon>,
-  mouse: <Icon><rect x="7" y="3" width="10" height="18" rx="5" /><path d="M12 7v3" /></Icon>,
-}
-
-// Hero arka planında akan örnek sohbet (gerçek kişiler değil)
-const feed = [
-  ['Ada', '#e8a33c', 'bu akşam kim var?'], ['Kerem', '#5865f2', 'ben 21.00 gibi gelirim'], ['Su', '#3ba55c', 'sinema salonunu açalım mı'],
-  ['Mavi', '#eb459e', 'açtım, ses kanalındayım'], ['Arda', '#00a8fc', 'ekranı paylaşıyorum bir dk'], ['Ada', '#e8a33c', 'kararı oylamaya koydum'],
-  ['Deniz', '#f47b67', 'evet dedim'], ['Kerem', '#5865f2', 'kapsülü yılbaşında açalım'], ['Su', '#3ba55c', 'haritada en çok sen konuşmuşsun'],
-  ['Mavi', '#eb459e', 'normal, ben ördek sesini seviyorum'], ['Arda', '#00a8fc', 'turnuva listesini sabitledim'], ['Deniz', '#f47b67', 'geliyorum, beni de ekleyin'],
+// [başlık, açıklama, ikon, görsel, x0, y0, genişlik]: kartta görselin hangi bölgesi görünecek (0-1 arası oran)
+const FEATURES = [
+  ['Gerçek zamanlı mesajlaşma', 'Mesajlar anında düşer; yazıyor göstergesi, bahsetme, yanıt ve okundu bilgisi.', 'chat', 'sohbet', 0.2, 0.06, 0.55],
+  ['Sunucular ve kanallar', 'Topluluğunu metin ve ses kanallarına, kategorilere ve rollere ayır.', 'hash', 'sohbet', 0, 0, 0.45],
+  ['Direkt mesajlar', 'Arkadaşınla birebir sohbet; DM’ler uçtan uca şifreli.', 'dm', 'dm', 0.2, 0.04, 0.6],
+  ['Dosya ve medya paylaşımı', 'Fotoğraf, video ve dosyaları sürükle bırak; sohbetin içinde açılır.', 'file', 'dosya', 0.16, 0.12, 0.42],
+  ['Sesli kanallar', 'Kanala gir, konuş, çık. Kim konuşuyor halkasından anla.', 'mic', 'ses', 0.18, 0.04, 0.8],
+  ['Sesli arama', 'Arkadaşını DM’den tek tıkla ara; görüşme de uçtan uca şifreli.', 'phone', 'arama', 0.17, 0.04, 0.5],
+  ['Ekran paylaşımı', 'Oyununu ya da masaüstünü yüksek kalitede ses kanalına yayınla.', 'screen', 'yayin', 0.18, 0.04, 0.82],
+  ['Yayın izleme', 'Bir arkadaşının yayınını büyüt, sesini ayarla, istediğin an çık.', 'play', 'yayin', 0.5, 0, 0.5],
+  ['3D odalar', 'Ses kanalındakilerle aynı haritada karakterinle dolaş.', 'cube', '3d-kamp', 0.05, 0.05, 0.9],
+  ['Birlikte aktiviteler', 'Görevleri birlikte bitir, balık tut, eşya fırlat, DuckCoin kazan.', 'party', '3d-balik', 0, 0, 0.55],
+  ['Aktivite algılama', 'Masaüstü uygulaması oynadığın oyunu görür; arkadaşların ne yaptığını bilir.', 'game', 'etkinlik', 0.6, 0.04, 0.4],
+  ['Kullanıcı durumları', 'Çevrimiçi, boşta, rahatsız etmeyin ve kendi durum mesajın.', 'status', 'sohbet', 0.6, 0.08, 0.4],
 ]
 
-const security = [
-  ['E2EE', 'Uçtan uca şifreli DM', 'Direkt mesajlar ve ekler yalnızca senin ve konuştuğun kişinin cihazında açılır.'],
-  ['Passkey', 'Şifresiz ve iki adımlı giriş', 'Passkey, doğrulama kodu ve tek kullanımlık kurtarma kodlarıyla hesabın kilitli kalır.'],
-  ['Uyarı', 'Yeni cihazdan giriş haberi', 'Tanımadığımız bir girişte e-posta gelir; tek tuşla tüm cihazlardan çıkarsın.'],
+const TOUR = [
+  ['Sohbet', 'sohbet', 'Kanallar solda, üyeler ve durumları sağda. Üstte tarayıcıdaki gibi sekmeler.'],
+  ['Sunucu ve kanallar', 'dosya', 'Kategoriler, metin ve ses kanalları; medya kanalın içinde açılır.'],
+  ['Sesli oda', 'ses', 'Herkesin kutucuğu, şifreleme göstergesi ve tek tuşla kamera, yayın ve 3D.'],
+  ['Ekran paylaşımı', 'yayin', 'Yayını büyüt, sesini ayrı ayarla. Burada yayınlanan, uygulamanın kendi 3D odası.'],
+  ['Profil', 'profil', 'Profil kartı, ortak sunucular, hakkında ve şu an oynadığı oyun.'],
+  ['Yeni Nesil', 'harita', 'Kanalın konuşma haritası: kim kiminle konuşuyor, ne zaman, ne hakkında.'],
 ]
 
-const nextGen = ['Konuşma haritası', 'Mesaj oynatma', 'Sohbet dalları', 'Karar odaları', 'Bilgi kütüphanesi', 'Zaman kapsülü', 'Akıllı mesaj kartları', 'Konuşma devri', 'Topluluklar arası aktarım', 'Profil alanı']
-const rooms = ['Sinema Salonu', 'Kamp Adası', 'Tekne Turu', 'Balık Tutma', 'Ekran paylaşımı', 'Birlikte izle', 'Gürültü engelleme', 'Oyun içi katman']
-
-const inside = [
-  ['Sunucular ve kanallar', 'Roller, izinler, alt başlıklar, anketler ve otomatik moderasyon.'],
-  ['Sesli ve görüntülü arama', 'Konuşanı halkasından anla, ekranını yüksek kalitede paylaş.'],
-  ['Profil kartları', 'Banner, kart teması ve biri profilini açınca oynayan efektler.'],
-  ['İsim plakaları', 'Adın DM listesinde ve üye listesinde kendi hareketli arka planıyla görünür.'],
-  ['Avatar süsleri', 'Avatarının etrafında duran hareketli çerçeveler.'],
-  ['Yeni Nesil', 'Konuşma haritası, karar odaları, zaman kapsülü ve fazlası.'],
-  ['Geliştiriciler için', "Bot API, duckie.js ve Duckie ile Giriş Yap."],
+const SECURITY = [
+  ['key', 'Passkey ile giriş', 'Şifre yerine parmak izi, yüz tanıma ya da cihaz PIN’i. Oltalama sitelerinde işe yaramaz.'],
+  ['bell', 'Yeni cihaz bildirimi', 'Hesabına yeni bir cihazdan girilince e-posta gelir.'],
+  ['radar', 'Şüpheli giriş algılama', 'Alışılmadık ağ, cihaz ya da art arda hatalı şifre girişleri işaretlenir; ek onay istenir.'],
+  ['logout', 'Tüm cihazlardan çıkış', 'Tek tuşla her yerden, yalnızca diğer cihazlardan ya da tek bir cihazdan çıkış.'],
+  ['refresh', 'Şifre değişince oturumlar kapanır', 'Şifreni değiştirdiğinde diğer cihazlardaki oturumlar sonlanır.'],
+  ['list', 'Kurtarma kodları', 'Telefonuna ulaşamazsan hesabını açan tek kullanımlık kodlar; istediğin zaman yenilenir.'],
+  ['devices', 'Aktif oturumlar ve son girişler', 'Hangi cihazdan, ne zaman girildiğini gör; tanımadığını kapat.'],
 ]
 
-const faq = [
-  ['Duckie ücretli mi?', 'Hayır. Sohbet, sesli görüşme, yayın ve topluluk özellikleri ücretsiz.'],
-  ['Mesajlarım nerede saklanıyor?', "Duckie'nin kendi sunucularında, diskte şifreli olarak. Uçtan uca şifreli DM'leri yalnızca sohbetteki cihazlar okuyabilir."],
-  ['Hesabımı nasıl korurum?', 'Ayarlar > Hesabım bölümünden passkey ekle ve iki adımlı doğrulamayı aç. Kurtarma kodlarını güvenli bir yere kaydet.'],
-  ['Masaüstü uygulaması ne fark eder?', 'Sekmeler, oyun içi katman, oyun etkinliği ve görev çubuğu bildirimleri Windows uygulamasında. Uygulama kendini günceller.'],
+const MAIL_FEATURES = ['Beş adrese kadar', 'TLS ile şifreli bağlantı', 'Telefon için uygulama şifreleri', 'Arama ve filtreler', 'İmza ve otomatik yanıt', 'Karanlık tema']
+const DEV_CHIPS = ['REST API', 'Socket.IO Gateway', 'Slash komutları', 'Düğme ve menüler', "Webhook'lar", 'AutoMod', 'duckie.js']
+const COMMUNITY = [
+  ['users', 'Roller ve izinler', 'Kim neyi görür, kim yazabilir; kanal kanal ayarla.'],
+  ['shield', 'Otomatik moderasyon', 'Spam ve istenmeyen içerik kurallarla kendiliğinden durur.'],
+  ['map', 'Karar odaları ve anketler', 'Topluluk bir şeye karar verecekse oylamaya koy.'],
+  ['sparkle', 'Etkinlikler ve davetler', 'Etkinlik planla, kendi davet bağlantını oluştur.'],
 ]
 
-// Mağazadaki gerçek sayılar: yönetim panelinden eklenen her süs buraya kendiliğinden yansır
-function useCosmeticCounts() {
+const BOT_EXAMPLE = [
+  ['k', 'import'], ['t', ' { Client, Events, Intents } '], ['k', 'from'], ['s', " 'duckie.js'"], ['n', '\n\n'],
+  ['k', 'const'], ['t', ' client = '], ['k', 'new'], ['f', ' Client'], ['t', '({'], ['n', '\n'], ['t', '  intents: [Intents.Messages, Intents.MessageContent],'], ['n', '\n'], ['t', '})'], ['n', '\n\n'],
+  ['t', 'client.'], ['f', 'on'], ['t', '(Events.MessageCreate, '], ['k', 'async'], ['t', ' message => {'], ['n', '\n'],
+  ['t', '  '], ['k', 'if'], ['t', ' (message.content === '], ['s', "'!selam'"], ['t', ') '], ['k', 'await'], ['t', ' message.'], ['f', 'reply'], ['t', '('], ['s', "'Vak vak!'"], ['t', ')'], ['n', '\n'],
+  ['t', '})'], ['n', '\n\n'],
+  ['t', 'client.'], ['f', 'login'], ['t', '(process.env.'], ['c', 'DUCKIE_TOKEN'], ['t', ')'],
+]
+
+// Mağazadaki gerçek kozmetik sayıları; yüklenemezse satır gizlenir
+function useCounts() {
   const [counts, setCounts] = useState(null)
   useEffect(() => {
     let active = true
-    Promise.all([
-      fetch(apiUrl('/api/cosmetics')).then(response => response.ok ? response.json() : null).catch(() => null),
-      fetch(apiUrl('/api/nameplates')).then(response => response.ok ? response.json() : null).catch(() => null),
-    ]).then(([cosmetics, plates]) => {
-      if (!active) return
-      const list = cosmetics?.cosmetics || []
-      setCounts({ decorations: list.filter(item => item.kind === 'decoration').length, effects: list.filter(item => item.kind === 'effect').length, plates: (plates?.nameplates || []).length })
-    })
+    Promise.all(['/api/cosmetics', '/api/nameplates'].map(url => fetch(apiUrl(url)).then(response => (response.ok ? response.json() : null)).catch(() => null)))
+      .then(([cosmetics, plates]) => {
+        if (!active) return
+        const list = cosmetics?.cosmetics || []
+        setCounts({ decorations: list.filter(item => item.kind === 'decoration').length, effects: list.filter(item => item.kind === 'effect').length, plates: (plates?.nameplates || []).length })
+      })
     return () => { active = false }
   }, [])
   return counts
 }
 
-const Bubble = ({ name, color, text }) => <div className={styles.feedItem}>
-  <span className={styles.feedAvatar} style={{ background: color }}>{name[0]}</span>
-  <div><b style={{ color }}>{name}</b><p>{text}</p></div>
-</div>
+// Hafif paralaks: yalnızca transform kullanır, azaltılmış hareket tercihinde kapalıdır
+function useParallax() {
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
+    const nodes = [...document.querySelectorAll('[data-parallax]')]
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const middle = window.innerHeight / 2
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect()
+        if (rect.bottom < -200 || rect.top > window.innerHeight + 200) continue
+        const offset = (rect.top + rect.height / 2 - middle) * Number(node.dataset.parallax)
+        node.style.setProperty('--py', `${offset.toFixed(1)}px`)
+      }
+    }
+    const request = () => { if (!frame) frame = requestAnimationFrame(update) }
+    update()
+    window.addEventListener('scroll', request, { passive: true })
+    window.addEventListener('resize', request)
+    return () => { window.removeEventListener('scroll', request); window.removeEventListener('resize', request); cancelAnimationFrame(frame) }
+  }, [])
+}
 
-// HTML ile çizilmiş masaüstü ve telefon görüntüsü
-function AppMock({ variant }) {
-  return <div className={styles.mockStage} aria-hidden="true">
-    <div className={styles.window}>
-      <div className={styles.winBar}><i /><i /><i /><span>Ara veya sohbet başlat</span></div>
-      <div className={styles.winBody}>
-        <div className={styles.winRail}>{['#e8a33c', '#5865f2', '#3ba55c', '#eb459e'].map(color => <span key={color} style={{ background: color }} />)}</div>
-        <div className={styles.winSide}><small>METİN KANALLARI</small><p className={styles.winActive}># genel</p><p># turnuva</p><p># kararlar</p><small>SES</small><p>Sinema Salonu</p></div>
-        <div className={styles.winChat}>
-          {feed.slice(0, 5).map(([name, color, text], index) => <div key={index} className={styles.winMsg}><span style={{ background: color }} /><div><b style={{ color }}>{name}</b><p>{text}</p></div></div>)}
+const Shot = ({ name, alt, eager, className = '' }) => <img className={`${site.shot} ${className}`} src={img(name)} alt={alt} width="1600" height="1000" loading={eager ? 'eager' : 'lazy'} decoding="async" {...(eager ? { fetchpriority: 'high' } : {})} />
+// Bölgeyi kartı dolduracak şekilde büyütür: bölgenin sol üst köşesi kartın sol üst köşesine gelir
+const crop = (x0, y0, width) => {
+  const zoom = 1 / width
+  const origin = value => `${(value * zoom / (zoom - 1) * 100).toFixed(1)}%`
+  return { '--z': zoom, '--fx': origin(x0), '--fy': origin(y0) }
+}
+const d = index => ({ '--d': `${Math.min(index, 6) * 0.06}s` })
+
+function Tour() {
+  const [active, setActive] = useState(0)
+  const tabs = useRef([])
+  const select = index => { const next = (index + TOUR.length) % TOUR.length; setActive(next); tabs.current[next]?.focus() }
+  const onKey = event => {
+    if (event.key === 'ArrowRight') { event.preventDefault(); select(active + 1) }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); select(active - 1) }
+  }
+  const [title, , text] = TOUR[active]
+  return <div className={styles.tour}>
+    <div className={styles.tourTabs} role="tablist" aria-label="Uygulama ekranları" onKeyDown={onKey}>
+      {TOUR.map(([label], index) => <button key={label} ref={node => { tabs.current[index] = node }} type="button" role="tab" id={`tur-${index}`} aria-selected={index === active} aria-controls="tur-panel" tabIndex={index === active ? 0 : -1} className={index === active ? styles.tabOn : ''} onClick={() => setActive(index)}>{label}</button>)}
+    </div>
+    <div className={styles.tourStage} id="tur-panel" role="tabpanel" aria-labelledby={`tur-${active}`}>
+      <div className={styles.tourFrame}>
+        <div className={styles.frameBar} aria-hidden="true"><i /><i /><i /><span>Duckie · {title}</span></div>
+        {TOUR.map(([label, file], index) => <img key={label} className={`${styles.tourImg} ${index === active ? styles.tourImgOn : ''}`} src={img(file)} alt={index === active ? `Duckie ${label.toLocaleLowerCase('tr')} ekranı` : ''} aria-hidden={index !== active} width="1600" height="1000" loading="lazy" decoding="async" />)}
+      </div>
+      <div className={styles.tourFoot}>
+        <p><b>{title}.</b> {text}</p>
+        <div className={styles.tourNav}>
+          <button type="button" aria-label="Önceki ekran" onClick={() => select(active - 1)}><span className={styles.flip}>{icons.arrow}</span></button>
+          <span aria-live="polite">{active + 1} / {TOUR.length}</span>
+          <button type="button" aria-label="Sonraki ekran" onClick={() => select(active + 1)}>{icons.arrow}</button>
         </div>
-        {variant === 'profile' && <div className={styles.profileCard}>
-          <div className={styles.profileBanner} />
-          <span className={styles.profileAvatar}><img src="/assets/duckie-logo.png" alt="" /></span>
-          <b>Ada</b><small>@ada · çevrimiçi</small>
-          <div className={styles.plate}>ELITE</div>
-          <div className={styles.sparkles}>{Array.from({ length: 9 }, (_, index) => <i key={index} />)}</div>
-        </div>}
-        {variant === 'secure' && <div className={styles.lockCard}>{icons.lock}<b>Uçtan uca şifreli</b><small>Bu sohbeti yalnızca siz okuyabilirsiniz</small><code>5A63 697A XM00 8WPT</code></div>}
-        {variant === 'map' && <svg className={styles.miniMap} viewBox="0 0 200 130">
-          <path d="M100 65 40 30M100 65 160 34M100 65 52 104M100 65 150 102M40 30 160 34" />
-          {[[100, 65, 18, '#e8a33c'], [40, 30, 12, '#5865f2'], [160, 34, 14, '#3ba55c'], [52, 104, 11, '#eb459e'], [150, 102, 13, '#00a8fc']].map(([x, y, r, color]) => <circle key={`${x}-${y}`} cx={x} cy={y} r={r} fill={color} />)}
-        </svg>}
       </div>
     </div>
-    <div className={styles.phone}>
-      <div className={styles.notch} />
-      <small>MESAJLAR</small>
-      {feed.slice(3, 10).map(([name, color, text], index) => <div key={index} className={styles.phoneRow}><span style={{ background: color }} /><div><b>{name}</b><p>{text}</p></div></div>)}
+  </div>
+}
+
+function Rooms() {
+  const rooms = [['3d-kamp', 'Kamp Adası', 'Kamp ateşi, çadırlar ve kumsal.'], ['3d-tekne', 'Tekne Turu', 'Körfezde dolaşan teknede takılın.'], ['3d-balik', 'Balık Tutma', 'İskelede olta atıp balık yakalayın.']]
+  const [active, setActive] = useState(0)
+  return <div className={styles.rooms}>
+    <figure className={`${styles.roomMain} ${site.reveal}`}>
+      {rooms.map(([file, name], index) => <img key={file} className={`${styles.roomImg} ${index === active ? styles.roomImgOn : ''}`} src={img(file)} alt={index === active ? `${name} 3D odası` : ''} aria-hidden={index !== active} width="1600" height="1000" loading="lazy" decoding="async" />)}
+      <figcaption><b>{rooms[active][1]}</b><span>{rooms[active][2]}</span></figcaption>
+    </figure>
+    <div className={styles.roomPicks} role="group" aria-label="3D haritalar">
+      {rooms.map(([file, name, text], index) => <button key={file} type="button" aria-pressed={index === active} className={`${index === active ? styles.pickOn : ''} ${site.reveal}`} style={d(index)} onClick={() => setActive(index)}>
+        <img src={img(file)} alt="" width="160" height="100" loading="lazy" decoding="async" /><span><b>{name}</b><small>{text}</small></span>
+      </button>)}
+      <div className={`${styles.cinema} ${site.reveal}`} style={d(3)}>{icons.screen}<span><b>Sinema Salonu</b><small>Ses kanalındaki yayınları dev perdede birlikte izleyin.</small></span></div>
     </div>
   </div>
 }
 
 export default function LandingPage() {
-  const counts = useCosmeticCounts()
-  return <main className={styles.page} data-public-page="true">
-    <a className={styles.skip} href="#icerik">İçeriğe geç</a>
-    <header className={styles.topbar}>
-      <Link className={styles.brand} to="/"><img src="/assets/duckie-logo.png" alt="" /><span>Duckie</span></Link>
-      <nav aria-label="Ana menü">
-        <a href="#ozellikler">Özellikler</a>
-        <a href="#guvenlik">Güvenlik</a>
-        <a href="#yeni-nesil">Yeni Nesil</a>
-        <Link to="/developers">Geliştiriciler</Link>
-      </nav>
-      <Link className={styles.open} to="/login">Duckie'yi aç</Link>
-    </header>
+  usePageMeta('Duckie: arkadaşların burada, sen de gel', 'Duckie ile arkadaşlarınla sohbet et, sesli konuş, ekranını paylaş ve 3D odalarda buluş. Ücretsiz; tarayıcıda ve Windows’ta.')
+  useParallax()
+  const counts = useCounts()
+  const { hash } = useLocation()
+  // Menüdeki /#bolum bağlantıları başka sayfadan gelince de ilgili bölüme kaydırır
+  useEffect(() => {
+    if (!hash) return undefined
+    const timer = setTimeout(() => document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+    return () => clearTimeout(timer)
+  }, [hash])
+  const countRows = counts ? [['decorations', 'avatar süsü'], ['effects', 'profil efekti'], ['plates', 'isim plakası']].filter(([key]) => counts[key] > 0) : []
 
-    <section className={styles.hero} id="icerik">
-      <div className={styles.feed} aria-hidden="true">
-        <div className={styles.feedTrack}>{[...feed, ...feed].map(([name, color, text], index) => <Bubble key={index} name={name} color={color} text={text} />)}</div>
-      </div>
-      <div className={styles.heroGlow} aria-hidden="true" />
-      <div className={styles.heroCopy}>
-        <h1>Arkadaşların burada,<br />gerisi bekleyebilir.</h1>
-        <p>Grubun için sohbet, sesli arama, ekran paylaşımı ve 3D odalar. Profilini istediğin gibi süsle, DM'lerini uçtan uca şifrele.</p>
-        <div className={styles.actions}>
-          <Link className={styles.primary} to="/register">Hesap aç {icons.arrow}</Link>
-          <a className={styles.secondary} href={downloadUrl} download="Duckie-Setup.exe">{icons.download}Windows için indir</a>
+  return <SitePage className={styles.page}>
+    {/* KARŞILAMA */}
+    <section className={styles.hero} aria-labelledby="hero-baslik">
+      <div className={styles.glow} aria-hidden="true"><i /><i /><i /></div>
+      <div className={`${site.wrap} ${styles.heroGrid}`}>
+        <div className={styles.heroCopy}>
+          <span className={`${site.eyebrow} ${styles.heroIn}`}>Sohbet · Ses · Yayın · 3D</span>
+          <h1 id="hero-baslik" className={styles.heroIn} style={d(1)}>Grubun için<br /><em>tek bir yer.</em></h1>
+          <p className={`${site.lead} ${styles.heroIn}`} style={d(2)}>Kanallarda sohbet et, sesli odada buluş, ekranını paylaş, sonra hep birlikte 3D bir kampa geç. Ücretsiz; tarayıcıda ve Windows’ta.</p>
+          <div className={`${styles.heroActions} ${styles.heroIn}`} style={d(3)}>
+            <Link className={`${site.btn} ${site.primary}`} to="/register">Ücretsiz hesap oluştur {icons.arrow}</Link>
+            <a className={`${site.btn} ${site.ghost}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.windows}Windows için indir</a>
+          </div>
+          <ul className={`${styles.platforms} ${styles.heroIn}`} style={d(4)} aria-label="Platformlar">
+            <li>{icons.browser}Tarayıcı</li><li>{icons.windows}Windows</li><li>{icons.lock}Şifreli DM</li>
+          </ul>
         </div>
-      </div>
-      <a className={styles.scrollHint} href="#platformlar">{icons.mouse}Kaydır</a>
-    </section>
-
-    <section className={styles.platforms} id="platformlar" aria-label="Platformlar">
-      <small>NEREDE KULLANILIR</small>
-      <ul>
-        <li>{icons.browser}Tarayıcı</li>
-        <li>{icons.windows}Windows</li>
-        <li>{icons.globe}Türkçe</li>
-      </ul>
-    </section>
-
-    <section className={styles.feature} id="ozellikler">
-      <div className={styles.featureCopy}>
-        <h2>Kimsenin profili birbirine benzemiyor</h2>
-        <p>Adının yazı tipini ve rengini seç; hareketli isim plakası, avatar süsü, banner ve biri profilini açınca oynayan bir efekt ekle.</p>
-        <dl className={styles.stats}>
-          {[['decorations', 'Avatar süsü', 'Avatarının etrafında duran çerçeveler, çoğu hareketli.'], ['effects', 'Profil efekti', 'Kartının üstünde oynar; profilini açan herkes görür.'], ['plates', 'İsim plakası', 'DM listesinde ve üye listesinde adının arkasında durur.']]
-            // Sayı yüklenemezse ya da sıfırsa satır yine görünür ama rakam yerine simge durur
-            .map(([key, title, text]) => <div key={key}><dt>{counts?.[key] ? counts[key] : <span className={styles.statIcon}>{icons.arrow}</span>}</dt><dd><b>{title}</b><span>{text}</span></dd></div>)}
-        </dl>
-        <Link className={styles.textLink} to="/register">Profilini kur {icons.arrow}</Link>
-      </div>
-      <AppMock variant="profile" />
-    </section>
-
-    <section className={`${styles.feature} ${styles.reverse}`} id="guvenlik">
-      <div className={styles.featureCopy}>
-        <h2>Sohbetini kilitle, Duckie bile okuyamasın</h2>
-        <p>İstediğin DM'de uçtan uca şifrelemeyi aç. Kilitlemediğin sohbetler de diskte şifreli durur.</p>
-        <dl className={styles.stats}>
-          {security.map(([tag, title, text]) => <div key={tag}><dt>{tag}</dt><dd><b>{title}</b><span>{text}</span></dd></div>)}
-        </dl>
-        <Link className={styles.textLink} to="/guvenlik">Güvenlik merkezi {icons.arrow}</Link>
-      </div>
-      <AppMock variant="secure" />
-    </section>
-
-    <section className={styles.feature} id="yeni-nesil">
-      <div className={styles.featureCopy}>
-        <h2>Sohbetin bir hafızası var</h2>
-        <p>Kim kiminle konuşuyor haritada gör, geçen haftayı oynat, kararı oylamaya koy, mesajı geleceğe mühürle. Hepsi kanalın içinde.</p>
-        <small className={styles.chipTitle}>YENİ NESİL</small>
-        <ul className={styles.chips}>{nextGen.map(item => <li key={item}>{item}</li>)}</ul>
-        <small className={styles.chipTitle}>HER SES ODASINDA</small>
-        <ul className={styles.chips}>{rooms.map(item => <li key={item}>{item}</li>)}</ul>
-      </div>
-      <AppMock variant="map" />
-    </section>
-
-    <section className={styles.free}>
-      <h2>Hepsi ücretsiz</h2>
-      <div className={styles.freeRow}>
-        <strong>0 ₺</strong>
-        <dl>
-          <div><dt>Kart gerekiyor mu</dt><dd>Hayır</dd></div>
-          <div><dt>Verin satılıyor mu</dt><dd>Asla</dd></div>
-          <div><dt>Nerede çalışıyor</dt><dd>Duckie'nin kendi sunucuları</dd></div>
-        </dl>
-      </div>
-      <div className={styles.actions}>
-        <Link className={styles.primary} to="/register">Hesap aç {icons.arrow}</Link>
-        <a className={styles.secondary} href="#sorular">Sorular</a>
-      </div>
-    </section>
-
-    <section className={styles.inside} aria-label="İçinde neler var">
-      <h2>İçinde neler var</h2>
-      <div className={styles.marquee}>
-        <div className={styles.marqueeTrack}>{[...inside, ...inside].map(([title, text], index) => <article key={index} aria-hidden={index >= inside.length}><b>{title}</b><p>{text}</p></article>)}</div>
-      </div>
-    </section>
-
-    <section className={styles.faq} id="sorular">
-      <h2>Sorular</h2>
-      {faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
-    </section>
-
-    <section className={styles.cta}>
-      <div className={styles.ctaCard}>
-        <div className={styles.floaters} aria-hidden="true">{feed.slice(0, 6).map(([name, color], index) => <span key={index} style={{ background: color, '--i': index }}>{name[0]}</span>)}<img src="/assets/duckie-logo.png" alt="" /></div>
-        <h2>Ekibini buraya topla.</h2>
-        <div className={styles.ctaActions}>
-          <Link className={styles.primary} to="/login">Tarayıcıda aç {icons.arrow}</Link>
-          <a className={styles.secondary} href={downloadUrl} download="Duckie-Setup.exe">Windows için indir</a>
-          <Link className={styles.secondary} to="/guvenlik">Güvenli mi?</Link>
+        <div className={styles.heroArt} data-parallax="-0.05">
+          <div className={styles.heroWindow}>
+            <div className={styles.frameBar} aria-hidden="true"><i /><i /><i /><span>Duckie · #genel</span></div>
+            <img src={img('sohbet')} alt="Duckie sohbet ekranı: Oyun Gecesi sunucusunun genel kanalı" width="1600" height="1000" fetchpriority="high" decoding="async" />
+          </div>
+          <img className={styles.heroPhone} src={img('mobil-dm')} alt="Telefonda Duckie direkt mesajları" width="585" height="1266" loading="lazy" decoding="async" />
+          <div className={`${styles.chip} ${styles.chipA}`}><span className={styles.chipIcon}>{icons.game}</span><span><b>Mert</b><small>Minecraft oynuyor</small></span></div>
+          <div className={`${styles.chip} ${styles.chipB}`}><span className={`${styles.chipIcon} ${styles.green}`}>{icons.lock}</span><span><b>Uçtan uca şifreli</b><small>Sesli kanal · 4 kişi</small></span></div>
         </div>
       </div>
     </section>
 
-    <footer className={styles.footer}>
-      <Link className={styles.brand} to="/"><img src="/assets/duckie-logo.png" alt="" /><span>Duckie</span></Link>
-      <nav aria-label="Alt bağlantılar">
-        <Link to="/guvenlik">Güvenlik</Link>
-        <Link to="/gizlilik">Gizlilik</Link>
-        <Link to="/topluluk-kurallari">Topluluk kuralları</Link>
-        <Link to="/developers">Geliştiriciler</Link>
-        <Link to="/destek">Destek</Link>
-      </nav>
-      <small>© {new Date().getFullYear()} Duckie</small>
-    </footer>
-  </main>
+    {/* ÖZELLİKLER */}
+    <section className={styles.section} id="ozellikler" aria-labelledby="ozellik-baslik">
+      <div className={site.wrap}>
+        <div className={`${site.sectionHead} ${site.reveal}`}>
+          <span className={site.eyebrow}>Özellikler</span>
+          <h2 id="ozellik-baslik" className={site.title}>Arkadaşlarınla yaptığın her şey, aynı uygulamada.</h2>
+          <p className={site.lead}>Aşağıdaki her görsel gerçek Duckie arayüzünden alındı.</p>
+        </div>
+        <div className={styles.features}>
+          {FEATURES.map(([title, text, icon, file, x0, y0, width], index) => <article key={title} className={`${styles.feature} ${site.reveal}`} style={d(index % 3)}>
+            <div className={styles.featureImg} style={crop(x0, y0, width)}><img src={img(file)} alt="" width="1600" height="1000" loading="lazy" decoding="async" /></div>
+            <div className={styles.featureText}><span className={styles.featureIcon}>{icons[icon]}</span><h3>{title}</h3><p>{text}</p></div>
+          </article>)}
+        </div>
+      </div>
+    </section>
+
+    {/* UYGULAMA TURU */}
+    <section className={`${styles.section} ${styles.tinted}`} id="uygulama" aria-labelledby="uygulama-baslik">
+      <div className={`${site.wrap} ${styles.split}`}>
+        <div className={`${styles.splitCopy} ${site.reveal}`}>
+          <span className={site.eyebrow}>Masaüstü uygulaması</span>
+          <h2 id="uygulama-baslik" className={site.title}>Windows’ta daha da rahat.</h2>
+          <p className={site.lead}>Aynı hesap, aynı sohbetler. Masaüstü uygulamasında bunlar da var:</p>
+          <ul className={styles.ticks}>
+            {['Tarayıcı gibi sekmeler: bir sekmede sunucu, diğerinde DM', 'Oynadığın oyunu algılayıp arkadaşlarına gösterme', 'Oyun içi katman ve görev çubuğunda okunmamış rozeti', 'İmzalı, kendiliğinden kurulan güncellemeler'].map(item => <li key={item}>{icons.check}{item}</li>)}
+          </ul>
+          <div className={styles.rowActions}>
+            <a className={`${site.btn} ${site.primary}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.download}Windows için indir</a>
+            <Link className={`${site.btn} ${site.ghost}`} to="/login">Tarayıcıda aç</Link>
+          </div>
+        </div>
+        <div className={site.reveal} style={d(1)}><Tour /></div>
+      </div>
+    </section>
+
+    {/* 3D ve YENİ NESİL */}
+    <section className={styles.section} id="3d" aria-labelledby="uc-boyut-baslik">
+      <div className={site.wrap}>
+        <div className={`${site.sectionHead} ${site.center} ${site.reveal}`}>
+          <span className={site.eyebrow}>3D odalar</span>
+          <h2 id="uc-boyut-baslik" className={site.title}>Ses kanalından çık,<br />aynı haritada buluş.</h2>
+          <p className={site.lead}>Sesli kanaldaki herkes tek tuşla 3D sohbete geçer. Karakterinle yürü, otur, eşya fırlat, olta at; görevleri birlikte bitirip DuckCoin kazan. Konuşma sesli kanaldaki gibi sürer.</p>
+        </div>
+        <Rooms />
+        <div className={styles.nextGen}>
+          <div className={`${styles.nextCopy} ${site.reveal}`}>
+            <span className={site.eyebrow}>Yeni Nesil</span>
+            <h3>Sohbetin bir hafızası var.</h3>
+            <p>Her kanalda kim kiminle konuşuyor haritada gör, geçen haftayı oynat, kararı oylamaya koy, mesajı geleceğe mühürle.</p>
+            <ul className={styles.chips}>{['Konuşma haritası', 'Mesaj oynatma', 'Sohbet dalları', 'Karar odaları', 'Bilgi kütüphanesi', 'Zaman kapsülü', 'Konuşma devri', 'Topluluklar arası aktarım'].map(item => <li key={item}>{item}</li>)}</ul>
+          </div>
+          <div className={site.reveal} style={d(1)} data-parallax="-0.03"><Shot name="harita" alt="Yeni Nesil konuşma haritası: kişiler, bağlantılar ve en yoğun saat" /></div>
+        </div>
+      </div>
+    </section>
+
+    {/* HESAP GÜVENLİĞİ */}
+    <section className={`${styles.section} ${styles.tinted}`} id="guvenlik" aria-labelledby="guvenlik-baslik">
+      <div className={site.wrap}>
+        <div className={`${site.sectionHead} ${site.reveal}`}>
+          <span className={site.eyebrow}>Hesap güvenliği</span>
+          <h2 id="guvenlik-baslik" className={site.title}>Hesabın senin. Öyle de kalsın.</h2>
+          <p className={site.lead}>Girişler cihazına bağlı, DM’ler uçtan uca şifreli. Üstüne bunlar:</p>
+        </div>
+        <div className={styles.secGrid}>
+          <ul className={styles.secList}>
+            {SECURITY.map(([icon, title, text], index) => <li key={title} className={site.reveal} style={d(index)}><span className={styles.secIcon}>{icons[icon]}</span><div><b>{title}</b><p>{text}</p></div></li>)}
+          </ul>
+          <div className={`${styles.secShot} ${site.reveal}`} style={d(2)}>
+            <Shot name="guvenlik" alt="Duckie hesap ayarları: passkey, kurtarma kodları, giriş bildirimleri ve son girişler listesi" />
+            <Link className={`${site.btn} ${site.ghost}`} to="/guvenlik">Güvenlik merkezini oku {icons.arrow}</Link>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {/* DUCKIE MAIL */}
+    <section className={styles.section} id="mail" aria-labelledby="mail-baslik">
+      <div className={site.wrap}>
+        <div className={`${styles.mail} ${site.reveal}`}>
+          <div className={styles.mailCopy}>
+            <span className={site.eyebrow}>Duckie Mail</span>
+            <h2 id="mail-baslik" className={site.title}>Adın senin. <em>Kutun da.</em></h2>
+            <p className={site.lead}><b>@myduckie.me</b> adresini birkaç saniyede al; tarayıcıda ya da telefonundaki posta uygulamasında kullan. Duckie’nin kendi e-postaları da bu adresten gelir.</p>
+            <ul className={styles.mailList}>{MAIL_FEATURES.map(item => <li key={item}>{icons.check}{item}</li>)}</ul>
+            <div className={styles.rowActions}>
+              <a className={`${site.btn} ${site.primary}`} href={MAIL_URL} target="_blank" rel="noopener">{icons.mail}E-posta adresini oluştur</a>
+              <span className={styles.domain}>sen<b>@myduckie.me</b></span>
+            </div>
+            <small className={styles.note}>Duckie Mail ayrı bir hesapla çalışır; Duckie hesabından bağımsızdır.</small>
+          </div>
+          <div className={styles.mailArt}>
+            <Shot name="mail" alt="Duckie Mail kayıt sayfası: myduckie.me adresini al" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {/* GELİŞTİRİCİLER */}
+    <section className={`${styles.section} ${styles.tinted}`} id="gelistiriciler" aria-labelledby="dev-baslik">
+      <div className={`${site.wrap} ${styles.split}`}>
+        <div className={`${styles.splitCopy} ${site.reveal}`}>
+          <span className={site.eyebrow}>Geliştirici merkezi</span>
+          <h2 id="dev-baslik" className={site.title}>Kendi botunu yaz.</h2>
+          <p className={site.lead}>Duckie Bot API iki parçadan oluşur: olayları canlı dinleyen Socket.IO Gateway bağlantısı ve işlem yapan REST uç noktaları. Resmî <b>duckie.js</b> kütüphanesiyle birkaç satırda başlarsın.</p>
+          <ol className={styles.steps}>
+            {[['Uygulama oluştur', 'Geliştirici portalında botunu aç, anahtarını al.'], ['Sunucuna ekle', 'Davet bağlantısıyla botu istediğin izinlerle ekle.'], ['Kodla ve çalıştır', 'Olayları dinle, komutlara yanıt ver.']].map(([title, text], index) => <li key={title}><span>{index + 1}</span><div><b>{title}</b><p>{text}</p></div></li>)}
+          </ol>
+          <div className={styles.rowActions}>
+            <Link className={`${site.btn} ${site.primary}`} to="/developer">{icons.bot}Bot geliştirmeye başla</Link>
+            <Link className={`${site.btn} ${site.ghost}`} to="/developers">{icons.book}Dokümantasyon</Link>
+          </div>
+        </div>
+        <div className={`${styles.code} ${site.reveal}`} style={d(1)}>
+          <div className={styles.frameBar} aria-hidden="true"><i /><i /><i /><span>bot.js</span></div>
+          <pre aria-label="duckie.js ile örnek bot kodu"><code>{BOT_EXAMPLE.map(([kind, text], index) => <span key={index} className={styles[`c${kind}`]}>{text}</span>)}</code></pre>
+          <ul className={styles.chips}>{DEV_CHIPS.map(item => <li key={item}>{item}</li>)}</ul>
+        </div>
+      </div>
+    </section>
+
+    {/* TOPLULUK */}
+    <section className={styles.section} id="topluluk" aria-labelledby="topluluk-baslik">
+      <div className={`${site.wrap} ${styles.split} ${styles.splitFlip}`}>
+        <div className={`${styles.splitCopy} ${site.reveal}`}>
+          <span className={site.eyebrow}>Topluluk</span>
+          <h2 id="topluluk-baslik" className={site.title}>Topluluğunu kur, düzenini sen belirle.</h2>
+          <p className={site.lead}>Bir oyun ekibi, bir kitap kulübü ya da sınıf arkadaşların. Sunucunu birkaç saniyede aç, davet bağlantını paylaş.</p>
+          <div className={styles.community}>
+            {COMMUNITY.map(([icon, title, text], index) => <div key={title} className={site.reveal} style={d(index)}><span className={styles.secIcon}>{icons[icon]}</span><b>{title}</b><p>{text}</p></div>)}
+          </div>
+          {countRows.length > 0 && <p className={styles.counts}>Profilini süslemek için mağazada şu an {countRows.map(([key, label], index) => <span key={key}><b>{counts[key]}</b> {label}{index < countRows.length - 2 ? ', ' : index === countRows.length - 2 ? ' ve ' : ''}</span>)} var.</p>}
+          <div className={styles.rowActions}><Link className={`${site.btn} ${site.ghost}`} to="/topluluk-kurallari">Topluluk kuralları {icons.arrow}</Link></div>
+        </div>
+        <div className={`${styles.stack} ${site.reveal}`} style={d(1)} data-parallax="-0.04">
+          <Shot name="etkinlik" alt="Duckie ana sayfası: öne çıkan sunucular ve arkadaşların ne yaptığı" />
+          <Shot name="profil" alt="Bir üyenin profil kartı: ortak sunucular ve oynadığı oyun" className={styles.stackTop} />
+        </div>
+      </div>
+    </section>
+
+    {/* SON ÇAĞRI */}
+    <section className={styles.final} aria-labelledby="son-baslik">
+      <div className={site.wrap}>
+        <div className={`${styles.finalCard} ${site.reveal}`}>
+          <div className={styles.glow} aria-hidden="true"><i /><i /></div>
+          <img className={styles.finalDuck} src="/assets/duckie-logo-256.webp" alt="" width="256" height="256" loading="lazy" decoding="async" />
+          <h2 id="son-baslik">Arkadaşların burada.<br /><em>Sen de gel.</em></h2>
+          <p className={site.lead}>Hesap açmak ücretsiz ve bir dakika sürer.</p>
+          <div className={styles.finalActions}>
+            <Link className={`${site.btn} ${site.primary}`} to="/register">Ücretsiz hesap oluştur {icons.arrow}</Link>
+            <a className={`${site.btn} ${site.ghost}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.download}Windows için indir</a>
+          </div>
+          <Link className={styles.loginLink} to="/login">Zaten hesabın var mı? <b>Giriş yap</b></Link>
+        </div>
+      </div>
+    </section>
+  </SitePage>
 }
