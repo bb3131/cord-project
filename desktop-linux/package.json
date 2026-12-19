@@ -1,0 +1,41 @@
+{
+  "name": "duckie-linux",
+  "productName": "Duckie",
+  "version": "1.0.39",
+  "description": "Duckie Linux masaüstü uygulaması",
+  "author": "Duckie <duckie@myduckie.me>",
+  "homepage": "https://duckie.com.tr",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux AppImage deb --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.duckie.desktop",
+    "productName": "Duckie",
+    "artifactName": "Duckie.${ext}",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "package.json"],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "icon": "../client/public/assets/duckie-logo.png",
+      "category": "Network;InstantMessaging",
+      "synopsis": "Arkadaşlarınla sohbet et, sesli konuş",
+      "executableName": "duckie",
+      "maintainer": "Duckie <duckie@myduckie.me>"
+    },
+    "deb": {
+      "packageName": "duckie"
+    },
+    "publish": [{ "provider": "generic", "url": "https://duckie.com.tr/updates/linux/" }]
+  }
+}

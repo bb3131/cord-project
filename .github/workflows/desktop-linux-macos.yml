@@ -1,7 +1,10 @@
 name: Duckie Linux ve macOS
 
-# Linux (AppImage, deb) ve macOS (dmg, Intel + Apple Silicon) masaüstü uygulamasını derler ve
-# "desktop-<sürüm>" sürüm etiketine yükler. Windows kurulumu bu iş akışına dahil değildir.
+# macOS: Tauri uygulaması (dmg + güncelleme için Duckie.app.tar.gz).
+# Linux: Electron kabuğu (desktop-linux/), çünkü Linux dağıtımlarının WebKitGTK motorunda WebRTC kapalı ve
+#        Tauri ile sesli görüşme yapılamıyor. AppImage, deb ve electron-updater için latest-linux.yml üretir.
+# Windows: yalnızca Rust derleme denetimi (kurulum scripts/release-desktop.ps1 ile ayrı yapılır).
+# Güncelleme imzalama ve VDS'e yayın yerelde yapılır: scripts/publish-desktop-unix.mjs
 on:
   workflow_dispatch:
   push:
@@ -12,67 +15,86 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            args: ""
-          - os: macos-latest
-            args: "--target universal-apple-darwin"
-    runs-on: ${{ matrix.os }}
+  macos:
+    runs-on: macos-latest
+    outputs:
+      version: ${{ steps.files.outputs.version }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Install dependencies
-        run: npm ci
-
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: npm ci
+      - name: WebKit voice check
+        run: swiftc scripts/ci/macos-webkit-check.swift -o webkit-check && ./webkit-check
       - name: App icons
         working-directory: client
         run: npx tauri icon public/assets/duckie-logo.png -o src-tauri/icons
-
       - name: Build
         working-directory: client
-        run: npx tauri build ${{ matrix.args }}
-
+        run: npx tauri build --target universal-apple-darwin
       - name: Collect files
         id: files
-        shell: bash
         run: |
-          version=$(node -p "require('./client/src-tauri/tauri.conf.json').version")
+          version=$(node -p "require('./client/src-tauri/tauri.macos.conf.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          bundle=client/src-tauri/target/universal-apple-darwin/release/bundle
           mkdir -p out
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            cp client/src-tauri/target/release/bundle/appimage/*.AppImage out/Duckie.AppImage
-            cp client/src-tauri/target/release/bundle/deb/*.deb out/Duckie.deb
-          else
-            cp client/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg out/Duckie.dmg
-          fi
+          cp "$bundle"/dmg/*.dmg out/Duckie.dmg
+          tar -czf out/Duckie.app.tar.gz -C "$bundle/macos" Duckie.app
           ls -la out
-
-      - name: Publish
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: desktop-${{ steps.files.outputs.version }}
           name: Duckie masaüstü ${{ steps.files.outputs.version }} (Linux, macOS)
           prerelease: true
           files: out/*
+
+  linux:
+    runs-on: ubuntu-22.04
+    needs: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: desktop-linux
+        run: npm ci
+      - name: Voice check (Chromium WebRTC on the live site)
+        working-directory: desktop-linux
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          out=$(DUCKIE_SMOKE=1 xvfb-run -a npx electron . --no-sandbox 2>/dev/null | grep '^SMOKE' || true)
+          echo "::warning title=linux-chromium::$out"
+          echo "$out" | grep -q ',opus$'
+      - name: Build
+        working-directory: desktop-linux
+        run: npx electron-builder --linux AppImage deb --publish never
+      - name: Collect files
+        run: |
+          mkdir -p out
+          cp desktop-linux/dist/Duckie.AppImage desktop-linux/dist/Duckie.deb desktop-linux/dist/latest-linux.yml out/
+          ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-${{ needs.macos.outputs.version }}
+          files: out/*
+
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build:desktop --workspace client
+      - name: Rust compile check (Windows)
+        run: cargo check --manifest-path client/src-tauri/Cargo.toml

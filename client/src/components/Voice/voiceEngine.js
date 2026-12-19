@@ -814,6 +814,11 @@ export function refreshVoicePeer(userId) {
 }
 
 // Güvenlik anahtarı değişikliği onaylandıktan sonra o kişiyle bağlantıyı yeniden dene
+// Bazı Linux masaüstü motorlarında (WebKitGTK) WebRTC kapalı derlenir; sessizce bozulmak yerine yol gösterilir
+function assertVoiceSupported() {
+  if (typeof RTCPeerConnection !== 'function') throw new Error('Bu cihazdaki uygulamada sesli görüşme desteklenmiyor. Sesli görüşme için duckie.com.tr adresini Chrome veya Firefox ile aç.')
+}
+
 export async function retryVoicePeer(userId) {
   const id = idOf(userId)
   if (!voiceMembers.some(member => idOf(member.id) === id)) return
@@ -827,6 +832,7 @@ export function onVoiceSessionLost(handler) { onSessionLost = typeof handler ===
 
 // ---------------- Sunucu ses kanalı ----------------
 export async function joinServerVoice({ serverId, channelId, channelName, muted = false, deafened = false, streamPreviewEnabled = true }) {
+  assertVoiceSupported()
   const roomKey = `voice:${serverId}:${channelId}`
   if (voiceJoining) return false
   if (voiceSession && voiceSession.roomKey === roomKey) return true
@@ -931,11 +937,13 @@ async function loadVoiceMembers() {
 // Arama açılırken (şifreleme oturumu hazırlanırken) karşı taraf hemen kabul ederse olay oturumdan önce gelir; bekletilir
 let dmCallStarting = false, earlyDmAccept = null
 export async function prepareDmCall() {
+  assertVoiceSupported()
   unlockVoicePlayback()
   const [, microphone] = await Promise.all([loadVoiceIceConfig(), getVoiceMicrophone()])
   return microphone
 }
 export async function startDmCall(peer, microphone = null) {
+  assertVoiceSupported()
   if (!peer || peer.isBot || peer.bot) throw new Error('Resmi bot hesapları aranamaz.')
   if (voiceSession?.kind === 'dm') {
     if (idOf(voiceSession.peerId) === idOf(peer.id)) return { callId: voiceSession.callId, channelId: voiceSession.channelId }
@@ -968,6 +976,7 @@ export async function startDmCall(peer, microphone = null) {
   } finally { dmCallStarting = false }
 }
 export async function acceptDmCall({ callId, channelId, peer }) {
+  assertVoiceSupported()
   if (voiceSession?.kind === 'dm' && voiceSession.callId === callId) return true
   unlockVoicePlayback()
   const stream = await prepareDmCall()

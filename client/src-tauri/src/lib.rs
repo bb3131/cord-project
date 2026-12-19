@@ -9,14 +9,16 @@ mod process_guard;
 use std::sync::{Mutex, OnceLock};
 #[cfg(not(feature = "store"))]
 use tauri::{AppHandle, State};
-#[cfg(not(feature = "store"))]
+#[cfg(all(not(feature = "store"), windows))]
 use tauri_plugin_updater_delta::DeltaUpdaterExt;
+#[cfg(all(not(feature = "store"), not(windows)))]
+use tauri_plugin_updater::UpdaterExt;
 
-#[cfg(not(feature = "store"))]
+#[cfg(all(not(feature = "store"), windows))]
 #[derive(Default)]
 struct PendingDeltaUpdate(Mutex<Option<tauri_plugin_updater_delta::Update>>);
 
-#[cfg(not(feature = "store"))]
+#[cfg(all(not(feature = "store"), windows))]
 #[tauri::command]
 async fn check_delta_update(
     app: AppHandle,
@@ -36,7 +38,7 @@ async fn check_delta_update(
     Ok(version)
 }
 
-#[cfg(not(feature = "store"))]
+#[cfg(all(not(feature = "store"), windows))]
 #[tauri::command]
 async fn install_delta_update(
     pending: State<'_, PendingDeltaUpdate>,
@@ -49,6 +51,53 @@ async fn install_delta_update(
         .ok_or_else(|| "Kurulacak güncelleme bulunamadı. Yeniden kontrol et.".to_owned())?;
     update.install().await.map_err(|error| error.to_string())?;
     Ok(())
+}
+
+// Linux ve macOS: NSIS delta paketi yok; Tauri'nin standart güncelleyicisi kullanılır (AppImage, deb, .app).
+// Uç nokta ve imza anahtarı tauri.linux.conf.json / tauri.macos.conf.json içinde, Windows'tan ayrıdır.
+#[cfg(all(not(feature = "store"), not(windows)))]
+#[derive(Default)]
+struct PendingDeltaUpdate(Mutex<Option<tauri_plugin_updater::Update>>);
+
+#[cfg(all(not(feature = "store"), not(windows)))]
+#[tauri::command]
+async fn check_delta_update(
+    app: AppHandle,
+    pending: State<'_, PendingDeltaUpdate>,
+) -> Result<Option<String>, String> {
+    let update = app
+        .updater()
+        .map_err(|error| error.to_string())?
+        .check()
+        .await
+        .map_err(|error| error.to_string())?;
+    let version = update.as_ref().map(|update| update.version.clone());
+    let mut slot = pending
+        .0
+        .lock()
+        .map_err(|_| "Güncelleme durumu okunamadı.".to_owned())?;
+    *slot = update;
+    Ok(version)
+}
+
+#[cfg(all(not(feature = "store"), not(windows)))]
+#[tauri::command]
+async fn install_delta_update(
+    app: AppHandle,
+    pending: State<'_, PendingDeltaUpdate>,
+) -> Result<(), String> {
+    let update = pending
+        .0
+        .lock()
+        .map_err(|_| "Güncelleme durumu okunamadı.".to_owned())?
+        .take()
+        .ok_or_else(|| "Kurulacak güncelleme bulunamadı. Yeniden kontrol et.".to_owned())?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|error| error.to_string())?;
+    // Windows'ta kurulum programı uygulamayı kendisi yeniden açar; burada yeni sürümle yeniden başlatılır
+    app.restart();
 }
 
 // Microsoft Store sürümü yalnızca Store üzerinden güncellenir (Store politikası): yerleşik güncelleyici kapalı
