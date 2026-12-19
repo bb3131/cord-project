@@ -70,14 +70,17 @@ const manifest = {
 }
 writeFileSync(join(stage, 'latest.json'), JSON.stringify(manifest, null, 2))
 
-const ssh = args => execFileSync('ssh', ['-i', sshKey, host, ...args], { stdio: ['ignore', 'pipe', 'inherit'] }).toString()
-const scp = (local, remote) => execFileSync('scp', ['-q', '-i', sshKey, local, `${host}:${remote}`], { stdio: 'inherit' })
+// DUCKIE_SSH_DIR: ssh/scp'nin bulunduğu klasör (ör. Git for Windows: C:/Program Files/Git/usr/bin). BatchMode: soru sorup takılmaz.
+const sshDir = process.env.DUCKIE_SSH_DIR || ''
+const sshOptions = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30', '-i', sshKey]
+const ssh = args => execFileSync(join(sshDir, 'ssh'), [...sshOptions, host, ...args], { stdio: ['ignore', 'pipe', 'inherit'] }).toString()
+const scp = (local, remote) => execFileSync(join(sshDir, 'scp'), ['-q', ...sshOptions, local, `${host}:${remote}`], { stdio: ['ignore', 'inherit', 'inherit'] })
 const backup = `C:/duckie-yedek/${new Date().toISOString().slice(0, 10)}-masaustu-yayin-${version}`
-ssh(['powershell', '-NoProfile', '-Command', [
+ssh([`powershell -NoProfile -Command "${[
   `New-Item -ItemType Directory -Force '${backup}', 'C:/duckie/updates/desktop', 'C:/duckie/updates/linux' | Out-Null`,
   `foreach ($p in 'C:/duckie/updates/desktop', 'C:/duckie/updates/linux') { if (Get-ChildItem $p) { Copy-Item $p '${backup}' -Recurse -Force } }`,
   `Get-ChildItem C:/duckie/client/public/downloads -Include Duckie.dmg, Duckie.AppImage, Duckie.deb -Recurse | Copy-Item -Destination '${backup}'`,
-].join('; ')])
+].join('; ').replace(/"/g, '\\"')}"`])
 scp(archive, `C:/duckie/updates/desktop/${archiveName}`)
 scp(join(stage, 'latest.json'), 'C:/duckie/updates/desktop/latest.json')
 for (const name of ['Duckie.AppImage', 'Duckie.deb', 'latest-linux.yml']) scp(join(stage, name), `C:/duckie/updates/linux/${name}`)
