@@ -82,6 +82,61 @@ export function usePageMeta(title, description) {
 
 const NAV = [['/#ozellikler', 'Özellikler'], ['/#3d', '3D odalar'], ['/guvenlik', 'Güvenlik'], ['/#mail', 'Duckie Mail'], ['/developers', 'Geliştiriciler']]
 
+// Tek indirme butonu: tıklayınca tüm platformların listelendiği küçük menü açılır
+const DOWNLOADS = [
+  { id: 'windows', label: 'Windows', detail: 'Windows 10 ve 11 · .exe', href: DOWNLOAD_URL, file: 'Duckie-Setup.exe', icon: 'windows' },
+  { id: 'mac', label: 'macOS', detail: 'Intel ve Apple Silicon · .dmg', href: MAC_URL, file: 'Duckie.dmg', icon: 'apple' },
+  { id: 'linux', label: 'Linux', detail: 'Tüm dağıtımlar · AppImage', href: LINUX_URL, file: 'Duckie.AppImage', icon: 'linux' },
+  { id: 'deb', label: 'Linux (Debian, Ubuntu)', detail: '.deb paketi', href: LINUX_DEB_URL, file: 'Duckie.deb', icon: 'linux' },
+  { id: 'android', label: 'Android', detail: 'Telefon ve tablet · APK', href: ANDROID_URL, file: 'Duckie.apk', icon: 'mobile' },
+]
+const detectPlatform = () => {
+  if (typeof navigator === 'undefined') return ''
+  const agent = navigator.userAgent || ''
+  if (/Android/i.test(agent)) return 'android'
+  if (/Mac OS X|Macintosh/i.test(agent) && !/iPhone|iPad/i.test(agent)) return 'mac'
+  if (/Windows/i.test(agent)) return 'windows'
+  if (/Linux|X11/i.test(agent)) return 'linux'
+  return ''
+}
+
+export function DownloadMenu({ variant = 'ghost', label = 'İndir', align = 'left', up = false }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef(null)
+  const button = useRef(null)
+  const current = detectPlatform()
+  useEffect(() => {
+    if (!open) return undefined
+    const onPointer = event => { if (!root.current?.contains(event.target)) setOpen(false) }
+    const onKey = event => { if (event.key === 'Escape') { setOpen(false); button.current?.focus() } }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    // Menü ekrana sığmıyorsa (sabit başlığın altı dahil) görünür olacak kadar kaydırılır
+    const panel = root.current?.querySelector('[role="menu"]')
+    panel?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    panel?.querySelector('a')?.focus({ preventScroll: true })
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey) }
+  }, [open])
+  return (
+    <div className={site.dlMenu} ref={root}>
+      <button ref={button} type="button" className={`${site.btn} ${site[variant]}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        {icons.download}{label}<svg className={site.dlChevron} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className={`${site.dlPanel} ${align === 'center' ? site.dlCenter : ''} ${up ? site.dlUp : ''}`} role="menu" aria-label="İndirme seçenekleri">
+          {DOWNLOADS.map(item => (
+            <a key={item.id} role="menuitem" className={site.dlItem} href={item.href} download={item.file} onClick={() => setOpen(false)}>
+              <span className={site.dlIcon}>{icons[item.icon]}</span>
+              <span className={site.dlText}><b>{item.label}</b><small>{item.detail}</small></span>
+              {item.id === current && <em className={site.dlTag}>Bu cihaz</em>}
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function SiteHeader() {
   const location = useLocation()
   const [scrolled, setScrolled] = useState(false)

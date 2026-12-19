@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { apiUrl } from '../utils/api'
-import { SitePage, site, icons, DOWNLOAD_URL, ANDROID_URL, MAC_URL, LINUX_URL, LINUX_DEB_URL, MAIL_URL, usePageMeta } from '../components/Site/SiteChrome'
+import { SitePage, site, icons, DownloadMenu, MAIL_URL, usePageMeta } from '../components/Site/SiteChrome'
 import styles from './LandingPage.module.css'
 
 // Tüm görseller gerçek Duckie arayüzünden alınmış ekran görüntüleridir (demo hesaplarla, kişiler gerçek değil).
@@ -180,11 +180,10 @@ export default function LandingPage() {
           <p className={`${site.lead} ${styles.heroIn}`} style={d(2)}>Kanallarda sohbet et, sesli odada buluş, ekranını paylaş, sonra hep birlikte 3D bir kampa geç. Ücretsiz; tarayıcıda, Windows, macOS, Linux ve Android’de.</p>
           <div className={`${styles.heroActions} ${styles.heroIn}`} style={d(3)}>
             <Link className={`${site.btn} ${site.primary}`} to="/register">Ücretsiz hesap oluştur {icons.arrow}</Link>
-            <a className={`${site.btn} ${site.ghost}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.windows}Windows için indir</a>
-            <a className={`${site.btn} ${site.ghost}`} href={ANDROID_URL} download="Duckie.apk">{icons.mobile}APK indir</a>
+            <DownloadMenu />
           </div>
-          <ul className={`${styles.platforms} ${styles.heroIn}`} style={d(4)} aria-label="İndir">
-            <li><a href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.windows}Windows</a></li><li><a href={MAC_URL} download="Duckie.dmg">{icons.apple}macOS</a></li><li><a href={LINUX_URL} download="Duckie.AppImage">{icons.linux}Linux</a></li><li><a href={ANDROID_URL} download="Duckie.apk">{icons.mobile}Android</a></li><li>{icons.lock}Şifreli DM</li>
+          <ul className={`${styles.platforms} ${styles.heroIn}`} style={d(4)} aria-label="Platformlar">
+            <li>{icons.browser}Tarayıcı</li><li>{icons.windows}Windows</li><li>{icons.apple}macOS</li><li>{icons.linux}Linux</li><li>{icons.mobile}Android</li><li>{icons.lock}Şifreli DM</li>
           </ul>
         </div>
         <div className={styles.heroArt} data-parallax="-0.05">
@@ -227,12 +226,9 @@ export default function LandingPage() {
             {['Tarayıcı gibi sekmeler: bir sekmede sunucu, diğerinde DM', 'Oynadığın oyunu algılayıp arkadaşlarına gösterme', 'Oyun içi katman ve görev çubuğunda okunmamış rozeti', 'İmzalı, kendiliğinden kurulan güncellemeler'].map(item => <li key={item}>{icons.check}{item}</li>)}
           </ul>
           <div className={styles.rowActions}>
-            <a className={`${site.btn} ${site.primary}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.download}Windows için indir</a>
-            <a className={`${site.btn} ${site.ghost}`} href={MAC_URL} download="Duckie.dmg">{icons.apple}macOS için indir</a>
-            <a className={`${site.btn} ${site.ghost}`} href={LINUX_URL} download="Duckie.AppImage">{icons.linux}Linux için indir</a>
-            <a className={`${site.btn} ${site.ghost}`} href={ANDROID_URL} download="Duckie.apk">{icons.mobile}Android için indir (APK)</a>
+            <DownloadMenu variant="primary" label="Uygulamayı indir" />
           </div>
-          <p className={styles.appNote}>macOS: ilk açılışta Sistem Ayarları › Gizlilik ve Güvenlik › “Yine de Aç” de. Linux: AppImage dosyasını çalıştırılabilir yap ya da Debian/Ubuntu için <a href={LINUX_DEB_URL} download="Duckie.deb">.deb paketini</a> kur.</p>
+          <p className={styles.appNote}>macOS: ilk açılışta Sistem Ayarları › Gizlilik ve Güvenlik › “Yine de Aç” de. Linux: AppImage dosyasını çalıştırılabilir yap ya da Debian/Ubuntu için menüdeki .deb paketini kur.</p>
         </div>
         <div className={site.reveal} style={d(1)}><Tour /></div>
       </div>
@@ -354,7 +350,7 @@ export default function LandingPage() {
           <p className={site.lead}>Hesap açmak ücretsiz ve bir dakika sürer.</p>
           <div className={styles.finalActions}>
             <Link className={`${site.btn} ${site.primary}`} to="/register">Ücretsiz hesap oluştur {icons.arrow}</Link>
-            <a className={`${site.btn} ${site.ghost}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.download}Windows için indir</a>
+            <DownloadMenu align="center" up />
           </div>
           <Link className={styles.loginLink} to="/login">Zaten hesabın var mı? <b>Giriş yap</b></Link>
         </div>

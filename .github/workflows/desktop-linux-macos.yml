@@ -43,9 +43,13 @@ jobs:
           version=$(node -p "require('./client/src-tauri/tauri.macos.conf.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           bundle=client/src-tauri/target/universal-apple-darwin/release/bundle
+          echo "::warning title=macos-bundle::$(find "$bundle" -maxdepth 2 | tr '\n' ' ')"
           mkdir -p out
-          cp "$bundle"/dmg/*.dmg out/Duckie.dmg
-          tar -czf out/Duckie.app.tar.gz -C "$bundle/macos" Duckie.app
+          dmg=$(find "$bundle" -name '*.dmg' | head -1)
+          app=$(find "$bundle" -maxdepth 2 -name '*.app' -type d | head -1)
+          test -n "$dmg" && test -n "$app"
+          cp "$dmg" out/Duckie.dmg
+          tar -czf out/Duckie.app.tar.gz -C "$(dirname "$app")" "$(basename "$app")"
           ls -la out
       - uses: softprops/action-gh-release@v2
         with:
@@ -56,7 +60,9 @@ jobs:
 
   linux:
     runs-on: ubuntu-22.04
+    # Aynı sürüm sayfasına sırayla yazmak için macOS işinden sonra çalışır, ama onun sonucuna bağlı değildir
     needs: macos
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,13 +82,17 @@ jobs:
         working-directory: desktop-linux
         run: npx electron-builder --linux AppImage deb --publish never
       - name: Collect files
+        id: files
         run: |
+          echo "version=$(node -p "require('./desktop-linux/package.json').version")" >> "$GITHUB_OUTPUT"
           mkdir -p out
           cp desktop-linux/dist/Duckie.AppImage desktop-linux/dist/Duckie.deb desktop-linux/dist/latest-linux.yml out/
           ls -la out
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: desktop-${{ needs.macos.outputs.version }}
+          tag_name: desktop-${{ steps.files.outputs.version }}
+          name: Duckie masaüstü ${{ steps.files.outputs.version }} (Linux, macOS)
+          prerelease: true
           files: out/*
 
   windows-check:

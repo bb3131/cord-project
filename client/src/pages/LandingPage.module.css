@@ -196,3 +196,6 @@
 .platforms a:hover { color: var(--s-text); }
 .appNote { margin: 14px 0 0; color: var(--s-muted); font-size: 13.5px; line-height: 1.55; }
 .appNote a { color: var(--s-yellow); }
+
+/* İndirme menüsü sonraki satırların altında kalmasın */
+.heroActions, .rowActions, .finalActions { position: relative; z-index: 6; }

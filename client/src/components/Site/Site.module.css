@@ -115,3 +115,25 @@
   .site *, .site *::before, .site *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .reveal { opacity: 1; transform: none; }
 }
+
+/* Tek indirme butonu ve menüsü */
+.dlMenu { position: relative; display: inline-flex; }
+.dlChevron { width: 16px; height: 16px; margin-left: -2px; transition: transform .18s ease; }
+.dlMenu button[aria-expanded="true"] .dlChevron { transform: rotate(180deg); }
+.btn:hover .dlChevron:last-child { transform: none; }
+.dlMenu button[aria-expanded="true"]:hover .dlChevron:last-child { transform: rotate(180deg); }
+.dlPanel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 40; display: grid; gap: 2px; width: 300px; padding: 6px; border: 1px solid var(--s-line-2); border-radius: 14px; background: var(--s-panel); box-shadow: var(--s-shadow); animation: dlIn .16s ease-out; }
+.dlCenter { left: 50%; transform: translateX(-50%); }
+.dlItem { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: var(--s-text); text-decoration: none; }
+.dlItem:hover, .dlItem:focus-visible { background: rgba(245, 184, 46, .1); outline: none; }
+.dlIcon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; background: rgba(243, 239, 228, .06); color: var(--s-yellow); }
+.dlIcon svg { width: 18px; height: 18px; }
+.dlText { display: grid; gap: 2px; min-width: 0; text-align: left; }
+.dlText b { font-size: 14.5px; font-weight: 700; }
+.dlText small { color: var(--s-muted); font-size: 12.5px; }
+.dlTag { margin-left: auto; padding: 3px 8px; border-radius: 999px; background: rgba(245, 184, 46, .14); color: var(--s-yellow); font-size: 11.5px; font-style: normal; font-weight: 700; white-space: nowrap; }
+@keyframes dlIn { from { opacity: 0; translate: 0 -4px; } to { opacity: 1; translate: 0 0; } }
+@media (max-width: 640px) { .dlMenu { width: 100%; } .dlMenu > button { width: 100%; } .dlPanel { left: 0; right: 0; width: auto; } .dlCenter { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dlPanel { animation: none; } }
+.dlUp { top: auto; bottom: calc(100% + 8px); }
+.dlPanel { scroll-margin: 92px 0 20px; }
