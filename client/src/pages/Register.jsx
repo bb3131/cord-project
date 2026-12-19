@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import useStore from '../store/useStore'
 import styles from './Auth.module.css'
+import AuthShell from './AuthShell'
 import { setAuthSession } from '../utils/authSession'
 import { unlockWithPassword } from '../utils/e2ee'
 import { markWelcomePending } from '../components/Onboarding/WelcomeOnboarding'
@@ -86,10 +87,8 @@ export default function Register() {
   }
 
   return (
-    <main className={styles.page}>
-      <div className={styles.orbit} aria-hidden="true" />
+    <AuthShell mode="register">
       <form className={styles.card} onSubmit={step === 'details' ? submitDetails : verifyEmail}>
-        <div className={styles.brandMark}><img src="/assets/duckie-logo.png" alt="" /></div>
         <p className={styles.eyebrow}>DUCKIE HESABI</p>
         <h1>{step === 'details' ? 'Hesap oluştur' : 'E-postanı doğrula'}</h1>
         <p className={styles.subtitle}>{step === 'details' ? 'Sohbetlerine başlamak için bilgilerini gir.' : `${form.email} adresine gönderilen 6 haneli kodu yaz.`}</p>
@@ -116,6 +115,6 @@ export default function Register() {
           <button type="button" className={styles.back} onClick={() => { setStep('details'); setError(''); setNotice('') }}>Bilgileri düzenle</button>
         </>}
       </form>
-    </main>
+    </AuthShell>
   )
 }

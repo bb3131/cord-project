@@ -19,7 +19,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.os.Build
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
@@ -47,6 +49,7 @@ private const val DUCKIE_URL = "https://duckie.com.tr/"
 private const val FILE_CHOOSER_REQUEST = 7301
 private const val MEDIA_PERMISSION_REQUEST = 7302
 private const val LOADING_TIMEOUT_MS = 30_000L
+private const val NOTIFICATION_PERMISSION_REQUEST = 7303
 
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
@@ -65,6 +68,7 @@ class MainActivity : Activity() {
     private var customVideoView: View? = null
     private var customVideoCallback: WebChromeClient.CustomViewCallback? = null
     private var previousSystemUiVisibility = 0
+    private var inCall = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -120,6 +124,11 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webViewClient = createSiteClient()
         webChromeClient = createChromeClient()
+        // Site, ses kanalına veya DM aramasına girince/çıkınca bildirir (client/src/utils/voiceResume.js)
+        addJavascriptInterface(object {
+            @JavascriptInterface
+            fun setInCall(active: Boolean) { handler.post { updateCall(active) } }
+        }, "DuckieAndroid")
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             downloadFile(url, userAgent, contentDisposition, mimeType)
         }
@@ -529,8 +538,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updateCall(active: Boolean) {
+        if (active == inCall) return
+        inCall = active
+        val service = Intent(this, CallService::class.java)
+        if (!active) { stopService(service); return }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_PERMISSION_REQUEST)
+        }
+        try { ContextCompat.startForegroundService(this, service) } catch (_: Exception) {}
+    }
+
     override fun onPause() {
-        webView.onPause()
+        // Görüşme sürerken sayfa duraklatılmaz; yoksa ekran kilitlenince ses kesilir
+        if (!inCall) webView.onPause()
         CookieManager.getInstance().flush()
         super.onPause()
     }
@@ -541,6 +563,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopService(Intent(this, CallService::class.java))
         cancelLoadingTimeout()
         CookieManager.getInstance().flush()
         pendingMediaRequest?.deny()

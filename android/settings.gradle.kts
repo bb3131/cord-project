@@ -1,7 +1,7 @@
 pluginManagement {
     repositories {
         google()
-        mduckieCentral()
+        mavenCentral()
         gradlePluginPortal()
     }
 }
@@ -10,7 +10,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        mduckieCentral()
+        mavenCentral()
     }
 }
 

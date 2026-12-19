@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import useStore from '../store/useStore'
 import styles from './Auth.module.css'
+import AuthShell from './AuthShell'
 import { setAuthSession } from '../utils/authSession'
 import { deactivateWallpaper } from '../utils/wallpaper'
 import { apiUrl } from '../utils/api'
@@ -114,10 +115,8 @@ export default function Login() {
   const title = step === 'email' ? 'Girişi onayla' : step === 'totp' ? (useRecovery ? 'Kurtarma kodunu gir' : 'Authenticator kodunu gir') : step === 'appeal' ? 'Hesap kapatmaya itiraz et' : 'Tekrar hoş geldin'
 
   return (
-    <main className={styles.page}>
-      <div className={styles.orbit} aria-hidden="true" />
+    <AuthShell mode="login">
       <form className={styles.card} onSubmit={submit}>
-        <div className={styles.brandMark}><img src="/assets/duckie-logo.png" alt="" /></div>
         <p className={styles.eyebrow}>DUCKIE HESABI</p>
         <h1>{title}</h1>
         <p className={styles.subtitle}>
@@ -153,7 +152,7 @@ export default function Login() {
         {step === 'credentials' && <p className={styles.switch}>Hesabın yok mu? <Link to="/register">Hesap oluştur</Link></p>}
         {step !== 'credentials' && <button type="button" className={styles.back} onClick={() => { setStep('credentials'); setCode(''); setUseRecovery(false); setError(''); setAppealNotice('') }}>Girişe geri dön</button>}
       </form>
-    </main>
+    </AuthShell>
   )
 }
 

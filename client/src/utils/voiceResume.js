@@ -14,7 +14,14 @@ export function trackVoiceForRecovery() {
   if (tracking) return
   tracking = true
   let last = null
+  let lastCall = null
   useStore.subscribe(state => {
+    // Android uygulaması: arama sürerken ekran kilitlense de ses kopmasın (ön plan hizmeti açılır)
+    const inCall = Boolean(state.inVoiceChannel || state.dmCall)
+    if (inCall !== lastCall) {
+      lastCall = inCall
+      try { window.DuckieAndroid?.setInCall(inCall) } catch {}
+    }
     const voice = state.inVoiceChannel
     // DM aramaları geri yüklenmez (restoreDesiredVoice yalnızca sunucu kanallarını bilir)
     const next = voice && String(voice.serverId) !== 'dm' ? '1' : ''

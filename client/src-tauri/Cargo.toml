@@ -1,6 +1,6 @@
 [package]
 name = "duckie"
-version = "1.0.32"
+version = "1.0.38"
 description = "Duckie desktop client"
 authors = ["Duckie"]
 edition = "2021"
@@ -36,4 +36,4 @@ wasapi = "0.27.0"
 # Yayın kareleri WebView2 paylaşılan belleğiyle (CreateSharedBuffer) arayüze verilir; sürüm tauri'nin kullandığıyla aynı
 webview2-com = "0.39"
 # Windows Graphics Capture (akıcı ekran/pencere yakalama) ve süreç ağacı (yayın sesinden Duckie'yi ayırmak için)
-windows = { version = "0.62", features = ["ApplicationModel", "Foundation","Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["ApplicationModel", "Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging"] }

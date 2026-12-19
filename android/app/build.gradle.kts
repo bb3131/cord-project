@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -26,6 +27,25 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+    }
+
+    // Sürüm imzası repo dışındaki ~/.duckie-android/signing.properties dosyasından okunur (anahtar asla repoya girmez).
+    // Aynı anahtar korunmalı: değişirse telefonlar güncellemeyi kurmaz, uygulamayı silip yeniden kurmak gerekir.
+    val signingFile = File(System.getProperty("user.home"), ".duckie-android/signing.properties")
+    if (signingFile.exists()) {
+        val signing = Properties().apply { signingFile.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     compileOptions {

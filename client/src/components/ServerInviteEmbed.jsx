@@ -39,14 +39,16 @@ export default function ServerInviteEmbed({ code }) {
   if (!server && !error) return <div className={styles.loading}>Sunucu daveti yükleniyor…</div>
   if (!server) return <div className={styles.invalid}>{error}</div>
   const icon = server.icon || server.iconUrl || null
-  const online = (server.members || []).filter(member => member.status && member.status !== 'offline').length
+  // Sunucu önizlemesi sayıları verir; yerel kayıttaki eski tam sunucu verisi için üye listesinden sayılır
+  const online = server.onlineCount ?? (server.members || []).filter(member => member.status && member.status !== 'offline').length
+  const memberCount = server.memberCount ?? (server.members || []).length
 
   return <article className={styles.card}>
     <div className={styles.banner} style={server.banner ? { backgroundImage: `url(${server.banner})` } : undefined} />
     <div className={styles.body}>
       <div className={styles.icon}>{icon ? <img src={icon} alt="" /> : (server.name || 'S').slice(0, 1).toUpperCase()}</div>
       <h3>{server.name}</h3>
-      <div className={styles.stats}><span><i />{online} Çevrim içi</span><span>● {(server.members || []).length} Üye</span></div>
+      <div className={styles.stats}><span><i />{online} Çevrim içi</span><span>● {memberCount} Üye</span></div>
       <p>{server.description || 'Bu sunucuya davet edildin.'}</p>
       {error && <small className={styles.error}>{error}</small>}
       <button onClick={join} disabled={joining}>{joining ? 'Katılınıyor…' : existing ? 'Sunucuyu Aç' : 'Sunucuya Katıl'}</button>

@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import site from './Site.module.css'
 
 export const DOWNLOAD_URL = '/downloads/Duckie-Setup.exe'
+export const ANDROID_URL = '/downloads/Duckie.apk'
 export const MAIL_URL = 'https://myduckie.me'
 export const LOGO = '/assets/duckie-logo-128.webp'
 
@@ -39,6 +40,7 @@ export const icons = {
   bot: <Svg><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5" /></Svg>,
   book: <Svg><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z" /><path d="M5 17a3 3 0 0 1 3-3h11" /></Svg>,
   users: <Svg><circle cx="9" cy="8.5" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 5.5a3.5 3.5 0 0 1 0 6.5M18.5 20a6.5 6.5 0 0 0-2.5-5.1" /></Svg>,
+  phone: <Svg><rect x="7" y="3" width="10" height="18" rx="2" /><path d="M11 18h2" /></Svg>,
   windows: <Svg><path d="M4 5.5 11 4.5v7H4zM13 4.2 20 3v8.5h-7zM4 13h7v7l-7-1zM13 13h7v8l-7-1.2z" /></Svg>,
   browser: <Svg><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M7 6.5h.01M10 6.5h.01" /></Svg>,
   shield: <Svg><path d="M12 3 5 6v5.5c0 4.4 3 8.2 7 9.5 4-1.3 7-5.1 7-9.5V6z" /><path d="m9 12 2 2 4-4" /></Svg>,
@@ -126,7 +128,7 @@ export function SiteFooter() {
         <p>Arkadaşların ve toplulukların için sohbet, sesli arama, yayın ve 3D odalar. Türkiye'de geliştiriliyor.</p>
       </div>
       <div className={site.footCol}><b>Duckie</b><Link to="/hakkimizda">Hakkımızda</Link><Link to="/topluluk-kurallari">Topluluk kuralları</Link><Link to="/destek">Destek</Link></div>
-      <div className={site.footCol}><b>Uygulama</b><a href={DOWNLOAD_URL} download="Duckie-Setup.exe">Windows için indir</a><Link to="/login">Tarayıcıda aç</Link><a href={MAIL_URL} target="_blank" rel="noopener">Duckie Mail</a></div>
+      <div className={site.footCol}><b>Uygulama</b><a href={DOWNLOAD_URL} download="Duckie-Setup.exe">Windows için indir</a><a href={ANDROID_URL} download="Duckie.apk">Android için indir</a><Link to="/login">Tarayıcıda aç</Link><a href={MAIL_URL} target="_blank" rel="noopener">Duckie Mail</a></div>
       <div className={site.footCol}><b>Güven</b><Link to="/guvenlik">Güvenlik merkezi</Link><Link to="/gizlilik">Gizlilik politikası</Link><Link to="/kullanim-sartlari">Kullanım şartları</Link></div>
       <div className={site.footCol}><b>Geliştiriciler</b><Link to="/developers">Geliştirici merkezi</Link><Link to="/developer">Bot oluştur</Link><a href="mailto:destek@duckie.com.tr">destek@duckie.com.tr</a></div>
     </div>

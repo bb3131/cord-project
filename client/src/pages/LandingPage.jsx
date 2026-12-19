@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { apiUrl } from '../utils/api'
-import { SitePage, site, icons, DOWNLOAD_URL, MAIL_URL, usePageMeta } from '../components/Site/SiteChrome'
+import { SitePage, site, icons, DOWNLOAD_URL, ANDROID_URL, MAIL_URL, usePageMeta } from '../components/Site/SiteChrome'
 import styles from './LandingPage.module.css'
 
 // Tüm görseller gerçek Duckie arayüzünden alınmış ekran görüntüleridir (demo hesaplarla, kişiler gerçek değil).
@@ -157,7 +157,7 @@ function Rooms() {
 }
 
 export default function LandingPage() {
-  usePageMeta('Duckie: arkadaşların burada, sen de gel', 'Duckie ile arkadaşlarınla sohbet et, sesli konuş, ekranını paylaş ve 3D odalarda buluş. Ücretsiz; tarayıcıda ve Windows’ta.')
+  usePageMeta('Duckie: arkadaşların burada, sen de gel', 'Duckie ile arkadaşlarınla sohbet et, sesli konuş, ekranını paylaş ve 3D odalarda buluş. Ücretsiz; tarayıcıda, Windows’ta ve Android’de.')
   useParallax()
   const counts = useCounts()
   const { hash } = useLocation()
@@ -177,13 +177,14 @@ export default function LandingPage() {
         <div className={styles.heroCopy}>
           <span className={`${site.eyebrow} ${styles.heroIn}`}>Sohbet · Ses · Yayın · 3D</span>
           <h1 id="hero-baslik" className={styles.heroIn} style={d(1)}>Grubun için<br /><em>tek bir yer.</em></h1>
-          <p className={`${site.lead} ${styles.heroIn}`} style={d(2)}>Kanallarda sohbet et, sesli odada buluş, ekranını paylaş, sonra hep birlikte 3D bir kampa geç. Ücretsiz; tarayıcıda ve Windows’ta.</p>
+          <p className={`${site.lead} ${styles.heroIn}`} style={d(2)}>Kanallarda sohbet et, sesli odada buluş, ekranını paylaş, sonra hep birlikte 3D bir kampa geç. Ücretsiz; tarayıcıda, Windows’ta ve Android’de.</p>
           <div className={`${styles.heroActions} ${styles.heroIn}`} style={d(3)}>
             <Link className={`${site.btn} ${site.primary}`} to="/register">Ücretsiz hesap oluştur {icons.arrow}</Link>
             <a className={`${site.btn} ${site.ghost}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.windows}Windows için indir</a>
+            <a className={`${site.btn} ${site.ghost}`} href={ANDROID_URL} download="Duckie.apk">{icons.phone}APK indir</a>
           </div>
           <ul className={`${styles.platforms} ${styles.heroIn}`} style={d(4)} aria-label="Platformlar">
-            <li>{icons.browser}Tarayıcı</li><li>{icons.windows}Windows</li><li>{icons.lock}Şifreli DM</li>
+            <li>{icons.browser}Tarayıcı</li><li>{icons.windows}Windows</li><li>{icons.phone}Android</li><li>{icons.lock}Şifreli DM</li>
           </ul>
         </div>
         <div className={styles.heroArt} data-parallax="-0.05">
@@ -221,12 +222,13 @@ export default function LandingPage() {
         <div className={`${styles.splitCopy} ${site.reveal}`}>
           <span className={site.eyebrow}>Masaüstü uygulaması</span>
           <h2 id="uygulama-baslik" className={site.title}>Windows’ta daha da rahat.</h2>
-          <p className={site.lead}>Aynı hesap, aynı sohbetler. Masaüstü uygulamasında bunlar da var:</p>
+          <p className={site.lead}>Aynı hesap, aynı sohbetler. Telefon ve tablette Android uygulamasıyla bilgisayardaki arkadaşlarınla aynı sesli odada konuşursun. Masaüstü uygulamasında bunlar da var:</p>
           <ul className={styles.ticks}>
             {['Tarayıcı gibi sekmeler: bir sekmede sunucu, diğerinde DM', 'Oynadığın oyunu algılayıp arkadaşlarına gösterme', 'Oyun içi katman ve görev çubuğunda okunmamış rozeti', 'İmzalı, kendiliğinden kurulan güncellemeler'].map(item => <li key={item}>{icons.check}{item}</li>)}
           </ul>
           <div className={styles.rowActions}>
             <a className={`${site.btn} ${site.primary}`} href={DOWNLOAD_URL} download="Duckie-Setup.exe">{icons.download}Windows için indir</a>
+            <a className={`${site.btn} ${site.ghost}`} href={ANDROID_URL} download="Duckie.apk">{icons.phone}Android için indir (APK)</a>
             <Link className={`${site.btn} ${site.ghost}`} to="/login">Tarayıcıda aç</Link>
           </div>
         </div>
